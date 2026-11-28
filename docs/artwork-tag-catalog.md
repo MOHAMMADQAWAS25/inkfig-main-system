@@ -113,3 +113,10 @@ This catalog contains **58 tags in seven groups** for artwork uploads and future
 - Use the stable key when storing preferences. Both **Moon** and **القمر** resolve to `moon`. A wording correction in either language can keep the same key.
 - Treat synonyms as search aliases for a tag. For example, **monochrome** in a grayscale context and **أبيض وأسود** can help users find `black_and_white`. Keep one preference score for the canonical tag.
 - Let recurring searches and upload topics inform additions. Review new tags for a distinct meaning and supply both translations when adding them. Base each user's preferences on their interactions with tagged works.
+
+## Upload and backfill
+
+- `GET /api/v1/works/tags` lists the bilingual catalog. A work's detail response includes its saved tags in display order.
+- Upload and edit accept up to five unique `tag_keys`. Leaving the field omitted on upload enables automatic tagging. Leaving it omitted when editing preserves the current tags. An explicit edit with an empty list clears the tags and records the creator's choice.
+- Automatic tagging compares artwork embeddings with the same Voyage model's query embeddings for visual tags. With the starter thresholds, a tag must score at least 0.30 and be within 0.12 of the best match. Creators can review the results in the edit form.
+- After the migration, run `python -m scripts.backfill_work_tags --report /path/to/report.json` with the existing database, Supabase, and Voyage settings to initialize the visual vectors and score unreviewed published works. A successful score below the cutoff produces an empty tag set. A processing failure stays eligible for retry.

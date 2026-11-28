@@ -3583,3 +3583,68 @@ No special deployment steps. The documentation commit uses `[skip ci]`.
 ### Notes
 
 The catalog is ready for a future approved tag implementation. This ticket prepares the list only.
+
+## 2026-11-28 - Add automatic artwork tags and seed the bilingual catalog
+
+### Request
+
+Add the starter catalog to uploads and edits, use the artwork model to assign tags, and report the saved labels for existing published works.
+
+### Changes
+
+- Seeded 58 bilingual tags and reused Voyage image embeddings to score 31 visual catalog entries.
+- Assigned up to five tags on publication when the creator leaves the selection open. Owners can set or clear tags when editing.
+- Added a bounded backfill that skips reviewed works and reports every active owner's published work. Chronological feed ranking and the existing embedding search remain unchanged.
+
+### Repositories
+
+- `inkfig-main-system` — migration, catalog, classification, API, and backfill.
+- `inkfig-user-FE` — bilingual tag selection and display.
+
+### Files
+
+- `migrations/20261128_019_add_artwork_tags.sql` — bilingual tag seed, work associations, model vectors, indexes, and access rules.
+- `src/app/services/work_tag_service.py`, `src/infrastructure/repositories/work_tag_repository.py` — model scoring and transactional writes.
+- `src/entities/dto/work_tags.py`, `src/interface/api/routes/works.py` — validated selection and catalog read.
+- `scripts/backfill_work_tags.py` — catalog initialization, backfill, and per-work report.
+- `docs/artwork-tag-catalog.md`, `docs/agent/PROJECT_STATE.md` — operator instructions and checkpoint.
+
+### API
+
+- `GET /api/v1/works/tags` returns the catalog in Arabic and English.
+- `POST /api/v1/works/uploads` and `PATCH /api/v1/works/{id}` accept optional `tag_keys`, up to five unique known keys, and return 422 for invalid keys.
+- `GET /api/v1/works/{id}` and full work lists include ordered saved tags.
+
+### Database
+
+- Migration: `20261128_019_add_artwork_tags.sql`
+- Added the bilingual catalog, indexed work/tag relationships with delete cascade, model-versioned tag embeddings, and per-work scoring/review status. Unique positions and range constraints enforce the five-tag cap. Revert application code first for rollback and retain tag data.
+
+### Permissions and scope
+
+Public artwork readers can see tags and browse the catalog. Existing upload permission and work ownership validate writes on the backend. The backfill handles published works from active accounts and preserves reviewed tags.
+
+### Frontend
+
+The web repository adds upload and edit selection and displays saved tags on artwork details.
+
+### Verification
+
+- `[passed] python -m pytest -q` — 187 passed, two skipped.
+- `[passed] python -m mypy src tests scripts/backfill_work_tags.py`
+- `[passed] sam validate and sam build` — verified Linux dependencies and final staged Python source.
+- `[passed] production backfill and API comparison` — 34 works checked, 21 tagged, 13 below cutoff, zero processing errors. The live API matched all 34 saved records.
+
+### Deployment
+
+Applied the additive migration and ran the user-approved backfill. Deployed the main backend by approved in-place AWS change set after GitHub billing blocked its workflow. Deploy the web frontend after the backend.
+
+### Git
+
+- Branch: `main`
+- Commit: `d1f3ad9`
+- Push: `successful`
+
+### Notes
+
+The catalog and tags enable future preference scoring. The feature does not change home-feed order.
