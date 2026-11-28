@@ -1,9 +1,15 @@
-from uuid import uuid4
+from contextlib import closing
+import sqlite3
+from unittest.mock import AsyncMock
+from uuid import UUID, uuid4
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import TextClause
 
 from src.app.services.work_tag_service import WorkTagService
 from src.entities.dto.works import CreateWorkUploadRequest, UpdateWorkRequest, WorkResponse
+from src.infrastructure.repositories.work_tag_repository import SqlAlchemyWorkTagRepository
 
 
 @pytest.mark.parametrize("request_model", [CreateWorkUploadRequest, UpdateWorkRequest])
@@ -55,3 +61,54 @@ async def test_catalog_is_embedded_once_and_assignment_uses_the_same_model() -> 
     await service.prepare_catalog()
     assert repository.saved == [("test-model", ["moon"], [[0.25, 0.5]])]
     assert await service.assign(uuid4())
+
+
+@pytest.mark.asyncio
+async def test_classification_keeps_top_five_tags_above_absolute_cutoff() -> None:
+    work_id = uuid4()
+    with closing(sqlite3.connect(":memory:")) as database:
+        database.executescript("""
+            attach database ':memory:' as public;
+            create table public.tags (key text, visual_prompt text);
+            create table public.tag_embeddings (tag_key text, model_name text, embedding real);
+            create table public.work_embeddings (work_id text, model_name text, embedding real);
+        """)
+        database.execute(
+            "insert into public.work_embeddings values (?, 'test-model', 0)",
+            (str(work_id),),
+        )
+        tag_scores = [
+            ("moon", 0.56), ("night_sky", 0.42), ("mountains", 0.40),
+            ("stars", 0.37), ("trees", 0.34), ("flowers", 0.30),
+            ("silhouette", 0.29),
+        ]
+        database.executemany(
+            "insert into public.tags values (?, 'prompt')",
+            [(key,) for key, _ in tag_scores],
+        )
+        database.executemany(
+            "insert into public.tag_embeddings values (?, 'test-model', ?)",
+            [(key, score) for key, score in tag_scores],
+        )
+
+        def query_keys(statement: TextClause, parameters: dict[str, UUID]) -> list[str]:
+            # Use fixture cosine scores in place of PostgreSQL's vector distance.
+            query = str(statement).replace(
+                "1 - (image.embedding operator(extensions.<=>) tag.embedding)",
+                "tag.embedding",
+            )
+            return [key for (key,) in database.execute(query, {"id": str(parameters["id"])})]
+
+        session = AsyncMock(spec=AsyncSession)
+        session.scalar.return_value = False
+        session.scalars.side_effect = query_keys
+        repository = SqlAlchemyWorkTagRepository(session)
+        assert await repository._classify(work_id, "test-model")
+        _, parameters = session.execute.await_args_list[0].args
+        assert parameters["keys"] == ["moon", "night_sky", "mountains", "stars", "trees"]
+
+        database.execute("delete from public.tag_embeddings where embedding > 0.30")
+        session.execute.reset_mock()
+        assert await repository._classify(work_id, "test-model")
+        _, parameters = session.execute.await_args_list[0].args
+        assert parameters["keys"] == ["flowers"]

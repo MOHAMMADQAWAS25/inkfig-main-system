@@ -119,5 +119,5 @@ The [specific tag expansion](artwork-tag-expansion.md) adds 104 candidates for o
 ## Upload and backfill
 
 - The backend assigns up to five internal tags after image embedding on publication. Public artwork responses omit tags, and legacy `tag_keys` inputs have no effect.
-- Automatic tagging compares artwork embeddings with the same Voyage model's query embeddings for visual tags. A tag needs a cosine similarity of at least 0.30 and must be within 0.12 of the best match for the work. A work can score successfully and have an empty tag set.
+- Automatic tagging compares artwork embeddings with the same Voyage model's query embeddings for visual tags. The classifier keeps the five highest-scoring tags with cosine similarity of at least 0.30. A work can score successfully and have an empty tag set.
 - Run `python -m scripts.backfill_work_tags --report /path/to/report.json` with the existing database, Supabase, and Voyage settings to initialize the visual vectors and score pending published works. The backfill also reclassifies any works that received creator-selected tags under the previous release. Processing failures stay eligible for retry.

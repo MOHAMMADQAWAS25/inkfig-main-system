@@ -85,7 +85,7 @@ class SqlAlchemyWorkTagRepository:
                 where image.work_id = :id
             )
             select tag_key from scores
-            where similarity >= greatest(0.30, (select max(similarity) from scores) - 0.12)
+            where similarity >= 0.30
             order by similarity desc, tag_key
             limit 5
         """), {"id": work_id})

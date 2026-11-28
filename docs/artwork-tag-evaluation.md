@@ -40,6 +40,6 @@ No cutoff in this run established a reliable rule for all 104 candidates. Raisin
 | Sports car | 2 | 0.425 | 0.201 |
 | Fog | 1 | 0.470 | 0.270 |
 
-A replay adding only these three candidates at the current settings produced five visually confirmed new assignments across five artworks. It preserved coverage at 21 of 34 and displaced the broad `cars` label on one work with `sports_car`. Tabby cat needs more examples or better separation. In a replay with the three pilot tags plus tabby cat, it classified a distant cat silhouette as tabby at 0.333. Close-up portrait correctly matched two works and overmatched a portrait with a wider composition.
+A replay adding only these three candidates with the 0.30 minimum and 0.12 gap used in this evaluation produced five visually confirmed new assignments across five artworks. It preserved coverage at 21 of 34 and displaced the broad `cars` label on one work with `sports_car`. Tabby cat needs more examples or better separation. In a replay with the three pilot tags plus tabby cat, it classified a distant cat silhouette as tabby at 0.333. Close-up portrait correctly matched two works and overmatched a portrait with a wider composition.
 
 Validate the three shortlisted tags on a separate labeled batch with visual look-alikes before live activation. For Palestinian heritage and Hebron tags, include confirmed local subjects and similar subjects from other places. The evaluated catalog and threshold alternatives were used only in replay.
