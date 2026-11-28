@@ -3826,3 +3826,64 @@ No special deployment steps
 ### Notes
 
 The shortlist was derived from the reviewed sample. Validate it on a separate labeled batch before considering activation.
+
+## 2026-11-29 - Remove the relative artwork tag cutoff
+
+### Request
+
+Remove the 0.12 subtraction from automatic tag assignment. Retain the 0.30 cosine minimum and five-tag limit.
+
+### Changes
+
+- The backend picks up to five active visual tags at or above 0.30, ordered by similarity and then key.
+- Kept the tag catalog, internal visibility, scoring eligibility, and existing tags on already scored artworks unchanged.
+
+### Repositories
+
+- `inkfig-main-system`: tagging cutoff, focused regression, and documentation.
+
+### Files
+
+- `src/infrastructure/repositories/work_tag_repository.py`: removed the relative similarity predicate.
+- `tests/test_work_tags.py`: verifies the minimum, ranking, and five-tag limit.
+- `docs/artwork-tag-catalog.md` and `docs/artwork-tag-evaluation.md`: explain the revised rule and preserve the historical evaluation settings.
+- `docs/agent/PROJECT_STATE.md` and `docs/collaboration/tasks/INKFIG-ARTWORK-TAG-CUTOFF-001.md`: record the scope and release status.
+- `AGENT_FEATURE_LOG.md`: appended this entry.
+
+### API
+
+No API changes
+
+### Database
+
+No migration required. The classification SELECT uses the same schema and tag write path.
+
+### Permissions and scope
+
+- Existing backend upload permission and artwork ownership checks continue to apply. Tags remain internal to the backend.
+
+### Frontend
+
+No frontend changes
+
+### Verification
+
+- [passed] `python -m pytest` — 187 passed, two opt-in tests skipped.
+- [passed] `python -m pytest tests/test_work_tags.py -q` — five passed, including the final exact 0.30 boundary.
+- [passed] `python -m mypy src tests` — 95 files checked.
+- [passed] Read-only PostgreSQL replay selected Moon, Night sky, Mountains, Stars, and Trees for the live test artwork.
+- [passed] `git diff --cached --check`
+
+### Deployment
+
+A main backend release is required for production. No migration is required for this change. The verified branch push did not trigger deployment.
+
+### Git
+
+- Branch: `fix/artwork-tag-minimum-cutoff`
+- Commit: `2d7afdf`
+- Push: successful
+
+### Notes
+
+Existing scored artwork keeps its tags unless reprocessed separately. The live test used a read-only transaction.
