@@ -3707,3 +3707,62 @@ Deployed directly to AWS through an in-place CloudFormation change set. The web 
 ### Notes
 
 The scoring thresholds are cosine similarities. No feed ranking was enabled.
+
+## 2026-11-28 - Expand the internal artwork tag catalog
+
+### Request
+
+Expand the catalog with more specific, consistently named artwork tags.
+
+### Changes
+
+- Documented 104 candidates in nine groups with stable keys, English and Arabic labels, and visual criteria.
+- Linked narrower terms to broader interests where applicable and added guidance for visually similar subjects.
+- Kept automatic tagging, thresholds, and public behavior unchanged.
+
+### Repositories
+
+- `inkfig-main-system` documents the expanded catalog and its evaluation handoff.
+
+### Files
+
+- `docs/artwork-tag-expansion.md` defines the new candidates.
+- `docs/artwork-tag-catalog.md` links to the expansion.
+- `docs/agent/PROJECT_STATE.md` and `docs/collaboration/tasks/INKFIG-ARTWORK-TAG-CATALOG-001.md` record the scope and next evaluation step.
+- `AGENT_FEATURE_LOG.md` records the ticket.
+
+### API
+
+No API changes
+
+### Database
+
+No migration required
+
+### Permissions and scope
+
+- Catalog candidates are internal documentation. Roles, account scope, and backend authorization are unchanged.
+
+### Frontend
+
+No frontend changes
+
+### Verification
+
+- [passed] PowerShell catalog check for counts, unique keys and labels, broader-tag references, documentation links, and project-state length.
+- [passed] `git diff --cached --check`
+- [not run] `python -m pytest` and `python -m mypy src tests` — documentation-only change.
+
+### Deployment
+
+No special deployment steps
+
+### Git
+
+- Branch: `main`
+- Commit: `2e89700`
+- Push: successful
+
+### Notes
+
+The candidate tags are ready for offline evaluation before any live activation.
