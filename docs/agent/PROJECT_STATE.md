@@ -54,7 +54,8 @@ Do not run manual migrations/deployments or production fixtures without explicit
 - No authenticated Search Console access/browser bridge established in this session.
 - [Artwork tags](../artwork-tag-catalog.md) are assigned by the model and kept internal.
   Personalized ranking remains a proposal.
-- [Specific artwork tag candidates](../artwork-tag-expansion.md) document 104 additions for offline evaluation. See the [catalog handoff](../collaboration/tasks/INKFIG-ARTWORK-TAG-CATALOG-001.md).
+- [Artwork tag evaluation](../artwork-tag-evaluation.md) tested 104 candidates on 34 works.
+  Full moon, sports car, and fog are shortlisted for a separate validation batch.
 - Expired/used email-code cleanup was deferred by owner until later; user service owns it.
 - Physical-device and real PostgreSQL concurrency/plan certification are not implied by tests.
 

@@ -12,4 +12,5 @@ Status: 104 candidate tags documented across 9 groups.
 Verification: catalog structure, labels, parent references, links, and Git diff.
 Issue URL unavailable. The GitHub issue lookup could not connect from this checkout.
 Approved scope: documentation. No production operation or release requested.
-Next: evaluate candidates against labeled artworks before adding any to live classification.
+Evaluation complete: [results and shortlist](../../artwork-tag-evaluation.md).
+Next: validate full moon, sports car, and fog on a separate labeled batch.
