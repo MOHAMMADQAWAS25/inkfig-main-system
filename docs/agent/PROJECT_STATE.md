@@ -52,7 +52,8 @@ Do not run manual migrations/deployments or production fixtures without explicit
 - Existing ratings totals can change with moderation/account activity; not immutable winner results.
 - Deployment versions, pending production migrations and live health are unverified.
 - No authenticated Search Console access/browser bridge established in this session.
-- Personalization/tags remain proposals, not approval to implement a trained recommender.
+- [Starter artwork tag catalog](../artwork-tag-catalog.md) prepared with 58 bilingual tags.
+  Upload tagging and personalized ranking remain proposals.
 - Expired/used email-code cleanup was deferred by owner until later; user service owns it.
 - Physical-device and real PostgreSQL concurrency/plan certification are not implied by tests.
 
