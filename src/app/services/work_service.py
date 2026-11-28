@@ -9,6 +9,7 @@ from src.app.services.feed_cursor import (
     encode_feed_cursor,
     feed_scope,
 )
+from src.app.services.work_tag_service import WorkTagService
 from src.entities.dto.feed import FeedPosition, InfiniteFeedResponse
 from src.entities.dto.works import (
     CreateWorkUploadRequest,
@@ -50,11 +51,13 @@ class WorkService:
         embedding_provider: WorkEmbeddingProvider | None = None,
         min_similarity: float = 0.20,
         media_processor: WorkMediaProcessor | None = None,
+        tag_service: WorkTagService | None = None,
     ) -> None:
         self._repository, self._storage, self._bucket = repository, storage, bucket
         self._embedding_provider = embedding_provider
         self._min_similarity = min_similarity
         self._media_processor = media_processor
+        self._tag_service = tag_service
 
     async def list_types(self) -> list[WorkTypeResponse]:
         return await self._repository.list_types()
@@ -126,6 +129,16 @@ class WorkService:
                     extra={"work_id": str(work_id)},
                 )
                 return
+            await self._assign_tags(work_id)
+
+    async def _assign_tags(self, work_id: UUID) -> None:
+        if self._tag_service is not None:
+            try:
+                await self._tag_service.assign(work_id)
+            except Exception:
+                logging.getLogger(__name__).exception(
+                    "Automatic artwork tagging failed", extra={"work_id": str(work_id)}
+                )
 
     async def search(
         self,
@@ -181,6 +194,7 @@ class WorkService:
                 await self._repository.save_embedding(
                     result[0], result[1], provider.model_name
                 )
+                await self._assign_tags(result[0])
 
     async def feed(
         self,

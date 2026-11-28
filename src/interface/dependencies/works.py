@@ -7,6 +7,7 @@ from src.infrastructure.repositories.related_artworks_repository import SqlAlche
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.app.services.work_service import WorkService
+from src.app.services.work_tag_service import WorkTagService
 from src.infrastructure.config.settings import Settings, get_settings
 from src.infrastructure.db.postgres.session import get_database_session
 from src.infrastructure.integrations.supabase_storage import SupabaseWorkStorage
@@ -15,6 +16,7 @@ from src.infrastructure.integrations.voyage_embeddings import (
 )
 from src.infrastructure.integrations.work_media import ArtworkMediaProcessor
 from src.infrastructure.repositories.work_repository import SqlAlchemyWorkRepository
+from src.infrastructure.repositories.work_tag_repository import SqlAlchemyWorkTagRepository
 
 
 def get_related_artworks_service(
@@ -23,6 +25,12 @@ def get_related_artworks_service(
 ) -> RelatedArtworksService:
     storage = SupabaseWorkStorage(settings.supabase_url, settings.supabase_secret_key, settings.works_bucket)
     return RelatedArtworksService(SqlAlchemyRelatedArtworksRepository(session, storage))
+
+
+def get_work_tag_service(
+    session: Annotated[AsyncSession, Depends(get_database_session)],
+) -> WorkTagService:
+    return WorkTagService(SqlAlchemyWorkTagRepository(session), None)
 
 
 def get_work_service(
@@ -47,4 +55,5 @@ def get_work_service(
         embeddings,
         settings.voyage_min_similarity,
         ArtworkMediaProcessor(storage, validate_work_image_dimensions),
+        WorkTagService(SqlAlchemyWorkTagRepository(session), embeddings),
     )

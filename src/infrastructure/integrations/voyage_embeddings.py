@@ -55,6 +55,12 @@ class VoyageMultimodalEmbeddingClient:
             [{"type": "text", "text": query}], input_type="query"
         )
 
+    async def embed_tag_queries(self, queries: list[str]) -> list[list[float]]:
+        return await self._embed_batch(
+            [[{"type": "text", "text": query}] for query in queries],
+            input_type="query",
+        )
+
     async def embed_image(self, image_url: str) -> list[float]:
         image_data_url = await self._prepare_image(image_url)
         return await self._embed(
@@ -94,8 +100,13 @@ class VoyageMultimodalEmbeddingClient:
     async def _embed(
         self, content: list[dict[str, str]], input_type: str
     ) -> list[float]:
+        return (await self._embed_batch([content], input_type))[0]
+
+    async def _embed_batch(
+        self, contents: list[list[dict[str, str]]], input_type: str
+    ) -> list[list[float]]:
         payload: dict[str, Any] = {
-            "inputs": [{"content": content}],
+            "inputs": [{"content": content} for content in contents],
             "model": self.model_name,
             "input_type": input_type,
             "truncation": False,
@@ -110,8 +121,21 @@ class VoyageMultimodalEmbeddingClient:
                 json=payload,
             )
         response.raise_for_status()
-        data = response.json()
-        embedding = data.get("data", [{}])[0].get("embedding", [])
-        if not isinstance(embedding, list) or len(embedding) != self._dimension:
-            raise RuntimeError("Voyage returned an unexpected embedding dimension.")
-        return [float(value) for value in embedding]
+        entries = response.json().get("data", [])
+        if not isinstance(entries, list) or len(entries) != len(contents):
+            raise RuntimeError("Voyage returned an unexpected embedding count.")
+        vectors: dict[int, list[float]] = {}
+        for position, entry in enumerate(entries):
+            index = entry.get("index", position)
+            embedding = entry.get("embedding")
+            if (
+                not isinstance(index, int) or index not in range(len(contents))
+                or index in vectors or not isinstance(embedding, list)
+                or len(embedding) != self._dimension
+            ):
+                raise RuntimeError("Voyage returned an invalid embedding.")
+            vector = [float(value) for value in embedding]
+            if not all(math.isfinite(value) for value in vector):
+                raise RuntimeError("Voyage returned a non-finite embedding.")
+            vectors[index] = vector
+        return [vectors[index] for index in range(len(contents))]

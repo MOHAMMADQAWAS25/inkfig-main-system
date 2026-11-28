@@ -48,6 +48,8 @@ class WorkModel(Base):
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    tags_reviewed: Mapped[bool] = mapped_column(server_default="false", nullable=False)
+    tags_scored_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class WorkLikeModel(Base):

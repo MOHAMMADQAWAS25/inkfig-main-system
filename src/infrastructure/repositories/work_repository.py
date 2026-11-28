@@ -30,11 +30,16 @@ from src.infrastructure.integrations.notification_realtime import (
     publish_notifications_changed,
 )
 from src.infrastructure.integrations.supabase_storage import SupabaseWorkStorage
+from src.infrastructure.repositories.work_tag_repository import (
+    SqlAlchemyWorkTagRepository,
+    WORK_TAGS_SQL,
+)
 
 
 class SqlAlchemyWorkRepository:
     def __init__(self, session: AsyncSession, storage: SupabaseWorkStorage) -> None:
         self._session, self._storage = session, storage
+        self._tags = SqlAlchemyWorkTagRepository(session)
 
     async def save_media(self, work_id: UUID, media: ImageMedia) -> None:
         await self._session.execute(
@@ -147,6 +152,8 @@ class SqlAlchemyWorkRepository:
             )
         )
         await self._session.flush()
+        if data.tag_keys is not None:
+            await self._tags.replace_reviewed(work_id, data.tag_keys)
         self._session.add_all(
             WorkLinkModel(
                 work_id=work_id,
@@ -232,6 +239,7 @@ class SqlAlchemyWorkRepository:
                 w.work_id,
                 {work_rating_sql("w.work_id")} as exhibition_rating,
                 {work_exhibitions_sql("w.work_id") if work_id is not None else "'[]'::jsonb"} as exhibitions,
+                {WORK_TAGS_SQL} as tags,
                 {has_work_exhibition_sql("w.work_id")} as has_exhibition,
                 w.owner_user_id,
                 coalesce(p.full_name, 'InkFig artist') as artist_name,
@@ -289,6 +297,7 @@ class SqlAlchemyWorkRepository:
                 title=r.title,
                 description=r.description,
                 links=r.links,
+                tags=r.tags,
                 image_url=self._storage.public_url(r.storage_path),
                 media=r.media,
                 mime_type=r.mime_type,
@@ -378,7 +387,7 @@ class SqlAlchemyWorkRepository:
                 WorkModel.work_id == work_id,
                 WorkModel.owner_user_id == owner_id,
                 WorkModel.status == "published",
-            )
+            ).with_for_update()
         )
         type_exists = await self._session.scalar(
             select(WorkTypeModel.type_id).where(
@@ -395,6 +404,8 @@ class SqlAlchemyWorkRepository:
         model.type_id = data.type_id
         model.title = data.title.strip()
         model.description = data.description.strip()
+        if data.tag_keys is not None:
+            await self._tags.replace_reviewed(work_id, data.tag_keys)
         await self._session.execute(
             delete(WorkLinkModel).where(WorkLinkModel.work_id == work_id)
         )

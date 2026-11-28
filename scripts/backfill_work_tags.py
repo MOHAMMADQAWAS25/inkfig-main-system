@@ -1,0 +1,93 @@
+"""Populate the visual catalog and tag existing public artworks in bounded pages."""
+
+import argparse
+import asyncio
+import json
+from pathlib import Path
+from uuid import UUID
+
+from sqlalchemy import text
+
+from src.app.services.work_tag_service import WorkTagService
+from src.infrastructure.config.settings import get_settings
+from src.infrastructure.db.postgres.session import get_session_factory
+from src.infrastructure.integrations.supabase_storage import SupabaseWorkStorage
+from src.infrastructure.integrations.voyage_embeddings import VoyageMultimodalEmbeddingClient
+from src.infrastructure.repositories.work_repository import SqlAlchemyWorkRepository
+from src.infrastructure.repositories.work_tag_repository import (
+    SqlAlchemyWorkTagRepository,
+    WORK_TAGS_SQL,
+)
+
+
+async def run(report_path: Path) -> None:
+    settings = get_settings()
+    provider = VoyageMultimodalEmbeddingClient(
+        settings.voyage_api_key, settings.voyage_secret_id,
+        settings.voyage_model, settings.voyage_embedding_dimension,
+    )
+    storage = SupabaseWorkStorage(
+        settings.supabase_url, settings.supabase_secret_key, settings.works_bucket
+    )
+    reports: list[dict[str, object]] = []
+    errors: list[str] = []
+    async with get_session_factory()() as session:
+        tags = WorkTagService(SqlAlchemyWorkTagRepository(session), provider)
+        works = SqlAlchemyWorkRepository(session, storage)
+        await tags.prepare_catalog()
+        after = UUID(int=0)
+        while True:
+            rows = (await session.execute(text("""
+                select w.work_id, w.storage_path, e.model_name
+                from public.works w
+                join public.user_accounts owner on owner.user_id = w.owner_user_id
+                    and owner.account_status = 'active'
+                left join public.work_embeddings e on e.work_id = w.work_id
+                where w.status = 'published' and not w.tags_reviewed
+                    and w.tags_scored_at is null and w.work_id > :after
+                order by w.work_id limit 25
+            """), {"after": after})).all()
+            await session.commit()
+            if not rows:
+                break
+            for row in rows:
+                after = row.work_id
+                try:
+                    if row.model_name != provider.model_name:
+                        embedding = await provider.embed_image(storage.public_url(row.storage_path))
+                        await works.save_embedding(row.work_id, embedding, provider.model_name)
+                    await tags.assign(row.work_id)
+                except Exception as error:
+                    await session.rollback()
+                    errors.append(f"{row.work_id}: {type(error).__name__}")
+
+        after = UUID(int=0)
+        while True:
+            page = (await session.execute(text(f"""
+                select w.work_id, w.title, {WORK_TAGS_SQL} as tags,
+                    case when w.tags_reviewed then 'reviewed'
+                         when w.tags_scored_at is not null then 'scored'
+                         else 'pending' end as state
+                from public.works w
+                join public.user_accounts owner on owner.user_id = w.owner_user_id
+                    and owner.account_status = 'active'
+                where w.status = 'published' and w.work_id > :after
+                order by w.work_id limit 100
+            """), {"after": after})).mappings().all()
+            if not page:
+                break
+            reports.extend(dict(row) for row in page)
+            after = page[-1]["work_id"]
+    report_path.write_text(
+        json.dumps({"works": reports, "errors": errors}, ensure_ascii=False, default=str),
+        encoding="utf-8",
+    )
+    print(f"Reported {len(reports)} public artworks; {len(errors)} tagging failures.")
+    if errors:
+        raise RuntimeError("Some artworks remain eligible for a later retry.")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--report", required=True, type=Path)
+    asyncio.run(run(parser.parse_args().report))
