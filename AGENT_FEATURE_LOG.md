@@ -3648,3 +3648,62 @@ Applied the additive migration and ran the user-approved backfill. Deployed the 
 ### Notes
 
 The catalog and tags enable future preference scoring. The feature does not change home-feed order.
+
+## 2026-11-28 - Restrict artwork tags to model assignment
+
+### Request
+
+Keep artwork tags internal, remove user selection, and confirm the accepted similarity score.
+
+### Changes
+
+Removed the public catalog route and artwork tag fields. Upload/edit inputs cannot set tags. The existing Voyage classifier continues to assign up to five tags using a 0.30 minimum and a 0.12 maximum gap from the best score. The internal backfill can rescore legacy manual selections. Existing model tags, artwork types, and feed behavior were preserved.
+
+### Repositories
+
+- `inkfig-main-system` — internal assignment and API contract.
+- `inkfig-user-FE` — removed the tag picker and display.
+
+### Files
+
+- `src/entities/dto/works.py`, `src/interface/api/routes/works.py` — removed public tag inputs, output, and catalog.
+- `src/infrastructure/repositories/work_repository.py`, `work_tag_repository.py` — removed user tag writes and retained model storage.
+- `scripts/backfill_work_tags.py`, `tests/test_work_tags.py` — legacy rescore support and API contract checks.
+- `docs/artwork-tag-catalog.md` — documented internal classification.
+
+### API
+
+Public artwork responses omit tags. The tag catalog route was retired. Legacy tag selections are ignored during uploads and edits.
+
+### Database
+
+No migration required. Production contains 34 scored works, 21 with tags, and zero manual selections.
+
+### Permissions and scope
+
+Only the backend and authorized database tooling handle tag assignments. Existing artwork permissions remain enforced on the backend.
+
+### Frontend
+
+The web app no longer shows or accepts artwork tags.
+
+### Verification
+
+- `[passed] python -m pytest -q` — 186 passed, two skipped.
+- `[passed] python -m mypy src tests scripts/backfill_work_tags.py`
+- `[passed] sam build --cached`
+- `[passed] live catalog, artwork responses, and stored tag count checks`
+
+### Deployment
+
+Deployed directly to AWS through an in-place CloudFormation change set. The web update was deployed directly to Cloudflare.
+
+### Git
+
+- Branch: `main`
+- Commit: `409dfcf`
+- Push: source and log published together as a direct-release record.
+
+### Notes
+
+The scoring thresholds are cosine similarities. No feed ranking was enabled.
