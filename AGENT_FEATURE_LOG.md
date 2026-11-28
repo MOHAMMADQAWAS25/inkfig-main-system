@@ -3526,3 +3526,60 @@ Branch feature/leaderboard-popup-rating, independent checkout; a7mad.ishaq owns 
 Backend first, frontend second. Main push runs existing tests/mypy/SAM/deployment,
 migration runner and media backfill; no new migrations/triggers or manual operations.
 Exact commits and workflow outcomes in task handoff. Revert focused commits for rollback.
+
+## 2026-11-28 - Prepare InkFig's starter artwork tag catalog
+
+### Request
+
+Prepare a professional initial tag list for uploaded works and explain its contents.
+
+### Changes
+
+- Added 58 starter tags across seven groups. Each tag has a stable key, Arabic and English labels, and a short definition.
+- Documented how to select tags, handle synonyms, and use the same tag key for both languages in future preferences.
+- Kept the current upload, feed, search, and artwork-type behavior unchanged.
+
+### Repositories
+
+- `inkfig-main-system` — documentation for the future artwork tag catalog.
+
+### Files
+
+- `docs/artwork-tag-catalog.md` — starter catalog and usage guidance.
+- `docs/agent/PROJECT_STATE.md` — catalog checkpoint and link.
+
+### API
+
+No API changes.
+
+### Database
+
+No migration required.
+
+### Permissions and scope
+
+No authorization changes. Existing backend authorization remains in effect.
+
+### Frontend
+
+No frontend changes.
+
+### Verification
+
+- `[passed] catalog validation` — 58 rows, seven groups, unique keys and bilingual labels, and a definition for every tag.
+- `[passed] git diff --cached --check`
+- `[not run] python -m pytest and python -m mypy src tests` — documentation only.
+
+### Deployment
+
+No special deployment steps. The documentation commit uses `[skip ci]`.
+
+### Git
+
+- Branch: `main`
+- Commit: `1c7bac9`
+- Push: `successful` for catalog commit `1c7bac9`.
+
+### Notes
+
+The catalog is ready for a future approved tag implementation. This ticket prepares the list only.
