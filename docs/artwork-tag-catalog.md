@@ -2,6 +2,8 @@
 
 This internal catalog contains **58 tags in seven groups** for artwork classification and future feed preferences. Each tag has a stable key, an English label, an Arabic label, and a short definition. An artwork can have tags from several groups.
 
+The [specific tag expansion](artwork-tag-expansion.md) adds 104 candidates for offline evaluation.
+
 | Group | Tags |
 | --- | ---: |
 | Nature & sky | 10 |
