@@ -3766,3 +3766,63 @@ No special deployment steps
 ### Notes
 
 The candidate tags are ready for offline evaluation before any live activation.
+
+## 2026-11-28 - Evaluate candidate artwork tags offline
+
+### Request
+
+Run the next step of the catalog expansion by measuring candidate tags on real InkFig artwork.
+
+### Changes
+
+- Scored 104 candidate prompts and 31 starter prototypes on 34 published works with stored Voyage vectors.
+- Compared starter and expanded catalogs, visually reviewed 23 candidates, and tested six cutoff combinations.
+- Shortlisted full moon, sports car, and fog for independent validation. Live classification and scoring thresholds were unchanged.
+
+### Repositories
+
+- `inkfig-main-system` records evaluation results and the validation handoff.
+
+### Files
+
+- `docs/artwork-tag-evaluation.md` records results, cutoff tests, examples, and limitations.
+- `docs/agent/PROJECT_STATE.md` and `docs/collaboration/tasks/INKFIG-ARTWORK-TAG-CATALOG-001.md` record the checkpoint.
+- `AGENT_FEATURE_LOG.md` records the ticket.
+
+### API
+
+No API changes
+
+### Database
+
+No migration required. The evaluation read existing vectors in a read-only transaction.
+
+### Permissions and scope
+
+- Evaluation used existing authorized operator access and selected only published works from active accounts.
+- No role, account scope, or backend authorization changes.
+
+### Frontend
+
+No frontend changes
+
+### Verification
+
+- [passed] Read-only sample and starter vector lookup.
+- [passed] Voyage candidate embedding and cosine scoring for all 104 candidates.
+- [passed] Artwork ID alignment, threshold replay totals, documentation links, and `git diff --cached --check`.
+- [not run] `python -m pytest` and `python -m mypy src tests` — the Git changes are documentation only.
+
+### Deployment
+
+No special deployment steps
+
+### Git
+
+- Branch: `main`
+- Commit: `da8d019`
+- Push: successful
+
+### Notes
+
+The shortlist was derived from the reviewed sample. Validate it on a separate labeled batch before considering activation.
