@@ -43,8 +43,8 @@ async def run(report_path: Path) -> None:
                 join public.user_accounts owner on owner.user_id = w.owner_user_id
                     and owner.account_status = 'active'
                 left join public.work_embeddings e on e.work_id = w.work_id
-                where w.status = 'published' and not w.tags_reviewed
-                    and w.tags_scored_at is null and w.work_id > :after
+                where w.status = 'published' and (w.tags_scored_at is null or w.tags_reviewed)
+                    and w.work_id > :after
                 order by w.work_id limit 25
             """), {"after": after})).all()
             await session.commit()

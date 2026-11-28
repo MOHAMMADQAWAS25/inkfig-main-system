@@ -8,8 +8,6 @@ from src.entities.dto.related_artworks import RelatedArtworksResponse
 from src.interface.dependencies.works import get_related_artworks_service
 
 from src.app.services.work_service import WorkService
-from src.app.services.work_tag_service import WorkTagService
-from src.entities.dto.work_tags import UnknownWorkTagError, WorkTag
 from src.entities.dto.works import (
     CreateWorkUploadRequest,
     ModerateWorkDeletionRequest,
@@ -33,16 +31,9 @@ from src.interface.dependencies.authentication import (
     get_optional_user,
     require_permission,
 )
-from src.interface.dependencies.works import get_work_service, get_work_tag_service
+from src.interface.dependencies.works import get_work_service
 
 router = APIRouter(prefix="/works", tags=["works"])
-
-
-@router.get("/tags", response_model=list[WorkTag])
-async def list_work_tags(
-    service: Annotated[WorkTagService, Depends(get_work_tag_service)],
-) -> list[WorkTag]:
-    return await service.list_tags()
 
 
 @router.get("/{work_id}/related", response_model=RelatedArtworksResponse)
@@ -164,8 +155,6 @@ async def prepare_upload(
 ) -> WorkUploadResponse:
     try:
         return await service.prepare_upload(user, request)
-    except UnknownWorkTagError as error:
-        raise HTTPException(422, "Unknown artwork tag.") from error
     except WorkTypeNotFoundError as e:
         raise HTTPException(422, "The selected work type is unavailable.") from e
     except UnsupportedWorkFileError as e:
@@ -257,8 +246,6 @@ async def update_work(
 ) -> None:
     try:
         await service.update(work_id, user, request)
-    except UnknownWorkTagError as error:
-        raise HTTPException(422, "Unknown artwork tag.") from error
     except WorkTypeNotFoundError as error:
         raise HTTPException(422, "The selected work type is unavailable.") from error
     except WorkNotFoundError as error:

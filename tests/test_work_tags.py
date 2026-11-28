@@ -1,34 +1,30 @@
 from uuid import uuid4
 
 import pytest
-from pydantic import ValidationError
 
 from src.app.services.work_tag_service import WorkTagService
-from src.entities.dto.work_tags import WorkTag, WorkTagSelection
+from src.entities.dto.works import CreateWorkUploadRequest, UpdateWorkRequest, WorkResponse
 
 
-@pytest.mark.parametrize("keys", [
-    ["moon", "moon"],
-    ["Moon"],
-    ["a", "b", "c", "d", "e", "f"],
-])
-def test_tag_selection_rejects_invalid_keys(keys: list[str]) -> None:
-    with pytest.raises(ValidationError):
-        WorkTagSelection(tag_keys=keys)
+@pytest.mark.parametrize("request_model", [CreateWorkUploadRequest, UpdateWorkRequest])
+def test_legacy_client_cannot_set_tags(
+    request_model: type[CreateWorkUploadRequest] | type[UpdateWorkRequest],
+) -> None:
+    work = request_model.model_validate({
+        "type_id": uuid4(), "title": "Moon", "mime_type": "image/png",
+        "file_name": "moon.png", "file_size": 400, "tag_keys": ["cars"],
+    })
+    assert "tag_keys" not in work.model_dump()
 
 
-def test_missing_and_cleared_tags_are_distinct() -> None:
-    assert WorkTagSelection().tag_keys is None
-    assert WorkTagSelection(tag_keys=[]).tag_keys == []
+def test_public_work_schema_has_no_tags() -> None:
+    assert "tags" not in WorkResponse.model_fields
 
 
 class Repository:
     def __init__(self) -> None:
         self.missing = [("moon", "The moon is prominent.")]
         self.saved: list[tuple[str, list[str], list[list[float]]]] = []
-
-    async def list_tags(self) -> list[WorkTag]:
-        return []
 
     async def missing_prototypes(self, model_name: str) -> list[tuple[str, str]]:
         return self.missing

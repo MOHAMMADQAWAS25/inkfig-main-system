@@ -4,8 +4,6 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.entities.dto.work_tags import UnknownWorkTagError, WorkTag
-
 
 WORK_TAGS_SQL = """
     coalesce((
@@ -21,27 +19,6 @@ WORK_TAGS_SQL = """
 class SqlAlchemyWorkTagRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
-
-    async def list_tags(self) -> list[WorkTag]:
-        rows = await self._session.execute(text(
-            "select key, category, name_en, name_ar from public.tags order by category, name_en"
-        ))
-        return [WorkTag.model_validate(row) for row in rows.mappings()]
-
-    async def replace_reviewed(self, work_id: UUID, keys: list[str]) -> None:
-        rows = await self._session.scalars(text(
-            "select key from public.tags where key = any(cast(:keys as text[]))"
-        ), {"keys": keys})
-        if set(rows) != set(keys):
-            raise UnknownWorkTagError
-        # Serialize this change against automatic scoring and edits to the same work.
-        await self._session.execute(text(
-            "update public.works set tags_reviewed = true where work_id = :id"
-        ), {"id": work_id})
-        await self._session.execute(text(
-            "delete from public.work_tags where work_id = :id"
-        ), {"id": work_id})
-        await self._insert(work_id, keys)
 
     async def _insert(self, work_id: UUID, keys: list[str]) -> None:
         if keys:
@@ -82,11 +59,12 @@ class SqlAlchemyWorkTagRepository:
             return await self._classify(work_id, model_name)
 
     async def _classify(self, work_id: UUID, model_name: str) -> bool:
-        pending = await self._session.scalar(text("""
-            select w.work_id from public.works w
+        previously_reviewed = await self._session.scalar(text("""
+            select w.tags_reviewed from public.works w
             join public.work_embeddings image on image.work_id = w.work_id
-            where w.work_id = :id and w.status = 'published' and not w.tags_reviewed
-              and w.tags_scored_at is null and image.model_name = :model
+            where w.work_id = :id and w.status = 'published'
+              and (w.tags_scored_at is null or w.tags_reviewed)
+              and image.model_name = :model
               and exists (select 1 from public.tag_embeddings t where t.model_name = :model)
               and not exists (
                 select 1 from public.tags t where t.visual_prompt is not null
@@ -95,7 +73,7 @@ class SqlAlchemyWorkTagRepository:
               )
             for update of w
         """), {"id": work_id, "model": model_name})
-        if pending is None:
+        if previously_reviewed is None:
             return False
         keys = await self._session.scalars(text("""
             with scores as (
@@ -111,8 +89,13 @@ class SqlAlchemyWorkTagRepository:
             order by similarity desc, tag_key
             limit 5
         """), {"id": work_id})
+        if previously_reviewed:
+            await self._session.execute(text(
+                "delete from public.work_tags where work_id = :id"
+            ), {"id": work_id})
         await self._insert(work_id, list(keys))
         await self._session.execute(text(
-            "update public.works set tags_scored_at = clock_timestamp() where work_id = :id"
+            "update public.works set tags_reviewed = false, "
+            "tags_scored_at = clock_timestamp() where work_id = :id"
         ), {"id": work_id})
         return True

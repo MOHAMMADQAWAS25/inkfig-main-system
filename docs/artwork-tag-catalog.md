@@ -1,6 +1,6 @@
 ﻿# InkFig starter artwork tags
 
-This catalog contains **58 tags in seven groups** for artwork uploads and future feed preferences. Each tag has a stable key, an English label, an Arabic label, and a short definition for consistent tagging. The groups organize the picker. An artwork can use tags from several groups.
+This internal catalog contains **58 tags in seven groups** for artwork classification and future feed preferences. Each tag has a stable key, an English label, an Arabic label, and a short definition. An artwork can have tags from several groups.
 
 | Group | Tags |
 | --- | ---: |
@@ -116,7 +116,6 @@ This catalog contains **58 tags in seven groups** for artwork uploads and future
 
 ## Upload and backfill
 
-- `GET /api/v1/works/tags` lists the bilingual catalog. A work's detail response includes its saved tags in display order.
-- Upload and edit accept up to five unique `tag_keys`. Leaving the field omitted on upload enables automatic tagging. Leaving it omitted when editing preserves the current tags. An explicit edit with an empty list clears the tags and records the creator's choice.
-- Automatic tagging compares artwork embeddings with the same Voyage model's query embeddings for visual tags. With the starter thresholds, a tag must score at least 0.30 and be within 0.12 of the best match. Creators can review the results in the edit form.
-- After the migration, run `python -m scripts.backfill_work_tags --report /path/to/report.json` with the existing database, Supabase, and Voyage settings to initialize the visual vectors and score unreviewed published works. A successful score below the cutoff produces an empty tag set. A processing failure stays eligible for retry.
+- The backend assigns up to five internal tags after image embedding on publication. Public artwork responses omit tags, and legacy `tag_keys` inputs have no effect.
+- Automatic tagging compares artwork embeddings with the same Voyage model's query embeddings for visual tags. A tag needs a cosine similarity of at least 0.30 and must be within 0.12 of the best match for the work. A work can score successfully and have an empty tag set.
+- Run `python -m scripts.backfill_work_tags --report /path/to/report.json` with the existing database, Supabase, and Voyage settings to initialize the visual vectors and score pending published works. The backfill also reclassifies any works that received creator-selected tags under the previous release. Processing failures stay eligible for retry.

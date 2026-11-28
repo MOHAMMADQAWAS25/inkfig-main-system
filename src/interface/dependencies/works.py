@@ -27,12 +27,6 @@ def get_related_artworks_service(
     return RelatedArtworksService(SqlAlchemyRelatedArtworksRepository(session, storage))
 
 
-def get_work_tag_service(
-    session: Annotated[AsyncSession, Depends(get_database_session)],
-) -> WorkTagService:
-    return WorkTagService(SqlAlchemyWorkTagRepository(session), None)
-
-
 def get_work_service(
     session: Annotated[AsyncSession, Depends(get_database_session)],
     settings: Annotated[Settings, Depends(get_settings)],

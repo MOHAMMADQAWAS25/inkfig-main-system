@@ -1,11 +1,7 @@
 from typing import Protocol
 from uuid import UUID
 
-from src.entities.dto.work_tags import WorkTag
-
-
 class WorkTagRepository(Protocol):
-    async def list_tags(self) -> list[WorkTag]: ...
     async def missing_prototypes(self, model_name: str) -> list[tuple[str, str]]: ...
     async def save_prototypes(
         self, model_name: str, keys: list[str], vectors: list[list[float]]
@@ -25,9 +21,6 @@ class WorkTagService:
     ) -> None:
         self._repository = repository
         self._embeddings = embeddings
-
-    async def list_tags(self) -> list[WorkTag]:
-        return await self._repository.list_tags()
 
     async def prepare_catalog(self) -> None:
         if self._embeddings is None:

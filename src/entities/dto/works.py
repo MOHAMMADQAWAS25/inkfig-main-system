@@ -6,7 +6,6 @@ from pydantic import BaseModel, Field, HttpUrl, field_validator, model_validator
 from src.entities.dto.media import ImageMedia
 from src.entities.dto.work_exhibitions import WorkExhibition
 from src.entities.dto.exhibition_ratings import WorkRatingSummary
-from src.entities.dto.work_tags import WorkTag, WorkTagSelection
 
 
 class WorkTypeResponse(BaseModel):
@@ -26,7 +25,7 @@ class WorkLinkResponse(BaseModel):
     label: str | None = None
 
 
-class CreateWorkUploadRequest(WorkTagSelection):
+class CreateWorkUploadRequest(BaseModel):
     type_id: UUID
     title: str = Field(min_length=1, max_length=160)
     description: str = Field(default="", max_length=2000)
@@ -43,7 +42,7 @@ class CreateWorkUploadRequest(WorkTagSelection):
         return self
 
 
-class UpdateWorkRequest(WorkTagSelection):
+class UpdateWorkRequest(BaseModel):
     type_id: UUID
     title: str = Field(min_length=1, max_length=160)
     description: str = Field(default="", max_length=2000)
@@ -101,7 +100,6 @@ class WorkUploadResponse(BaseModel):
 
 
 class WorkResponse(BaseModel):
-    tags: list[WorkTag] = Field(default_factory=list)
     exhibition_rating: WorkRatingSummary | None = None
     has_exhibition: bool = False
     exhibitions: list[WorkExhibition] = Field(default_factory=list)
