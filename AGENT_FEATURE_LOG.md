@@ -3887,3 +3887,73 @@ A main backend release is required for production. No migration is required for 
 ### Notes
 
 Existing scored artwork keeps its tags unless reprocessed separately. The live test used a read-only transaction.
+
+## 2026-11-29 - Release the expanded artwork tag catalog
+
+### Request
+
+Enable the 104 approved tags and the 0.30-only cutoff in production, verify new uploads, and rescore older works from their saved image vectors.
+
+### Changes
+
+- Added 104 bilingual visual tags and prepared their Voyage prototypes. The catalog contains 162 entries and 135 active visual prototypes.
+- Select up to five tags scoring at least 0.30 in descending similarity order.
+- Added bounded prototype requests and a retryable vector-only rescore that atomically replaces prior assignments for eligible published works.
+- Preserved artwork media, existing image vectors, roles, and public response shapes.
+
+### Repositories
+
+- `inkfig-main-system`: tag seed migration, scoring, backfill, and release records.
+
+### Files
+
+- `migrations/20261129_020_expand_artwork_tags.sql`: seed the approved English and Arabic labels and visual prompts.
+- `src/app/services/work_tag_service.py`: embed missing tag prompts in batches.
+- `src/infrastructure/repositories/work_tag_repository.py`: reuse classification for locked, transactional rescoring.
+- `scripts/backfill_work_tags.py`: add prepare-only and timestamp-bounded rescore modes.
+- `docs/artwork-tag-catalog.md`, `docs/artwork-tag-expansion.md`, and `docs/collaboration/tasks/INKFIG-ARTWORK-TAG-CUTOFF-001.md`: document the catalog and rollout.
+- `docs/agent/PROJECT_STATE.md` and `AGENT_FEATURE_LOG.md`: record production verification.
+
+### API
+
+No API changes
+
+### Database
+
+- Migration: `20261129_020_expand_artwork_tags.sql`.
+- Adds 104 rows to the existing tag table. Existing schema, constraints, grants, and indexes remain in place.
+- Applied the seed and all new embeddings in one transaction. The separate rescore only replaced tags on eligible published works with a current-model image vector and preserved pre-rescore assignments in a local snapshot.
+- Rollback considerations: revert the application first. Restore previous tag assignments before deactivating new tags to preserve tag references.
+
+### Permissions and scope
+
+- Existing backend upload authorization and ownership rules apply. Tags remain internal.
+- Operator rescore selected published works from active accounts with stored vectors for the configured model.
+
+### Frontend
+
+No frontend changes
+
+### Verification
+
+- [passed] `python -m pytest -q` — 187 passed and two opt-in checks skipped.
+- [passed] `python -m mypy src tests scripts/backfill_work_tags.py` — 96 files checked.
+- [passed] `sam validate --lint` and `sam build --cached`.
+- [passed] Readiness check confirmed 162 catalog entries and 135 ready visual prototypes.
+- [passed] AWS stack update and production health check.
+- [passed] Three fresh uploads matched the released rule in storage and showed expanded tags and secondary matches that the previous gap would have filtered.
+- [passed] Verified all 42 older artworks against the new rule. Thirty-four received tags. A retry rescored zero works with zero errors.
+
+### Deployment
+
+GitHub Actions run 46282603982 ended before starting any job steps. Deployed the verified SAM artifact to the existing main backend stack with an in-place CloudFormation change set. Catalog migration and vector preparation were completed first. No frontend deployment or environment changes required.
+
+### Git
+
+- Branch: `main`
+- Commit: `068cb2d`
+- Push: successful
+
+### Notes
+
+The live check confirmed scoring behavior. The test artworks also showed model mix-ups between related subjects, including ordinary moon and lunar eclipse. Feed personalization is pending.

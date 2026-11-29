@@ -14,3 +14,10 @@ Owner approved the catalog expansion, cutoff release, fresh uploads, and rescore
 2026-11-29. Migration 020 adds 104 bilingual visual tags. Prepare all 135 visual
 prototypes, deploy the backend, verify fresh uploads, then rescore existing
 published works with stored current-model image vectors.
+
+Released on 2026-11-29 at 068cb2d. Migration and vector preparation committed
+atomically. GitHub Actions run 46282603982 stopped before job steps. The existing
+AWS stack completed the in-place update and passed health verification. Three
+fresh uploads matched the new rule. All 42 older works were rescored from saved
+vectors with zero errors. A retry rescored zero. Full moon, fog, and rose appeared
+in the live checks alongside some visually similar false matches.
