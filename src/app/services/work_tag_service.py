@@ -29,7 +29,10 @@ class WorkTagService:
         pending = await self._repository.missing_prototypes(model)
         if pending:
             keys = [key for key, _ in pending]
-            vectors = await self._embeddings.embed_tag_queries([prompt for _, prompt in pending])
+            vectors: list[list[float]] = []
+            for start in range(0, len(pending), 16):
+                batch = pending[start:start + 16]
+                vectors.extend(await self._embeddings.embed_tag_queries([prompt for _, prompt in batch]))
             await self._repository.save_prototypes(model, keys, vectors)
 
     async def assign(self, work_id: UUID) -> bool:

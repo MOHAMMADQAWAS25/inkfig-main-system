@@ -54,7 +54,7 @@ Do not run manual migrations/deployments or production fixtures without explicit
 - No authenticated Search Console access/browser bridge established in this session.
 - [Artwork tags](../artwork-tag-catalog.md) are assigned by the model and kept internal.
   Personalized ranking remains a proposal.
-- [Tag cutoff change](../collaboration/tasks/INKFIG-ARTWORK-TAG-CUTOFF-001.md) keeps up to five tags above the 0.30 minimum.
+- [Tag cutoff change](../collaboration/tasks/INKFIG-ARTWORK-TAG-CUTOFF-001.md) adds 104 visual tags and keeps up to five tags at or above 0.30.
 - [Artwork tag evaluation](../artwork-tag-evaluation.md) tested 104 candidates on 34 works.
   Full moon, sports car, and fog are shortlisted for a separate validation batch.
 - Expired/used email-code cleanup was deferred by owner until later; user service owns it.

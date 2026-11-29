@@ -1,8 +1,8 @@
-﻿# InkFig starter artwork tags
+# InkFig starter artwork tags
 
 This internal catalog contains **58 tags in seven groups** for artwork classification and future feed preferences. Each tag has a stable key, an English label, an Arabic label, and a short definition. An artwork can have tags from several groups.
 
-The [specific tag expansion](artwork-tag-expansion.md) adds 104 candidates for offline evaluation.
+The [specific tag expansion](artwork-tag-expansion.md) adds 104 visual tags. The release catalog contains 162 tags, including 135 visual tags with Voyage prototypes.
 
 | Group | Tags |
 | --- | ---: |
@@ -121,3 +121,6 @@ The [specific tag expansion](artwork-tag-expansion.md) adds 104 candidates for o
 - The backend assigns up to five internal tags after image embedding on publication. Public artwork responses omit tags, and legacy `tag_keys` inputs have no effect.
 - Automatic tagging compares artwork embeddings with the same Voyage model's query embeddings for visual tags. The classifier keeps the five highest-scoring tags with cosine similarity of at least 0.30. A work can score successfully and have an empty tag set.
 - Run `python -m scripts.backfill_work_tags --report /path/to/report.json` with the existing database, Supabase, and Voyage settings to initialize the visual vectors and score pending published works. The backfill also reclassifies any works that received creator-selected tags under the previous release. Processing failures stay eligible for retry.
+
+- Initialize visual tag vectors after applying the catalog migration with `python -m scripts.backfill_work_tags --prepare-only`.
+- After verifying fresh uploads, use `python -m scripts.backfill_work_tags --rescore-before <timezone-aware timestamp> --report <path>` to replace older scores for published works with an existing embedding from the configured model. Retrying the same timestamp skips successfully rescored works. The ordinary backfill can process pending works without a reusable vector.

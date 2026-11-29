@@ -1,6 +1,6 @@
 # InkFig artwork tag expansion
 
-This expansion defines **104 bilingual candidate tags** in 9 groups. Together with the [58 starter tags](artwork-tag-catalog.md), InkFig has **162 documented tags**. These candidates are for internal model evaluation.
+This expansion adds 104 bilingual visual tags in nine groups. The [starter catalog](artwork-tag-catalog.md) and this expansion contain 162 internal tags in total. See the [offline evaluation](artwork-tag-evaluation.md) for measured strengths and limitations.
 
 - Apply a specific tag when the artwork shows enough visual evidence. Use `moon` for a Moon of unclear phase and `full_moon` when the whole disc is illuminated. A red Moon alone gives insufficient evidence for `lunar_eclipse`.
 - A broader tag helps organize interests. Assign it separately only if it adds useful information. A black cat in thick fog can express two interests through `black_cat` and `fog`.

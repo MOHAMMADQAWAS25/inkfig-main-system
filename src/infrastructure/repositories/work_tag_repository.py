@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import text
@@ -58,12 +59,21 @@ class SqlAlchemyWorkTagRepository:
         async with self._session.begin():
             return await self._classify(work_id, model_name)
 
-    async def _classify(self, work_id: UUID, model_name: str) -> bool:
-        previously_reviewed = await self._session.scalar(text("""
-            select w.tags_reviewed from public.works w
+    async def rescore(self, work_id: UUID, model_name: str, before: datetime) -> bool:
+        async with self._session.begin():
+            return await self._classify(work_id, model_name, rescore_before=before)
+
+    async def _classify(
+        self, work_id: UUID, model_name: str, *, rescore_before: datetime | None = None
+    ) -> bool:
+        replace_existing = await self._session.scalar(text("""
+            select w.tags_reviewed or w.tags_scored_at is not null from public.works w
             join public.work_embeddings image on image.work_id = w.work_id
             where w.work_id = :id and w.status = 'published'
-              and (w.tags_scored_at is null or w.tags_reviewed)
+              and (
+                  w.tags_scored_at is null or w.tags_reviewed
+                  or w.tags_scored_at < cast(:rescore_before as timestamptz)
+              )
               and image.model_name = :model
               and exists (select 1 from public.tag_embeddings t where t.model_name = :model)
               and not exists (
@@ -72,8 +82,8 @@ class SqlAlchemyWorkTagRepository:
                   where p.model_name = :model and p.tag_key = t.key)
               )
             for update of w
-        """), {"id": work_id, "model": model_name})
-        if previously_reviewed is None:
+        """), {"id": work_id, "model": model_name, "rescore_before": rescore_before})
+        if replace_existing is None:
             return False
         keys = await self._session.scalars(text("""
             with scores as (
@@ -89,7 +99,7 @@ class SqlAlchemyWorkTagRepository:
             order by similarity desc, tag_key
             limit 5
         """), {"id": work_id})
-        if previously_reviewed:
+        if replace_existing:
             await self._session.execute(text(
                 "delete from public.work_tags where work_id = :id"
             ), {"id": work_id})
