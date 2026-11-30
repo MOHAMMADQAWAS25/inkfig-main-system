@@ -4158,3 +4158,18 @@ The production AWS SAM stack updated in place and `/health` returned 200. Direct
 ### Notes
 
 The browser audit covered sign-in and read flows. It did not exercise account creation, uploads, deletion or sustained concurrent traffic.
+
+## INKFIG-VIDEO-INDEXING-001 - Local Voyage adapter checkpoint
+
+- Request: Make published videos searchable and assign existing catalog tags.
+- Changes: Added a bounded MP4 document embedding method to the Voyage adapter.
+- Repositories: inkfig-main-system.
+- Files: src/infrastructure/integrations/voyage_embeddings.py.
+- API: Existing Voyage multimodal endpoint. No InkFig API change yet.
+- Database: No migration required for this checkpoint.
+- Permissions and scope: Accept bytes only from the future validated publishing flow.
+- Frontend: No changes.
+- Verification: Git diff check passed. Pytest could not run because Python is unavailable on PATH.
+- Deployment: None.
+- Git: Local worktree based on d29d97a. Uncommitted and unpushed for review.
+- Notes: Owner a7mad.ishaq, agent /root. Next connect validated R2 publishing to budgeted indexing, search, and catalog scoring. Calibrate video tag thresholds before enabling automatic assignment.

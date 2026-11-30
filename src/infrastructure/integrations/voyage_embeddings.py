@@ -30,6 +30,7 @@ class VoyageMultimodalEmbeddingClient:
     endpoint = "https://api.voyageai.com/v1/multimodalembeddings"
     max_embedding_pixels = 2_000_000
     max_source_pixels = 100_000_000
+    max_video_bytes = 6 * 1024 * 1024
 
     def __init__(
         self,
@@ -65,6 +66,19 @@ class VoyageMultimodalEmbeddingClient:
         image_data_url = await self._prepare_image(image_url)
         return await self._embed(
             [{"type": "image_base64", "image_base64": image_data_url}],
+            input_type="document",
+        )
+
+    async def embed_video(self, validated_mp4: bytes) -> list[float]:
+        """Embed MP4 bytes after the publishing pipeline validates the video."""
+        if self.model_name != "voyage-multimodal-3.5":
+            raise ValueError("Video indexing requires voyage-multimodal-3.5.")
+        if not 0 < len(validated_mp4) <= self.max_video_bytes:
+            raise ValueError("Video must be nonempty and no larger than 6 MiB.")
+
+        encoded = base64.b64encode(validated_mp4).decode("ascii")
+        return await self._embed(
+            [{"type": "video_base64", "video_base64": f"data:video/mp4;base64,{encoded}"}],
             input_type="document",
         )
 

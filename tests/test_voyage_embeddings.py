@@ -11,6 +11,21 @@ from src.infrastructure.integrations.voyage_embeddings import (
 
 
 @pytest.mark.asyncio
+async def test_video_embedding_sends_mp4_as_document() -> None:
+    client = VoyageMultimodalEmbeddingClient("secret", "", "voyage-multimodal-3.5", 2)
+    with patch.object(client, "_embed", new_callable=AsyncMock) as embed:
+        embed.return_value = [0.1, 0.2]
+        assert await client.embed_video(b"test clip") == [0.1, 0.2]
+        embed.assert_awaited_once_with(
+            [{"type": "video_base64", "video_base64": "data:video/mp4;base64,dGVzdCBjbGlw"}],
+            input_type="document",
+        )
+        with pytest.raises(ValueError, match="6 MiB"):
+            await client.embed_video(b"")
+        assert embed.await_count == 1
+
+
+@pytest.mark.asyncio
 async def test_query_embedding_uses_query_input_type() -> None:
     response = MagicMock()
     response.json.return_value = {"data": [{"embedding": [0.1, 0.2]}]}
