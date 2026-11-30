@@ -4377,3 +4377,18 @@ The production path uses the existing Supabase works bucket. Large source files 
 - Deployment: Delivery domain and production variables are required to activate R2. No live test yet.
 - Git: Target main, parent 7b7604a.
 - Notes: See docs/collaboration/tasks/INKFIG-R2-VIDEO-013.md.
+
+## 2026-12-01 - R2 activation checkpoint
+
+- Request: Approve the public video delivery domain and deploy the R2 integration.
+- Changes: Connected media.inkfig-hu.com to inkfig-video-published. Added the R2 account and media URL variables to GitHub production and confirmed the existing credentials are listed.
+- Repositories: inkfig-main-system and inkfig-user-FE.
+- Files: Task handoff and feature log.
+- API: Backend deployment pending. Live frontend recognizes the raw R2 upload contract.
+- Database: No migration required.
+- Permissions and scope: Public delivery applies to the published bucket. Staging stays private.
+- Frontend: Live asset index-Com7G_Rk.js contains the R2 upload contract.
+- Verification: Cloudflare marks the domain Active and HTTPS responds. GitHub Actions shows an account billing lock before any frontend or backend job step.
+- Deployment: Cloudflare Workers Builds published the frontend. AWS deploy is blocked.
+- Git: Backend implementation 5b49ddf; frontend implementation 37b775a.
+- Notes: Restore GitHub Actions and rerun backend release 46522882221, then verify an authorized R2 upload and legacy playback.

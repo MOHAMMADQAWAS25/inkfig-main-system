@@ -23,3 +23,16 @@ Integration owner a7mad.ishaq. Agent /root. Task INKFIG-R2-VIDEO-013.
   tag assignment, legacy Supabase video playback, image upload, and deletion.
 - Current verification uses mocked R2 and frontend transport. Live R2, SAM
   build/deploy and device checks remain pending.
+
+## 2026-12-01 activation checkpoint
+
+The owner approved public delivery and the deployment. Cloudflare shows the
+published bucket domain Active, and HTTPS reaches it. Both R2 production
+variables are set in GitHub, and the existing credential secret names are
+present. Live InkFig serves index-Com7G_Rk.js with the raw upload contract.
+
+Backend workflow 46522882221 stopped before any job steps because GitHub
+reports an account billing lock. No authenticated local AWS deploy session
+was available. Restore the runner, rerun the backend release, and execute
+the live acceptance checks above. Production still uses the existing
+Supabase upload path until the backend is deployed.
