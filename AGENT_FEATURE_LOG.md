@@ -4096,3 +4096,65 @@ Build and deploy both InkFig backends to AWS and publish the web frontend to Clo
 ### Notes
 
 The live checks read or rendered feeds. No test likes or saves were added.
+
+
+## 2026-11-30 - Fix production network errors
+
+### Request
+
+Audit live InkFig in the browser Network panel, resolve the reproduced issues and verify the production release.
+
+### Changes
+
+- AWS Lambda releases each PostgreSQL connection when the session ends. Long-running servers keep the existing SQLAlchemy pool. This prevents idle Lambda connections from accumulating against the Supabase session pool.
+- Authentication, role checks, and moderation scope were left unchanged.
+
+### Repositories
+
+- `inkfig-main-system`: release Lambda database connections promptly.
+- `inkfig-user-system`: release Lambda database connections and expose moderation target availability.
+- `inkfig-user-FE`: render historical reports without requesting unavailable artwork.
+
+### Files
+
+- `src/infrastructure/db/postgres/session.py`: select `NullPool` for Lambda only.
+- `tests/test_database_pool.py`: check both runtime configurations.
+
+### API
+
+No API changes
+
+### Database
+
+No migration required
+
+### Permissions and scope
+
+Existing backend permission checks for moderation and existing signed-in WebSocket ticket validation still apply.
+
+### Frontend
+
+No frontend changes
+
+### Verification
+
+- [passed] `python -m pytest` (193 passed, 2 opt-in skips)
+- [passed] `python -m mypy src tests`
+- [passed] `sam validate --lint` and `sam build --cached`
+- [passed] PostgreSQL connection release across two separate event loops.
+- [passed] Production browser Network and console diagnostic repeated twice across 28 visits each, with 19 successful WebSocket handshakes per run. The initial post-release run recorded intermittent CORS failures. They did not recur in the diagnostic pass.
+- [passed] Post-release CloudWatch check for the original connection-limit and event-loop errors.
+
+### Deployment
+
+The production AWS SAM stack updated in place and `/health` returned 200. Direct deployment followed GitHub Actions run 46486267633, which ended before executing job steps.
+
+### Git
+
+- Branch: `main`
+- Commit: `51c1498`
+- Push: successful
+
+### Notes
+
+The browser audit covered sign-in and read flows. It did not exercise account creation, uploads, deletion or sustained concurrent traffic.

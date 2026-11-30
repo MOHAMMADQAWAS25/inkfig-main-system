@@ -2,6 +2,11 @@
 Updated: 2026-11-15. Evidence: synchronized source at 579effe plus this docs-only setup.
 Start with [instructions](../../AGENTS.md) and [active handoff](../collaboration/tasks/INKFIG-COLLAB-001.md).
 
+## Latest operational checkpoint
+
+2026-11-30: [Production network fixes](../collaboration/tasks/INKFIG-NETWORK-HOTFIX-001.md) deployed from `51c1498`. The browser diagnostic completed without failed requests. See the handoff for deployment and audit scope.
+
+
 ## Current objective and approved scope
 Establish useful bounded project memory and three-person collaboration.
 Owner's attached 2026-11-15 workflow authorizes documentation/instruction changes,
