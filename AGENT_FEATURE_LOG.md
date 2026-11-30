@@ -4294,3 +4294,71 @@ Updated AWS stack `inkfig-main-system` in `eu-west-1` via change set `inkfig-rel
 ### Notes
 
 Production still needs an authenticated video publishing flow connected to indexing.
+
+
+## 2026-11-30 - Publish and index videos in production
+
+### Request
+
+Push and deploy the video upload, playback, semantic search, and automatic tagging workflow.
+
+### Changes
+
+- Existing signed storage uploads accept MP4 and WebM plus a thumbnail.
+- The backend validates clip duration and media, prepares a bounded Voyage input, and publishes the video with its embedding and catalog tag assignments in one database transaction.
+- The feed and artwork details use a poster and a separate playable URL. Video tags remain internal.
+- Existing image uploads and the user backend were left unchanged.
+
+### Repositories
+
+- `inkfig-main-system`: storage authorization, validation, indexing, feed and detail responses, and media cleanup.
+- `inkfig-user-FE`: video selection, browser compression, thumbnails, publishing and playback.
+
+### Files
+
+- `src/app/services/work_service.py`: signed video and poster uploads and bounded indexing.
+- `src/infrastructure/integrations/work_video.py`: validate and sample MP4/WebM media.
+- `src/infrastructure/repositories/work_repository.py`: atomically publish media metadata, embedding, and catalog tags.
+- `migrations/20261130_022_allow_work_videos.sql`: extend allowed storage types.
+- `requirements.txt` and `requirements-dev.txt`: keep development tools out of Lambda packaging.
+
+### API
+
+- `POST /api/v1/works/uploads`: video drafts can return a signed `poster_upload_url` in addition to the media upload URL.
+- `POST /api/v1/works/{id}/publish`: validates and indexes authorized video drafts before publishing. Returns 422 for invalid media or 503 if indexing cannot complete.
+- Feed, related, detail and search responses can include a `video_url` and use `image_url` for the poster.
+- `DELETE /api/v1/works/{id}` and moderator deletion remove associated video and poster objects along with artwork rows.
+
+### Database
+
+- Migration: `20261130_022_allow_work_videos.sql`.
+- Adds `video/mp4` and `video/webm` to the existing Supabase works bucket allowlist. No table or index changes. Roll back by disabling video uploads first and preserving existing objects.
+
+### Permissions and scope
+
+Upload and publish require backend-validated `works.upload` and ownership of the draft. Public reads continue to require published artwork from an active account. Owner and moderator deletion retain existing backend rules.
+
+### Frontend
+
+The existing upload page accepts up to 20 seconds, offers a frame or custom image thumbnail, and compresses larger sources in the browser. Artwork feed posters and click-to-play details use the existing responsive layouts and English and Arabic form copy.
+
+### Verification
+
+- [passed] `python -m pytest` (198 passed, 2 opt-in skips) and `python -m mypy src tests`.
+- [passed] SAM validation, build, Linux artifact size check, package, and in-place stack update.
+- [passed] Live Edge upload and playback with a temporary clip. Supabase served the poster and video, Voyage assigned five tags with shares totaling 1, and a content-only query returned the work. Verified that cleanup removed the work and media.
+
+### Deployment
+
+AWS `inkfig-main-system` reached `UPDATE_COMPLETE` in `eu-west-1`. GitHub Actions run 46511098270 stopped before job steps, so the inspected SAM change set was applied directly.
+The storage migration ran before the backend rollout.
+
+### Git
+
+- Branch: `main`
+- Commit: `8436522`
+- Push: successful
+
+### Notes
+
+The production path uses the existing Supabase works bucket. Large source files depend on the browser encoder. The localhost fixture can use its optional FFmpeg fallback.
