@@ -4422,3 +4422,63 @@ The production path uses the existing Supabase works bucket. Large source files 
 - Deployment: Normal release workflow. Frontend can deploy first.
 - Git: Target main, rebased onto 946ee39.
 - Notes: The frontend keeps the poster visible when no playable URL is available.
+
+
+## 2026-12-01 - Verify R2 credentials and restore video uploads
+
+### Request
+
+Activate Cloudflare R2 as the storage for new videos and thumbnails.
+
+### Changes
+
+- Deployed the R2 backend release and attempted a signed browser upload.
+- Cloudflare rejected direct and presigned writes with AccessDenied for the supplied credentials. Listing both buckets and staging CORS preflight succeeded.
+- Restored the Supabase upload configuration after verifying no published work used R2. Removed the temporary draft and confirmed no R2 objects were created.
+
+### Repositories
+
+- `inkfig-main-system`: production configuration and deployment verification.
+- The frontend and user backend were left unchanged.
+
+### Files
+
+- `AGENT_FEATURE_LOG.md`: activation attempt and fallback record.
+- `docs/collaboration/tasks/INKFIG-R2-VIDEO-013.md`: latest rollout status.
+
+### API
+
+No API changes
+
+### Database
+
+No migration required
+
+### Permissions and scope
+
+R2 requires a bucket-scoped S3 credential that can create and delete objects in staging and published storage. Existing artwork permission checks continue to apply.
+
+### Frontend
+
+No frontend changes
+
+### Verification
+
+- [passed] Production Lambda health and CloudFormation stack completion.
+- [passed] Staging preflight for PUT with Content-Type from InkFig.
+- [failed] Production signed R2 upload and direct PUT to both buckets. Cloudflare returned AccessDenied.
+- [passed] Live Supabase fallback upload, thumbnail, playback, range response, Voyage tagging, search and cleanup.
+
+### Deployment
+
+AWS is running the R2-capable source with Supabase fallback enabled. An R2 credential with working write permissions is required before activation.
+
+### Git
+
+- Branch: `main`
+- Commit: `399a714`
+- Push: successful
+
+### Notes
+
+The blocked attempt made no change to existing media.

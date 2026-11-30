@@ -36,3 +36,8 @@ reports an account billing lock. No authenticated local AWS deploy session
 was available. Restore the runner, rerun the backend release, and execute
 the live acceptance checks above. Production still uses the existing
 Supabase upload path until the backend is deployed.
+
+
+## Credential write check
+
+The direct AWS deployment completed. R2 list access and staging CORS worked, but the supplied credentials returned AccessDenied for writes in both buckets. The temporary draft was removed and the prior Supabase upload configuration restored. The fallback passed a live upload, playback, Voyage search and cleanup check. Verify PUT and DELETE in both buckets before the next activation.
