@@ -4236,3 +4236,61 @@ Local video review servers only. See `docs/VIDEO_REVIEW.md` in the frontend repo
 ### Notes
 
 Production video upload and queued indexing still require a publishing integration.
+
+
+## 2026-11-30 - Publish the current InkFig builds
+
+### Request
+
+Push the Voyage video-preview work and deploy the current backend and frontend builds.
+
+### Changes
+
+- Published the current main backend and the latest frontend on GitHub main.
+- The frontend release also includes the existing exhibition watermark commit.
+- Kept the video review server and video indexing entry point scoped to the local preview.
+
+### Repositories
+
+- `inkfig-main-system`: AWS deployment.
+- `inkfig-user-FE`: Cloudflare deployment.
+
+### Files
+
+- `AGENT_FEATURE_LOG.md`: record production verification.
+
+### API
+
+No API changes
+
+### Database
+
+No migration required
+
+### Permissions and scope
+
+The production release kept existing authentication and moderation rules.
+
+### Frontend
+
+The deployed frontend includes the exhibition artwork watermark and current GitHub main.
+
+### Verification
+
+- [passed] `sam validate --lint`, `sam build --cached`, and `sam package`.
+- [passed] Inspected and applied the in-place CloudFormation update. `UPDATE_COMPLETE` confirmed.
+- [passed] Both API health endpoints and the public Home feed after the update.
+
+### Deployment
+
+Updated AWS stack `inkfig-main-system` in `eu-west-1` via change set `inkfig-release-b02e181`.
+
+### Git
+
+- Branch: `main`
+- Commit: `b02e181`
+- Push: successful
+
+### Notes
+
+Production still needs an authenticated video publishing flow connected to indexing.
