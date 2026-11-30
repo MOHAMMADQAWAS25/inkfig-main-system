@@ -4028,3 +4028,71 @@ Apply main backend migration 021, deploy the main backend, then publish the fron
 ### Notes
 
 The initial ranked window contains up to 200 artworks. Likes, saves, follows, and Home ranking use no new Voyage calls.
+
+## 2026-11-30 - Release the personalized Home feed
+
+### Request
+
+Build and deploy both InkFig backends to AWS and publish the web frontend to Cloudflare.
+
+### Changes
+
+- Applied migration 021, then released the personalized feed and stored tag-share writer to the existing main AWS stack.
+- The release preserved configured production environments, domains, authorization, and stored artwork and user interactions.
+
+### Repositories
+
+- `inkfig-main-system`: migration 021 and personalized Home release.
+- `inkfig-user-system`: in-place AWS user backend release.
+- `inkfig-user-FE`: production frontend bundle.
+
+### Files
+
+- `AGENT_FEATURE_LOG.md`: release and verification record.
+- `docs/agent/PROJECT_STATE.md`: live release checkpoint.
+- `migrations/20261130_021_add_personalized_home_feed.sql`: deployed tag shares and private snapshots.
+
+### API
+
+- `GET /api/v1/feed`: personalized signed-in pages and chronological guest fallback. The existing response contract is preserved. Expired snapshot cursors can return HTTP 409.
+
+### Database
+
+- Main migration: `20261130_021_add_personalized_home_feed.sql`.
+- Applied once before application deployment. Verified 156 assignments had shares, all per-work totals were valid, and snapshot row-level security was enabled. The additive migration can be retained when reverting application code.
+- No user backend migration was pending.
+
+### Permissions and scope
+
+- Existing cookie authentication and backend permissions apply.
+- Live smoke test confirmed a guest could not reuse a signed-in feed cursor.
+
+### Frontend
+
+- The live web app renders the personalized order and can restart a feed when its snapshot expires.
+
+### Verification
+
+- [passed] Main `pytest` and type checks, SAM validation and build. 191 tests passed and two were skipped.
+- [passed] User `pytest` and type checks, SAM validation and build. 149 tests passed.
+- [passed] Web test suite and production build. 565 tests passed.
+- [passed] Both AWS stack updates and production health checks.
+- [passed] Live signed-in personalized feed and duplicate-free second page, with newest-first guest feed.
+- [passed] Cloudflare production bundle and both API URLs verified.
+- [passed] Production browser sign-in and rendered Home card order.
+
+### Deployment
+
+- Main and user deployments completed in AWS `eu-west-1` through reviewed in-place CloudFormation change sets.
+- Main Actions run `46483400881` and frontend run `46484128185` ended before job steps. Published the web bundle directly to Cloudflare Worker `inkfig-user-fe`, version `1fedc845-34ca-4a0e-8daa-3861361e917e`.
+- Production data and notification settings were preserved. No new environment variables were required.
+
+### Git
+
+- Branch: `main`
+- Commit: `b39f128`
+- Push: successful
+
+### Notes
+
+The live checks read or rendered feeds. No test likes or saves were added.

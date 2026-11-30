@@ -53,7 +53,7 @@ Do not run manual migrations/deployments or production fixtures without explicit
 - Deployment versions, pending production migrations and live health are unverified.
 - No authenticated Search Console access/browser bridge established in this session.
 - [Artwork tags](../artwork-tag-catalog.md) are assigned by the model and kept internal.
-  [Personalized Home feed](../collaboration/tasks/INKFIG-PERSONALIZED-HOME-FEED-001.md) is implemented on the feature branch. Production rollout is pending.
+  [Personalized Home feed](../collaboration/tasks/INKFIG-PERSONALIZED-HOME-FEED-001.md) is live on AWS at b39f128. Migration 021 and signed-in paging were verified.
 - [Tag cutoff change](../collaboration/tasks/INKFIG-ARTWORK-TAG-CUTOFF-001.md) is live at 068cb2d. The 104 added visual tags are available at the 0.30 minimum with a five-tag cap. Three fresh uploads and a rescore of 42 older works were verified.
 - [Artwork tag evaluation](../artwork-tag-evaluation.md) tested 104 candidates on 34 works.
   Full moon, sports car, and fog are shortlisted for a separate validation batch.
