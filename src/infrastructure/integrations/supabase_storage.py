@@ -3,6 +3,7 @@ from urllib.parse import quote
 import httpx
 
 from src.entities.exceptions.works import StorageDeleteError, StorageUploadError
+from src.entities.work_video_rules import is_video_path, poster_path
 
 
 class SupabaseWorkStorage:
@@ -36,6 +37,12 @@ class SupabaseWorkStorage:
 
     def public_url(self, path: str) -> str:
         return f"{self._url}/storage/v1/object/public/{self._bucket}/{quote(path, safe='/')}"
+
+    def work_image_url(self, path: str) -> str:
+        return self.public_url(poster_path(path) if is_video_path(path) else path)
+
+    def work_video_url(self, path: str) -> str | None:
+        return self.public_url(path) if is_video_path(path) else None
 
     def profile_avatar_url(self, path: str | None) -> str | None:
         if not path:
@@ -91,6 +98,8 @@ class SupabaseWorkStorage:
         # Widths may include a nonstandard original width for small images.
         # List only this artwork's derived prefix; never remove another artwork.
         prefix, _, name = path.rpartition("/")
+        poster = poster_path(path) if is_video_path(path) else None
+        variant_name = poster.rsplit("/", 1)[-1] if poster else name
         list_endpoint = f"{self._url}/storage/v1/object/list/{self._bucket}"
         endpoint = f"{self._url}/storage/v1/object/{self._bucket}"
         headers = {"apikey": self._secret, "Authorization": f"Bearer {self._secret}"}
@@ -98,20 +107,20 @@ class SupabaseWorkStorage:
             listed = await client.post(
                 list_endpoint,
                 headers=headers,
-                json={"prefix": prefix, "search": f"{name}.feed-", "limit": 100},
+                json={"prefix": prefix, "search": f"{variant_name}.feed-", "limit": 100},
             )
             if listed.is_error:
                 raise StorageDeleteError
             variants = [
                 f"{prefix}/{item['name']}"
                 for item in listed.json()
-                if item.get("name", "").startswith(f"{name}.feed-")
+                if item.get("name", "").startswith(f"{variant_name}.feed-")
             ]
             response = await client.request(
                 "DELETE",
                 endpoint,
                 headers=headers,
-                json={"prefixes": [path, *variants]},
+                json={"prefixes": [path, *([poster] if poster else []), *variants]},
             )
-        if response.is_error or await self.object_exists(path):
+        if response.is_error or await self.object_exists(path) or (poster and await self.object_exists(poster)):
             raise StorageDeleteError

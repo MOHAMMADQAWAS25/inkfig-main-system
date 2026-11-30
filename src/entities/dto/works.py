@@ -97,6 +97,7 @@ class WorkUploadResponse(BaseModel):
     object_path: str
     upload_url: str
     upload_token: str
+    poster_upload_url: str | None = None
 
 
 class WorkResponse(BaseModel):
@@ -114,6 +115,7 @@ class WorkResponse(BaseModel):
     description: str
     links: list[WorkLinkResponse]
     image_url: str
+    video_url: str | None = None
     media: ImageMedia | None = None
     mime_type: str
     like_count: int

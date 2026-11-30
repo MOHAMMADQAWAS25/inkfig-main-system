@@ -26,6 +26,7 @@ class FeedCardResponse(BaseModel):
     type_name_ar: str
     title: str
     image_url: str
+    video_url: str | None = None
     media: ImageMedia | None = None
     mime_type: str
     like_count: int

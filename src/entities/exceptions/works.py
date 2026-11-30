@@ -18,6 +18,14 @@ class WorkImageTooSmallError(Exception):
     pass
 
 
+class InvalidWorkVideoError(Exception):
+    pass
+
+
+class WorkVideoIndexUnavailableError(Exception):
+    pass
+
+
 class StorageUploadError(Exception):
     pass
 

@@ -30,6 +30,9 @@ from src.infrastructure.integrations.notification_realtime import (
     publish_notifications_changed,
 )
 from src.infrastructure.integrations.supabase_storage import SupabaseWorkStorage
+from src.infrastructure.repositories.work_tag_repository import SqlAlchemyWorkTagRepository
+from src.entities.exceptions.works import WorkVideoIndexUnavailableError
+from src.entities.work_video_rules import VIDEO_EXTENSIONS
 
 
 class SqlAlchemyWorkRepository:
@@ -112,7 +115,8 @@ class SqlAlchemyWorkRepository:
             FeedCardResponse(
                 **{key: value for key, value in row.items() if key not in ("storage_path", "artist_avatar_path")},
                 artist_avatar_url=self._storage.profile_avatar_url(row.artist_avatar_path),
-                image_url=self._storage.public_url(row.storage_path),
+                image_url=self._storage.work_image_url(row.storage_path),
+                video_url=self._storage.work_video_url(row.storage_path),
             )
             for row in rows
         ]
@@ -189,14 +193,41 @@ class SqlAlchemyWorkRepository:
         await self._session.commit()
         return True
 
-    async def draft_path(self, work_id: UUID, owner_id: UUID) -> str | None:
-        return await self._session.scalar(
-            select(WorkModel.storage_path).where(
-                WorkModel.work_id == work_id,
-                WorkModel.owner_user_id == owner_id,
-                WorkModel.status == "draft",
+    async def publish_video(
+        self, work_id: UUID, owner_id: UUID, media: ImageMedia,
+        embedding: list[float], model_name: str,
+    ) -> bool:
+        async with self._session.begin():
+            model = await self._session.scalar(
+                select(WorkModel).where(
+                    WorkModel.work_id == work_id,
+                    WorkModel.owner_user_id == owner_id,
+                    WorkModel.mime_type.in_(list(VIDEO_EXTENSIONS)),
+                    WorkModel.status.in_(["draft", "published"]),
+                ).with_for_update()
             )
-        )
+            if model is None:
+                return False
+            if model.status == "published":
+                return True
+            model.media = media.model_dump(mode="json")
+            model.status, model.published_at = "published", datetime.now(UTC)
+            await self._session.flush()
+            await self._write_embedding(work_id, embedding, model_name)
+            tags = SqlAlchemyWorkTagRepository(self._session)
+            if not await tags.classify_in_transaction(work_id, model_name):
+                raise WorkVideoIndexUnavailableError
+        return True
+
+    async def draft_path(self, work_id: UUID, owner_id: UUID) -> str | None:
+        async with self._session.begin():
+            return await self._session.scalar(
+                select(WorkModel.storage_path).where(
+                    WorkModel.work_id == work_id,
+                    WorkModel.owner_user_id == owner_id,
+                    WorkModel.status == "draft",
+                )
+            )
 
     async def list_published(
         self,
@@ -306,7 +337,8 @@ class SqlAlchemyWorkRepository:
                 title=r.title,
                 description=r.description,
                 links=r.links,
-                image_url=self._storage.public_url(r.storage_path),
+                image_url=self._storage.work_image_url(r.storage_path),
+                video_url=self._storage.work_video_url(r.storage_path),
                 media=r.media,
                 mime_type=r.mime_type,
                 like_count=r.like_count,
@@ -516,6 +548,12 @@ class SqlAlchemyWorkRepository:
     async def save_embedding(
         self, work_id: UUID, embedding: list[float], model_name: str
     ) -> None:
+        await self._write_embedding(work_id, embedding, model_name)
+        await self._session.commit()
+
+    async def _write_embedding(
+        self, work_id: UUID, embedding: list[float], model_name: str
+    ) -> None:
         vector = self._vector_literal(embedding)
         await self._session.execute(
             text(
@@ -530,8 +568,6 @@ class SqlAlchemyWorkRepository:
             ),
             {"work_id": work_id, "embedding": vector, "model_name": model_name},
         )
-        await self._session.commit()
-
     async def search_published(
         self,
         viewer_id: UUID | None,
@@ -607,7 +643,8 @@ class SqlAlchemyWorkRepository:
                 title=r.title,
                 description=r.description,
                 links=r.links,
-                image_url=self._storage.public_url(r.storage_path),
+                image_url=self._storage.work_image_url(r.storage_path),
+                video_url=self._storage.work_video_url(r.storage_path),
                 mime_type=r.mime_type,
                 like_count=r.like_count,
                 liked_by_me=r.liked,
@@ -631,6 +668,7 @@ class SqlAlchemyWorkRepository:
                       and a.account_status = 'active'
                     left join work_embeddings e on e.work_id = w.work_id
                     where w.status = 'published' and e.work_id is null
+                      and w.mime_type not in ('video/mp4', 'video/webm')
                     order by w.published_at asc nulls first, w.work_id
                     limit :limit
                     """

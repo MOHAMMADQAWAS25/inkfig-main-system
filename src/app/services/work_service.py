@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from collections.abc import Callable
 from datetime import datetime
 from typing import ClassVar
 from uuid import UUID, uuid4
@@ -23,9 +24,12 @@ from src.entities.dto.works import (
     WorkUploadResponse,
 )
 from src.entities.exceptions.works import (
+    StorageUploadError,
     UnsupportedWorkFileError,
     WorkNotFoundError,
     WorkSearchUnavailableError,
+    WorkVideoIndexUnavailableError,
+    InvalidWorkVideoError,
 )
 from src.entities.repositories.works import (
     WorkEmbeddingProvider,
@@ -34,6 +38,7 @@ from src.entities.repositories.works import (
     WorkStorage,
 )
 from src.entities.work_image_rules import validate_work_image_dimensions
+from src.entities.work_video_rules import MAX_VIDEO_BYTES, VIDEO_EXTENSIONS, is_video_path, poster_path
 
 
 class WorkService:
@@ -54,6 +59,8 @@ class WorkService:
         media_processor: WorkMediaProcessor | None = None,
         tag_service: WorkTagService | None = None,
         personalized_feed: PersonalizedHomeFeed | None = None,
+        video_processor: Callable[[bytes, str], bytes] | None = None,
+        poster_processor: WorkMediaProcessor | None = None,
     ) -> None:
         self._repository, self._storage, self._bucket = repository, storage, bucket
         self._embedding_provider = embedding_provider
@@ -61,6 +68,8 @@ class WorkService:
         self._media_processor = media_processor
         self._tag_service = tag_service
         self._personalized_feed = personalized_feed
+        self._video_processor = video_processor
+        self._poster_processor = poster_processor
 
     async def list_types(self) -> list[WorkTypeResponse]:
         return await self._repository.list_types()
@@ -101,21 +110,31 @@ class WorkService:
     async def prepare_upload(
         self, user_id: UUID, data: CreateWorkUploadRequest
     ) -> WorkUploadResponse:
-        extension = self.ALLOWED.get(data.mime_type)
+        video_extension = VIDEO_EXTENSIONS.get(data.mime_type)
+        if video_extension and data.file_size > MAX_VIDEO_BYTES:
+            raise InvalidWorkVideoError
+        extension = video_extension or self.ALLOWED.get(data.mime_type)
         if extension is None:
             raise UnsupportedWorkFileError
         work_id = uuid4()
         path = f"{user_id}/{work_id}{extension}"
         await self._repository.create_draft(work_id, user_id, data, self._bucket, path)
         upload_url, token = await self._storage.create_signed_upload(path)
+        poster_upload_url = None
+        if video_extension:
+            poster_upload_url, _ = await self._storage.create_signed_upload(poster_path(path))
         return WorkUploadResponse(
-            work_id=work_id, object_path=path, upload_url=upload_url, upload_token=token
+            work_id=work_id, object_path=path, upload_url=upload_url,
+            upload_token=token, poster_upload_url=poster_upload_url,
         )
 
     async def publish(self, work_id: UUID, user_id: UUID) -> None:
         path = await self._repository.draft_path(work_id, user_id)
         if path is None or not await self._storage.object_exists(path):
             raise WorkNotFoundError
+        if is_video_path(path):
+            await self._publish_video(work_id, user_id, path)
+            return
         if self._media_processor is not None:
             media = await self._media_processor.prepare(path)
             validate_work_image_dimensions(media.width, media.height)
@@ -139,6 +158,25 @@ class WorkService:
                 )
                 return
             await self._assign_tags(work_id)
+
+    async def _publish_video(self, work_id: UUID, user_id: UUID, path: str) -> None:
+        provider, processor, poster = self._embedding_provider, self._video_processor, self._poster_processor
+        if provider is None or processor is None or poster is None:
+            raise WorkVideoIndexUnavailableError
+        mime = "video/mp4" if path.endswith(".mp4") else "video/webm"
+        try:
+            async with asyncio.timeout(24):
+                data = await self._storage.download_image(path)
+                clip = await asyncio.to_thread(processor, data, mime)
+                thumbnail = await poster.prepare(poster_path(path))
+                embedding = await provider.embed_video(clip)
+        except (InvalidWorkVideoError, UnsupportedWorkFileError, StorageUploadError):
+            raise
+        except Exception as error:
+            logging.getLogger(__name__).exception("Video indexing failed", extra={"work_id": str(work_id)})
+            raise WorkVideoIndexUnavailableError from error
+        if not await self._repository.publish_video(work_id, user_id, thumbnail, embedding, provider.model_name):
+            raise WorkNotFoundError
 
     async def _assign_tags(self, work_id: UUID) -> None:
         if self._tag_service is not None:

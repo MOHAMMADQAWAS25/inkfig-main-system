@@ -39,7 +39,7 @@ class SqlAlchemyExhibitionRepository:
                 "rank", "work_id", "average", "vote_count", "title", "artist_name",
                 "type_name_en", "type_name_ar",
             )} | {
-                "image_url": self.works.public_url(row["storage_path"]),
+                "image_url": self.works.work_image_url(row["storage_path"]),
                 "artist_avatar_url": self.works.profile_avatar_url(row["avatar_object_path"]),
             })
         first = rows[0]
@@ -371,7 +371,7 @@ class SqlAlchemyExhibitionRepository:
             result.append(
                 Submission(
                     **data,
-                    image_url=self.works.public_url(row["storage_path"]),
+                    image_url=self.works.work_image_url(row["storage_path"]),
                     artist_avatar_url=self.works.profile_avatar_url(avatar_path),
                 )
             )

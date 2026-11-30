@@ -84,6 +84,14 @@ class FakeWorkRepository:
         self.published = True
         return True
 
+    async def publish_video(
+        self, work_id: UUID, owner_id: UUID, media: ImageMedia,
+        embedding: list[float], model_name: str,
+    ) -> bool:
+        await self.save_media(work_id, media)
+        await self.save_embedding(work_id, embedding, model_name)
+        return await self.publish(work_id, owner_id)
+
     async def draft_path(self, work_id: UUID, owner_id: UUID) -> str | None:
         del work_id, owner_id
         return self.path
@@ -215,6 +223,12 @@ class FakeEmbeddingProvider:
 
     async def embed_image(self, image_url: str) -> list[float]:
         del image_url
+        if self.fails:
+            raise RuntimeError("provider unavailable")
+        return [0.1, 0.9]
+
+    async def embed_video(self, validated_mp4: bytes) -> list[float]:
+        assert validated_mp4
         if self.fails:
             raise RuntimeError("provider unavailable")
         return [0.1, 0.9]

@@ -66,6 +66,9 @@ class SqlAlchemyWorkTagRepository:
         async with self._session.begin():
             return await self._classify(work_id, model_name)
 
+    async def classify_in_transaction(self, work_id: UUID, model_name: str) -> bool:
+        return await self._classify(work_id, model_name)
+
     async def rescore(self, work_id: UUID, model_name: str, before: datetime) -> bool:
         async with self._session.begin():
             return await self._classify(work_id, model_name, rescore_before=before)

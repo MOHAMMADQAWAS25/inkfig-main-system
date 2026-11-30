@@ -16,6 +16,7 @@ from src.infrastructure.integrations.voyage_embeddings import (
     VoyageMultimodalEmbeddingClient,
 )
 from src.infrastructure.integrations.work_media import ArtworkMediaProcessor
+from src.infrastructure.integrations.work_video import prepare_video_embedding_clip
 from src.infrastructure.repositories.personalized_feed_repository import SqlAlchemyPersonalizedFeedRepository
 from src.infrastructure.repositories.work_repository import SqlAlchemyWorkRepository
 from src.infrastructure.repositories.work_tag_repository import SqlAlchemyWorkTagRepository
@@ -54,4 +55,6 @@ def get_work_service(
         ArtworkMediaProcessor(storage, validate_work_image_dimensions),
         WorkTagService(SqlAlchemyWorkTagRepository(session), embeddings),
         PersonalizedHomeFeed(SqlAlchemyPersonalizedFeedRepository(session, works)),
+        prepare_video_embedding_clip,
+        ArtworkMediaProcessor(storage),
     )

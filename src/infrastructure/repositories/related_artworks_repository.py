@@ -59,6 +59,7 @@ class SqlAlchemyRelatedArtworksRepository:
         """), {"id": work_id, "viewer": viewer, "snapshot": snapshot, "offset": offset, "limit": limit})).mappings()
         return [FeedCardResponse(
             **{key: value for key, value in row.items() if key not in ("storage_path", "artist_avatar_path")},
-            image_url=self._storage.public_url(row.storage_path),
+            image_url=self._storage.work_image_url(row.storage_path),
+            video_url=self._storage.work_video_url(row.storage_path),
             artist_avatar_url=self._storage.profile_avatar_url(row.artist_avatar_path),
         ) for row in rows]

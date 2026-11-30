@@ -19,6 +19,8 @@ from src.entities.dto.works import (
     WorkUploadResponse,
 )
 from src.entities.exceptions.works import (
+    InvalidWorkVideoError,
+    WorkVideoIndexUnavailableError,
     StorageDeleteError,
     StorageUploadError,
     UnsupportedWorkFileError,
@@ -157,6 +159,8 @@ async def prepare_upload(
         return await service.prepare_upload(user, request)
     except WorkTypeNotFoundError as e:
         raise HTTPException(422, "The selected work type is unavailable.") from e
+    except InvalidWorkVideoError as e:
+        raise HTTPException(422, "The uploaded video must fit within 6 MiB.") from e
     except UnsupportedWorkFileError as e:
         raise HTTPException(
             422, "Only JPEG, PNG, WebP, and GIF images are supported."
@@ -175,6 +179,10 @@ async def publish(
         await service.publish(work_id, user)
     except WorkNotFoundError as e:
         raise HTTPException(404, "Work not found.") from e
+    except InvalidWorkVideoError as e:
+        raise HTTPException(422, "Invalid video. Use a supported MP4 or WebM clip up to 20 seconds and 6 MiB.") from e
+    except WorkVideoIndexUnavailableError as e:
+        raise HTTPException(503, "Video indexing is temporarily unavailable. Please retry publishing.") from e
     except WorkImageTooSmallError as e:
         raise HTTPException(
             422, "Artwork images must be at least 200 pixels wide and 300 pixels tall."

@@ -56,7 +56,7 @@ or production writes merely to initialize project memory.
 This backend uses Python 3.12, FastAPI, PostgreSQL, and the practical clean architecture documented in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 ```powershell
-py -m pip install -r requirements.txt
+py -m pip install -r requirements-dev.txt
 uvicorn src.main:app --reload
 ```
 

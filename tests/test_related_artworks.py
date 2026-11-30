@@ -154,9 +154,7 @@ async def test_query_filters_weak_missing_and_incompatible_vectors_without_categ
 
             session = MagicMock(spec=AsyncSession)
             session.execute = AsyncMock(side_effect=execute)
-            storage = MagicMock(spec=SupabaseWorkStorage)
-            storage.public_url.return_value = "https://example.com/art.png"
-            storage.profile_avatar_url.return_value = None
+            storage = SupabaseWorkStorage("https://example.com", "", "works")
             repository = SqlAlchemyRelatedArtworksRepository(cast(AsyncSession, session), storage)
             rows = await repository.list_related(source_id, None, datetime.now(UTC), 0, 20)
             assert [item.work_id for item in rows] == ([strongest, closer_category] if source_embedding else [])
