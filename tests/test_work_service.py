@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import pytest
@@ -21,7 +22,9 @@ from src.entities.exceptions.works import (
     UnsupportedWorkFileError,
     WorkNotFoundError,
     WorkSearchUnavailableError,
+    WorkVideoPosterRequiredError,
 )
+from src.entities.repositories.works import StagedVideoStorage
 
 
 class FakeWorkRepository:
@@ -284,6 +287,24 @@ async def test_prepare_upload_rejects_unsupported_files() -> None:
 
     with pytest.raises(UnsupportedWorkFileError):
         await service.prepare_upload(uuid4(), upload_request("application/pdf"))
+
+
+@pytest.mark.asyncio
+async def test_r2_video_requires_and_signs_its_thumbnail() -> None:
+    repository = FakeWorkRepository()
+    staged = AsyncMock(spec=StagedVideoStorage)
+    staged.create_video_upload.side_effect = ["https://r2.test/video", "https://r2.test/poster"]
+    service = WorkService(repository, FakeWorkStorage(), "works", staged_videos=staged)
+    owner = uuid4()
+    data = upload_request("video/mp4")
+    with pytest.raises(WorkVideoPosterRequiredError):
+        await service.prepare_upload(owner, data)
+    assert repository.created is None
+    result = await service.prepare_upload(owner, data.model_copy(update={"poster_size": 512}))
+    assert result.upload_format == "raw"
+    assert result.object_path.startswith(f"r2-video/{owner}/")
+    assert result.poster_upload_url == "https://r2.test/poster"
+    staged.create_video_upload.assert_any_await(result.object_path + ".poster.jpg", "image/jpeg", 512)
 
 
 @pytest.mark.asyncio

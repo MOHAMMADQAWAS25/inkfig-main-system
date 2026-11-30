@@ -23,6 +23,7 @@ with desired as (
     from exhibition_submissions s
     join exhibitions e using (exhibition_id)
     join works w using (work_id)
+    join user_accounts owner on owner.user_id = w.owner_user_id and owner.account_status = 'active'
     where w.status = 'published'
       and not exists(select 1 from exhibition_blocks b
                      where b.exhibition_id=s.exhibition_id and b.user_id=s.user_id)
@@ -41,14 +42,7 @@ limit 1
 """
 
 
-async def process_one() -> None:
-    settings = get_settings()
-    storage = work_storage(settings)
-    if not isinstance(storage, R2VideoWorkStorage):
-        raise RuntimeError("Exhibition media requires private R2 storage.")
-    banners = SupabaseWorkStorage(
-        settings.supabase_url, settings.supabase_secret_key, "exhibition-banners"
-    )
+async def process_one(storage: R2VideoWorkStorage, banners: SupabaseWorkStorage) -> None:
     async with get_session_factory()() as db:
         row = (await db.execute(text(CANDIDATE))).mappings().first()
         if row is None:
@@ -102,11 +96,18 @@ async def process_one() -> None:
 
 
 async def run_worker() -> None:
+    settings = get_settings()
+    storage = work_storage(settings)
+    if not isinstance(storage, R2VideoWorkStorage):
+        return
+    banners = SupabaseWorkStorage(
+        settings.supabase_url, settings.supabase_secret_key, "exhibition-banners"
+    )
     # Keep the worker single-flight across scheduled deliveries and AWS retries.
     async with get_session_factory()() as lock_session:
         acquired = await lock_session.scalar(text("select pg_try_advisory_xact_lock(87293, 1)"))
         if acquired:
-            await process_one()
+            await process_one(storage, banners)
 
 
 def handler(event: dict[str, Any], context: Any) -> None:

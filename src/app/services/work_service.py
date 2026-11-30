@@ -29,6 +29,7 @@ from src.entities.exceptions.works import (
     WorkNotFoundError,
     WorkSearchUnavailableError,
     WorkVideoIndexUnavailableError,
+    WorkVideoPosterRequiredError,
     InvalidWorkVideoError,
 )
 from src.entities.repositories.works import (
@@ -123,9 +124,11 @@ class WorkService:
             raise UnsupportedWorkFileError
         work_id = uuid4()
         path = f"{user_id}/{work_id}{extension}"
-        staged_videos = self._staged_videos if video_extension and data.poster_size is not None else None
+        staged_videos = self._staged_videos if video_extension else None
         r2_upload = staged_videos is not None
         if r2_upload:
+            if data.poster_size is None:
+                raise WorkVideoPosterRequiredError
             path = f"{R2_VIDEO_PREFIX}{path}"
         await self._repository.create_draft(
             work_id, user_id, data, R2_PUBLISHED_BUCKET if r2_upload else self._bucket, path,

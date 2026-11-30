@@ -15,7 +15,8 @@ def exhibition_media_sql(work_id: str, exhibition_id: str | None = None) -> str:
         where es.work_id={work_id} and es.status='approved' {context}
           and not exists(select 1 from exhibition_blocks b
                          where b.exhibition_id=es.exhibition_id and b.user_id=es.user_id)
-        order by exhibition.event_at desc, exhibition.exhibition_id
+        order by case when em.ready and em.banner_path is not distinct from exhibition.banner_path
+                      then 0 else 1 end, exhibition.event_at desc, exhibition.exhibition_id
         limit 1
     )"""
 
@@ -26,7 +27,7 @@ def delivery_media(
     prefix: str | None,
     media: Any = None,
 ) -> dict[str, Any]:
-    if prefix is None:
+    if prefix is None or (prefix == "" and not isinstance(storage, R2VideoWorkStorage)):
         return {
             "image_url": storage.work_image_url(path),
             "video_url": storage.work_video_url(path),

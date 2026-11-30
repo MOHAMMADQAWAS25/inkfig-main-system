@@ -22,6 +22,10 @@ class InvalidWorkVideoError(Exception):
     pass
 
 
+class WorkVideoPosterRequiredError(Exception):
+    pass
+
+
 class WorkVideoIndexUnavailableError(Exception):
     pass
 

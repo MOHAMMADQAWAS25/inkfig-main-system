@@ -21,6 +21,7 @@ from src.entities.dto.works import (
 from src.entities.exceptions.works import (
     InvalidWorkVideoError,
     WorkVideoIndexUnavailableError,
+    WorkVideoPosterRequiredError,
     StorageDeleteError,
     StorageUploadError,
     UnsupportedWorkFileError,
@@ -164,6 +165,8 @@ async def prepare_upload(
         raise HTTPException(422, "The selected work type is unavailable.") from e
     except InvalidWorkVideoError as e:
         raise HTTPException(422, "The uploaded video must fit within 6 MiB.") from e
+    except WorkVideoPosterRequiredError as e:
+        raise HTTPException(422, "Choose a thumbnail and upload the video again.") from e
     except UnsupportedWorkFileError as e:
         raise HTTPException(
             422, "Only JPEG, PNG, WebP, and GIF images are supported."

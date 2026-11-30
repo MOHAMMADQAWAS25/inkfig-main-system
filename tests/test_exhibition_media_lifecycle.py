@@ -1,7 +1,10 @@
 from sqlalchemy import create_engine, text
 
 from src.infrastructure.integrations.exhibition_media_worker import CANDIDATE
-from src.infrastructure.repositories.exhibition_media import exhibition_media_sql
+from src.infrastructure.config.settings import Settings
+from src.infrastructure.integrations.r2_video_storage import R2VideoWorkStorage
+from src.infrastructure.integrations.supabase_storage import SupabaseWorkStorage
+from src.infrastructure.repositories.exhibition_media import delivery_media, exhibition_media_sql
 
 
 def test_pending_video_is_queued_without_leaking_its_watermarked_copy() -> None:
@@ -9,15 +12,17 @@ def test_pending_video_is_queued_without_leaking_its_watermarked_copy() -> None:
         db.connection.create_function("now", 0, lambda: "2026-12-01")
         for ddl in (
             "create table exhibitions(exhibition_id text,event_at text,banner_path text)",
-            "create table works(work_id text,status text,storage_path text,mime_type text)",
+            "create table works(work_id text,status text,storage_path text,mime_type text,owner_user_id text)",
+            "create table user_accounts(user_id text,account_status text)",
             "create table exhibition_submissions(submission_id text,exhibition_id text,work_id text,user_id text,status text)",
             "create table exhibition_blocks(exhibition_id text,user_id text)",
             "create table exhibition_media(submission_id text,banner_path text,object_prefix text,ready bool,retry_at text)",
         ):
             db.execute(text(ddl))
         db.execute(text("insert into exhibitions values ('event','2026-12-01','banner.webp')"))
-        db.execute(text("insert into works values ('video','published','source.mp4','video/mp4')"))
-        db.execute(text("insert into works values ('image','published','source.png','image/png')"))
+        db.execute(text("insert into user_accounts values ('artist','active')"))
+        db.execute(text("insert into works values ('video','published','source.mp4','video/mp4','artist')"))
+        db.execute(text("insert into works values ('image','published','source.png','image/png','artist')"))
         db.execute(text("insert into exhibition_submissions values ('v','event','video','artist','pending')"))
         db.execute(text("insert into exhibition_submissions values ('i','event','image','artist','pending')"))
         candidate = db.execute(text(CANDIDATE)).mappings().one()
@@ -32,8 +37,26 @@ def test_pending_video_is_queued_without_leaking_its_watermarked_copy() -> None:
         assert db.execute(selector, {"work_id": "video"}).scalar() == "v/marked"
         assert db.execute(selector, {"work_id": "image"}).scalar() == ""
 
+        db.execute(text("insert into exhibitions values ('new-event','2026-12-02','new.webp')"))
+        db.execute(text("insert into exhibition_submissions values ('new-v','new-event','video','artist','approved')"))
+        assert db.execute(selector, {"work_id": "video"}).scalar() == "v/marked"
+        contextual = text(f"select {exhibition_media_sql(':work_id', ':event')}")
+        assert db.execute(contextual, {"work_id": "video", "event": "new-event"}).scalar() == ""
+        db.execute(text("delete from exhibition_submissions where submission_id='new-v'"))
+
         db.execute(text("update exhibition_submissions set status='rejected' where submission_id='v'"))
         assert db.execute(selector, {"work_id": "video"}).scalar() is None
         db.execute(text("delete from exhibition_submissions where submission_id='i'"))
         cleanup = db.execute(text(CANDIDATE)).mappings().one()
         assert cleanup["stale"] and cleanup["object_prefix"] == "v/marked"
+
+
+def test_exhibition_media_fallback_keeps_legacy_media_before_r2_rollout() -> None:
+    legacy = SupabaseWorkStorage("https://example.com", "", "works")
+    activated = R2VideoWorkStorage(Settings(_env_file=None))  # type: ignore[call-arg]
+    path = "artist/work.mp4"
+    assert delivery_media(legacy, path, "")["video_url"] == legacy.public_url(path)
+    assert delivery_media(activated, path, "") == {
+        "image_url": "data:,", "video_url": None, "media": None,
+    }
+    assert delivery_media(legacy, path, "already-rendered")["video_url"] is None
