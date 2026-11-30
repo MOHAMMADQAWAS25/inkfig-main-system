@@ -32,13 +32,16 @@ from src.entities.exceptions.works import (
     InvalidWorkVideoError,
 )
 from src.entities.repositories.works import (
+    StagedVideoStorage,
     WorkEmbeddingProvider,
     WorkMediaProcessor,
     WorkRepository,
     WorkStorage,
 )
 from src.entities.work_image_rules import validate_work_image_dimensions
-from src.entities.work_video_rules import MAX_VIDEO_BYTES, VIDEO_EXTENSIONS, is_video_path, poster_path
+from src.entities.work_video_rules import (
+    MAX_VIDEO_BYTES, R2_PUBLISHED_BUCKET, R2_VIDEO_PREFIX, VIDEO_EXTENSIONS, is_video_path, poster_path,
+)
 
 
 class WorkService:
@@ -61,6 +64,7 @@ class WorkService:
         personalized_feed: PersonalizedHomeFeed | None = None,
         video_processor: Callable[[bytes, str], bytes] | None = None,
         poster_processor: WorkMediaProcessor | None = None,
+        staged_videos: StagedVideoStorage | None = None,
     ) -> None:
         self._repository, self._storage, self._bucket = repository, storage, bucket
         self._embedding_provider = embedding_provider
@@ -70,6 +74,7 @@ class WorkService:
         self._personalized_feed = personalized_feed
         self._video_processor = video_processor
         self._poster_processor = poster_processor
+        self._staged_videos = staged_videos
 
     async def list_types(self) -> list[WorkTypeResponse]:
         return await self._repository.list_types()
@@ -118,19 +123,35 @@ class WorkService:
             raise UnsupportedWorkFileError
         work_id = uuid4()
         path = f"{user_id}/{work_id}{extension}"
-        await self._repository.create_draft(work_id, user_id, data, self._bucket, path)
-        upload_url, token = await self._storage.create_signed_upload(path)
+        staged_videos = self._staged_videos if video_extension and data.poster_size is not None else None
+        r2_upload = staged_videos is not None
+        if r2_upload:
+            path = f"{R2_VIDEO_PREFIX}{path}"
+        await self._repository.create_draft(
+            work_id, user_id, data, R2_PUBLISHED_BUCKET if r2_upload else self._bucket, path,
+        )
         poster_upload_url = None
-        if video_extension:
-            poster_upload_url, _ = await self._storage.create_signed_upload(poster_path(path))
+        if staged_videos is not None and data.poster_size is not None:
+            upload_url = await staged_videos.create_video_upload(path, data.mime_type, data.file_size)
+            poster_upload_url = await staged_videos.create_video_upload(
+                poster_path(path), "image/jpeg", data.poster_size,
+            )
+            token = ""
+        else:
+            upload_url, token = await self._storage.create_signed_upload(path)
+            if video_extension:
+                poster_upload_url, _ = await self._storage.create_signed_upload(poster_path(path))
         return WorkUploadResponse(
             work_id=work_id, object_path=path, upload_url=upload_url,
             upload_token=token, poster_upload_url=poster_upload_url,
+            upload_format="raw" if r2_upload else "multipart",
         )
 
     async def publish(self, work_id: UUID, user_id: UUID) -> None:
         path = await self._repository.draft_path(work_id, user_id)
-        if path is None or not await self._storage.object_exists(path):
+        if path is None or (
+            not path.startswith(R2_VIDEO_PREFIX) and not await self._storage.object_exists(path)
+        ):
             raise WorkNotFoundError
         if is_video_path(path):
             await self._publish_video(work_id, user_id, path)
@@ -168,8 +189,13 @@ class WorkService:
             async with asyncio.timeout(24):
                 data = await self._storage.download_image(path)
                 clip = await asyncio.to_thread(processor, data, mime)
-                thumbnail = await poster.prepare(poster_path(path))
                 embedding = await provider.embed_video(clip)
+                if path.startswith(R2_VIDEO_PREFIX):
+                    if self._staged_videos is None:
+                        raise WorkVideoIndexUnavailableError
+                    thumbnail = await self._staged_videos.publish_video_media(path, data, mime)
+                else:
+                    thumbnail = await poster.prepare(poster_path(path))
         except (InvalidWorkVideoError, UnsupportedWorkFileError, StorageUploadError):
             raise
         except Exception as error:

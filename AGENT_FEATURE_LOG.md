@@ -4362,3 +4362,18 @@ The storage migration ran before the backend rollout.
 ### Notes
 
 The production path uses the existing Supabase works bucket. Large source files depend on the browser encoder. The localhost fixture can use its optional FFmpeg fallback.
+
+## 2026-12-01 - Route new video media to Cloudflare R2
+
+- Request: Use private R2 staging and published R2 delivery while preserving Supabase image and existing video links.
+- Changes: Sign time-limited raw PUTs for the declared media size and MIME; publish exact validated video bytes and a re-encoded poster; route marked storage paths to R2.
+- Repositories: inkfig-main-system, inkfig-user-FE.
+- Files: Work service, storage adapter, DTO and dependencies, SAM template, deploy workflow and storage tests.
+- API: Video clients send poster_size; R2 drafts return upload_format raw.
+- Database: No migration required. R2 paths and bucket are stored on new drafts.
+- Permissions and scope: Existing owner and moderator checks. Staging stays private. Existing paths continue through Supabase.
+- Frontend: Deploy compatible raw transport first. Legacy multipart clients continue to work.
+- Verification: 199 backend tests passed, 2 skipped. Mypy passed. R2 network calls mocked.
+- Deployment: Delivery domain and production variables are required to activate R2. No live test yet.
+- Git: Target main, parent 7b7604a.
+- Notes: See docs/collaboration/tasks/INKFIG-R2-VIDEO-013.md.

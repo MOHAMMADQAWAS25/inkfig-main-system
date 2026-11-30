@@ -1,0 +1,128 @@
+import asyncio
+from io import BytesIO
+from typing import Any
+from urllib.parse import quote
+
+import boto3  # type: ignore[import-not-found,import-untyped]
+from botocore.config import Config  # type: ignore[import-not-found,import-untyped]
+from botocore.exceptions import BotoCoreError, ClientError  # type: ignore[import-not-found,import-untyped]
+from PIL import Image
+
+from src.entities.dto.media import ImageMedia
+from src.entities.exceptions.works import StorageDeleteError, StorageUploadError, UnsupportedWorkFileError
+from src.entities.work_video_rules import (
+    MAX_VIDEO_BYTES, MAX_VIDEO_POSTER_BYTES, R2_PUBLISHED_BUCKET, R2_VIDEO_PREFIX, poster_path,
+)
+from src.infrastructure.config.settings import Settings
+from src.infrastructure.integrations.supabase_storage import SupabaseWorkStorage
+from src.infrastructure.integrations.work_media import render_image
+
+STAGING_BUCKET = "inkfig-video-staging"
+
+
+def _encode_poster(data: bytes) -> tuple[bytes, int, int, str]:
+    width, height, color, variants = render_image(data)
+    if not variants:
+        raise UnsupportedWorkFileError
+    with Image.open(BytesIO(variants[-1][1])) as image:
+        output = BytesIO()
+        image.convert("RGB").save(output, "JPEG", quality=86)
+        return output.getvalue(), width, height, color
+
+
+class R2VideoWorkStorage(SupabaseWorkStorage):
+    def __init__(self, settings: Settings) -> None:
+        super().__init__(settings.supabase_url, settings.supabase_secret_key, settings.works_bucket)
+        self._settings = settings
+
+    def _client(self) -> Any:
+        settings = self._settings
+        return boto3.client(
+            "s3", endpoint_url=f"https://{settings.r2_account_id}.r2.cloudflarestorage.com",
+            region_name="auto", aws_access_key_id=settings.r2_access_key_id,
+            aws_secret_access_key=settings.r2_secret_access_key,
+            config=Config(signature_version="s3v4", connect_timeout=3, read_timeout=8,
+                          retries={"total_max_attempts": 1},
+                          request_checksum_calculation="when_required",
+                          response_checksum_validation="when_required"),
+        )
+
+    @staticmethod
+    def _staging_key(path: str) -> str:
+        return f"uploads/{path}"
+
+    def public_url(self, path: str) -> str:
+        if not path.startswith(R2_VIDEO_PREFIX):
+            return super().public_url(path)
+        return f"{self._settings.r2_media_base_url.rstrip('/')}/{quote(path, safe='/')}"
+
+    async def create_video_upload(self, path: str, mime: str, size: int) -> str:
+        try:
+            url = self._client().generate_presigned_url(
+                "put_object",
+                Params={"Bucket": STAGING_BUCKET, "Key": self._staging_key(path),
+                        "ContentType": mime, "ContentLength": size},
+                ExpiresIn=300,
+            )
+        except (BotoCoreError, ClientError) as error:
+            raise StorageUploadError from error
+        return str(url)
+
+    def _read(self, path: str, limit: int) -> bytes:
+        try:
+            response = self._client().get_object(Bucket=STAGING_BUCKET, Key=self._staging_key(path))
+            with response["Body"] as stream:
+                if not 0 < response["ContentLength"] <= limit:
+                    raise UnsupportedWorkFileError
+                data = stream.read(limit + 1)
+                if not 0 < len(data) <= limit:
+                    raise UnsupportedWorkFileError
+                return bytes(data)
+        except (BotoCoreError, ClientError) as error:
+            raise StorageUploadError from error
+
+    async def download_image(self, path: str) -> bytes:
+        if not path.startswith(R2_VIDEO_PREFIX):
+            return await super().download_image(path)
+        return await asyncio.to_thread(self._read, path, MAX_VIDEO_BYTES)
+
+    async def publish_video_media(self, path: str, video: bytes, mime: str) -> ImageMedia:
+        thumbnail = poster_path(path)
+        data = await asyncio.to_thread(self._read, thumbnail, MAX_VIDEO_POSTER_BYTES)
+        jpeg, width, height, color = await asyncio.to_thread(_encode_poster, data)
+
+        def upload() -> None:
+            client = self._client()
+            for key, content, content_type in [(thumbnail, jpeg, "image/jpeg"), (path, video, mime)]:
+                client.put_object(Bucket=R2_PUBLISHED_BUCKET, Key=key, Body=content,
+                                  ContentType=content_type, CacheControl="public, max-age=60")
+
+        try:
+            await asyncio.to_thread(upload)
+        except (BotoCoreError, ClientError) as error:
+            raise StorageUploadError from error
+        return ImageMedia(url=self.public_url(thumbnail), width=width, height=height,
+                          dominantColor=color, sizes=[])
+
+    async def delete_object(self, path: str) -> None:
+        if not path.startswith(R2_VIDEO_PREFIX):
+            await super().delete_object(path)
+            return
+
+        def delete() -> None:
+            client = self._client()
+            for bucket, key_prefix in [(R2_PUBLISHED_BUCKET, ""), (STAGING_BUCKET, "uploads/")]:
+                for key in (path, poster_path(path)):
+                    client.delete_object(Bucket=bucket, Key=f"{key_prefix}{key}")
+
+        try:
+            await asyncio.to_thread(delete)
+        except (BotoCoreError, ClientError) as error:
+            raise StorageDeleteError from error
+
+
+def work_storage(settings: Settings) -> SupabaseWorkStorage:
+    if all((settings.r2_account_id, settings.r2_access_key_id,
+            settings.r2_secret_access_key, settings.r2_media_base_url)):
+        return R2VideoWorkStorage(settings)
+    return SupabaseWorkStorage(settings.supabase_url, settings.supabase_secret_key, settings.works_bucket)

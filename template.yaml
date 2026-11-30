@@ -25,6 +25,20 @@ Parameters:
     Type: String
     NoEcho: true
     Description: SQLAlchemy asyncpg URL using the Supabase Session Pooler.
+  R2AccountId:
+    Type: String
+    Default: ""
+  R2AccessKeyId:
+    Type: String
+    NoEcho: true
+    Default: ""
+  R2SecretAccessKey:
+    Type: String
+    NoEcho: true
+    Default: ""
+  R2MediaBaseUrl:
+    Type: String
+    Default: ""
   JwtSecret:
     Type: String
     NoEcho: true
@@ -61,6 +75,10 @@ Globals:
         JWT_ISSUER: inkfig-user-system
         ACCESS_COOKIE_NAME: inkfig_access
         WORKS_BUCKET: works
+        R2_ACCOUNT_ID: !Ref R2AccountId
+        R2_ACCESS_KEY_ID: !Ref R2AccessKeyId
+        R2_SECRET_ACCESS_KEY: !Ref R2SecretAccessKey
+        R2_MEDIA_BASE_URL: !Ref R2MediaBaseUrl
         VOYAGE_SECRET_ID: inkfig/main/voyage
         VOYAGE_MODEL: voyage-multimodal-3.5
         VOYAGE_EMBEDDING_DIMENSION: "1024"

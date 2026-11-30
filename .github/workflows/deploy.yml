@@ -83,6 +83,10 @@ jobs:
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           ACM_CERTIFICATE_ARN: ${{ secrets.ACM_CERTIFICATE_ARN }}
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          R2_MEDIA_BASE_URL: ${{ vars.R2_MEDIA_BASE_URL }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
         run: |
           NOTIFICATION_WEBSOCKET_API_ID="$(aws cloudformation describe-stacks --stack-name inkfig-user-system --region "$AWS_REGION" --query "Stacks[0].Outputs[?OutputKey=='NotificationWebSocketApiId'].OutputValue | [0]" --output text)"
           if [ -z "$NOTIFICATION_WEBSOCKET_API_ID" ] || [ "$NOTIFICATION_WEBSOCKET_API_ID" = "None" ]; then
@@ -95,6 +99,11 @@ jobs:
           import os
           from pathlib import Path
 
+          r2_account = os.environ["R2_ACCOUNT_ID"]
+          r2_media_url = os.environ["R2_MEDIA_BASE_URL"]
+          if r2_media_url and not all((r2_account, os.environ["R2_ACCESS_KEY_ID"], os.environ["R2_SECRET_ACCESS_KEY"])):
+              raise SystemExit("R2 delivery is configured but account credentials are missing.")
+
           parameters = {
               "Environment": "production",
               "CorsOrigins": json.dumps(["https://inkfig-hu.com"]),
@@ -105,6 +114,10 @@ jobs:
               "JwtSecret": os.environ["JWT_SECRET"],
               "ProjectName": "inkfig",
               "NotificationWebSocketApiId": os.environ["NOTIFICATION_WEBSOCKET_API_ID"],
+              "R2AccountId": r2_account,
+              "R2MediaBaseUrl": r2_media_url,
+              "R2AccessKeyId": os.environ["R2_ACCESS_KEY_ID"] if r2_media_url else "",
+              "R2SecretAccessKey": os.environ["R2_SECRET_ACCESS_KEY"] if r2_media_url else "",
           }
           path = Path(os.environ["RUNNER_TEMP"]) / "deploy-parameters.yaml"
           path.write_text(json.dumps(parameters), encoding="utf-8")

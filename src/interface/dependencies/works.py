@@ -11,7 +11,7 @@ from src.app.services.work_service import WorkService
 from src.app.services.work_tag_service import WorkTagService
 from src.infrastructure.config.settings import Settings, get_settings
 from src.infrastructure.db.postgres.session import get_database_session
-from src.infrastructure.integrations.supabase_storage import SupabaseWorkStorage
+from src.infrastructure.integrations.r2_video_storage import R2VideoWorkStorage, work_storage
 from src.infrastructure.integrations.voyage_embeddings import (
     VoyageMultimodalEmbeddingClient,
 )
@@ -26,7 +26,7 @@ def get_related_artworks_service(
     session: Annotated[AsyncSession, Depends(get_database_session)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> RelatedArtworksService:
-    storage = SupabaseWorkStorage(settings.supabase_url, settings.supabase_secret_key, settings.works_bucket)
+    storage = work_storage(settings)
     return RelatedArtworksService(SqlAlchemyRelatedArtworksRepository(session, storage))
 
 
@@ -34,9 +34,7 @@ def get_work_service(
     session: Annotated[AsyncSession, Depends(get_database_session)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> WorkService:
-    storage = SupabaseWorkStorage(
-        settings.supabase_url, settings.supabase_secret_key, settings.works_bucket
-    )
+    storage = work_storage(settings)
     embeddings = None
     if settings.voyage_api_key or settings.voyage_secret_id:
         embeddings = VoyageMultimodalEmbeddingClient(
@@ -57,4 +55,5 @@ def get_work_service(
         PersonalizedHomeFeed(SqlAlchemyPersonalizedFeedRepository(session, works)),
         prepare_video_embedding_clip,
         ArtworkMediaProcessor(storage),
+        storage if isinstance(storage, R2VideoWorkStorage) else None,
     )

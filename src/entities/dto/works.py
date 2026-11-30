@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field, HttpUrl, field_validator, model_validator
@@ -6,6 +7,7 @@ from pydantic import BaseModel, Field, HttpUrl, field_validator, model_validator
 from src.entities.dto.media import ImageMedia
 from src.entities.dto.work_exhibitions import WorkExhibition
 from src.entities.dto.exhibition_ratings import WorkRatingSummary
+from src.entities.work_video_rules import MAX_VIDEO_POSTER_BYTES
 
 
 class WorkTypeResponse(BaseModel):
@@ -33,6 +35,7 @@ class CreateWorkUploadRequest(BaseModel):
     file_name: str = Field(min_length=1, max_length=255)
     mime_type: str
     file_size: int = Field(gt=0, le=10_485_760)
+    poster_size: int | None = Field(default=None, gt=0, le=MAX_VIDEO_POSTER_BYTES)
 
     @model_validator(mode="after")
     def links_must_be_unique(self) -> "CreateWorkUploadRequest":
@@ -98,6 +101,7 @@ class WorkUploadResponse(BaseModel):
     upload_url: str
     upload_token: str
     poster_upload_url: str | None = None
+    upload_format: Literal["multipart", "raw"] = "multipart"
 
 
 class WorkResponse(BaseModel):
