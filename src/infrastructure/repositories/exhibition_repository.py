@@ -36,11 +36,13 @@ class SqlAlchemyExhibitionRepository:
         for row in rows:
             if row["work_id"] is None:
                 continue
+            media = delivery_media(self.works, row["storage_path"], row.get("watermark_prefix"))
             items.append({key: row[key] for key in (
                 "rank", "work_id", "average", "vote_count", "title", "artist_name",
                 "type_name_en", "type_name_ar",
             )} | {
-                "image_url": delivery_media(self.works, row["storage_path"], row.get("watermark_prefix"))["image_url"],
+                "image_url": media["image_url"],
+                "video_url": media["video_url"],
                 "artist_avatar_url": self.works.profile_avatar_url(row["avatar_object_path"]),
             })
         first = rows[0]
@@ -371,10 +373,12 @@ class SqlAlchemyExhibitionRepository:
                     "withdrawal_review_reason",
                 ):
                     data[key] = None
+            media = delivery_media(self.works, row["storage_path"], row.get("watermark_prefix"))
             result.append(
                 Submission(
                     **data,
-                    image_url=delivery_media(self.works, row["storage_path"], row.get("watermark_prefix"))["image_url"],
+                    image_url=media["image_url"],
+                    video_url=media["video_url"],
                     artist_avatar_url=self.works.profile_avatar_url(avatar_path),
                 )
             )

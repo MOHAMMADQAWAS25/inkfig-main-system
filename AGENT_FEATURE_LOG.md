@@ -4407,3 +4407,18 @@ The production path uses the existing Supabase works bucket. Large source files 
 - Deployment: Main workflow applies the additive migration then deploys API and worker. Production activation requires a successful Actions run and private R2 verification.
 - Git: feature/exhibition-media-watermarks, targeting main by fast-forward. Implementation commit includes this entry.
 - Notes: The worker checks for work every minute. A derivative still being prepared does not fall back to the clean original in public responses. Previously shared public source URLs are outside this change.
+
+## 2026-12-01 - Exhibition video thumbnails
+
+- Request: Share homepage hover previews across profiles and exhibition card layouts.
+- Changes: Return optional video_url for exhibition submissions and leaderboard items. Resolve both poster and video through the existing exhibition watermark policy.
+- Repositories: inkfig-main-system and inkfig-user-FE.
+- Files: Exhibition response DTOs and exhibition repository.
+- API: Additive optional video_url.
+- Database: No new migration for hover previews.
+- Permissions and scope: Existing public and exhibition-specific delivery rules. No fallback to the original for protected pending media.
+- Frontend: Uses this field in shared thumbnail previews.
+- Verification: Run backend tests and mypy after integrating watermark changes.
+- Deployment: Normal release workflow. Frontend can deploy first.
+- Git: Target main, rebased onto 946ee39.
+- Notes: The frontend keeps the poster visible when no playable URL is available.

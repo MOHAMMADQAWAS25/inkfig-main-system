@@ -13,6 +13,7 @@ class LeaderboardItem(BaseModel):
     artist_name: str
     artist_avatar_url: str | None
     image_url: str
+    video_url: str | None = None
     type_name_en: str
     type_name_ar: str
     average: float

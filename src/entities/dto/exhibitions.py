@@ -108,6 +108,7 @@ class Submission(BaseModel):
     type_name_en: str = ""
     type_name_ar: str = ""
     image_url: str
+    video_url: str | None = None
     status: str
     rejection_reason: str | None
     created_at: datetime
