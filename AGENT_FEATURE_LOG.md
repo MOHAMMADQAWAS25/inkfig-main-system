@@ -3957,3 +3957,74 @@ GitHub Actions run 46282603982 ended before starting any job steps. Deployed the
 ### Notes
 
 The live check confirmed scoring behavior. The test artworks also showed model mix-ups between related subjects, including ordinary moon and lunar eclipse. Feed personalization is pending.
+
+## 2026-11-30 - Implement personalized Home feed order
+
+### Request
+
+Apply the agreed order for Home cards using tag interests, followed artists, and recent discovery.
+
+### Changes
+
+- Store artwork tag similarity and share and backfill existing assignments from stored vectors.
+- Derive interests from current likes and saves at 1 and 3 points, with the agreed equal and cosine-weighted split.
+- Select up to 10 interest, 4 following, and 6 discovery cards per block of 20 and interleave them in the approved order. Fill shortages and deduplicate across the session.
+- Preserve the chronological path for visitors, owner-filtered requests, and viewers without signals.
+- Hold up to 200 ordered IDs for 30 minutes. Continue newest-first beyond the ranked window, excluding its IDs.
+
+### Repositories
+
+- `inkfig-main-system`: migration, private home ranking, ordering, snapshots, and API behavior.
+- `inkfig-user-FE`: feed restart when a personalized cursor expires.
+
+### Files
+
+- `migrations/20261130_021_add_personalized_home_feed.sql`: stored weights and RLS-protected snapshots.
+- `src/app/services/personalized_feed.py`, `src/app/services/work_service.py`: mixing, cursor traversal, and chronological fallback.
+- `src/entities/repositories/personalized_feed.py` and `src/infrastructure/repositories/personalized_feed_repository.py`: snapshot contract and PostgreSQL ranking.
+- `src/infrastructure/repositories/work_repository.py` and `src/infrastructure/repositories/work_tag_repository.py`: ordered card hydration and atomic stored weights.
+- `src/interface/api/routes/feed.py`, `src/interface/dependencies/works.py`: service wiring and expiration response.
+- `tests/test_personalized_feed.py`, `tests/test_work_tags.py`: ordering, cursor, and share checks.
+- `docs/agent/PROJECT_STATE.md`, `docs/collaboration/tasks/INKFIG-PERSONALIZED-HOME-FEED-001.md` and `AGENT_FEATURE_LOG.md`: feature checkpoint.
+
+### API
+
+- `GET /api/v1/feed`: uses existing category, owner, cursor, and limit inputs. Authenticated Home viewers can receive personalized cards. Response fields stay the same. A scoped snapshot that has expired or cannot be found returns HTTP 409. Invalid cursors retain HTTP 400.
+
+### Database
+
+- Migration: `20261130_021_add_personalized_home_feed.sql`.
+- Adds bounded cosine scores and positive shares to `work_tags`. Existing data is backfilled from stored model-aligned vectors. When a score cannot be recovered, the work receives equal shares.
+- Adds a bounded snapshot array, a viewer foreign key with cascade, expiry and viewer indexes, expiry constraints, and revoked public table permissions.
+- Revert the application before considering removal of these additive fields and tables.
+
+### Permissions and scope
+
+- The backend authenticates the viewer and binds personalized snapshots to the account and category. Only eligible published artworks are returned. Guests retain the public chronological feed.
+- Existing like, save, follow, and account permissions apply.
+
+### Frontend
+
+- The existing Home masonry and filters show the server order. An expired personalized cursor restarts the current query without changing the feed API schema.
+
+### Verification
+
+- [passed] `python -m pytest -q` — 191 passed, two opt-in tests skipped.
+- [passed] `python -m mypy src tests` — 99 files checked.
+- [passed] Isolated PostgreSQL migration and captured repository SQL replay with synthetic cosine scores, including viewer isolation, ranking, follow scope, visibility, undo, and expiry.
+- [not run] Production migration or live verification — release pending.
+- [passed] `git diff --cached --check`
+
+### Deployment
+
+Apply main backend migration 021, deploy the main backend, then publish the frontend. No new environment variables. Feature branch publication does not release to production.
+
+### Git
+
+- Branch: `feature/personalized-home-feed`
+- Commit: `248e9da`
+- Push: successful
+
+### Notes
+
+The initial ranked window contains up to 200 artworks. Likes, saves, follows, and Home ranking use no new Voyage calls.
