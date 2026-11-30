@@ -4,6 +4,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from src.app.services.feed_cursor import InvalidFeedCursorError
+from src.app.services.personalized_feed import FeedSessionExpiredError
 from src.app.services.work_service import WorkService
 from src.entities.dto.feed import InfiniteFeedResponse
 from src.interface.dependencies.authentication import get_optional_user
@@ -29,5 +30,7 @@ async def infinite_feed(
         return await service.infinite_feed(
             viewer, limit, cursor, type_code, owner_user_id
         )
+    except FeedSessionExpiredError as error:
+        raise HTTPException(409, str(error)) from error
     except InvalidFeedCursorError as error:
         raise HTTPException(400, str(error)) from error

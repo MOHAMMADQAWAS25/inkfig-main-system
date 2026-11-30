@@ -1,5 +1,6 @@
 from contextlib import closing
 import sqlite3
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
@@ -91,24 +92,33 @@ async def test_classification_keeps_top_five_tags_above_absolute_cutoff() -> Non
             [(key, score) for key, score in tag_scores],
         )
 
-        def query_keys(statement: TextClause, parameters: dict[str, UUID]) -> list[str]:
+        def query_keys(statement: TextClause, parameters: dict[str, UUID]) -> list[SimpleNamespace]:
             # Use fixture cosine scores in place of PostgreSQL's vector distance.
             query = str(statement).replace(
                 "1 - (image.embedding operator(extensions.<=>) tag.embedding)",
                 "tag.embedding",
             )
-            return [key for (key,) in database.execute(query, {"id": str(parameters["id"])})]
+            return [
+                SimpleNamespace(tag_key=key, similarity=score)
+                for key, score in database.execute(query, {"id": str(parameters["id"])})
+            ]
 
         session = AsyncMock(spec=AsyncSession)
         session.scalar.return_value = False
-        session.scalars.side_effect = query_keys
+        async def execute_statement(statement: TextClause, parameters: dict[str, UUID]) -> list[SimpleNamespace]:
+            return query_keys(statement, parameters) if "with scores as" in str(statement) else []
+
+        session.execute.side_effect = execute_statement
         repository = SqlAlchemyWorkTagRepository(session)
         assert await repository._classify(work_id, "test-model")
-        _, parameters = session.execute.await_args_list[0].args
+        _, parameters = session.execute.await_args_list[1].args
         assert parameters["keys"] == ["moon", "night_sky", "mountains", "stars", "trees"]
+        assert parameters["scores"] == [0.56, 0.42, 0.40, 0.37, 0.34]
+        assert sum(parameters["shares"]) == pytest.approx(1.0)
+        assert parameters["shares"][0] > parameters["shares"][1]
 
         database.execute("delete from public.tag_embeddings where embedding > 0.30")
         session.execute.reset_mock()
         assert await repository._classify(work_id, "test-model")
-        _, parameters = session.execute.await_args_list[0].args
+        _, parameters = session.execute.await_args_list[1].args
         assert parameters["keys"] == ["flowers"]

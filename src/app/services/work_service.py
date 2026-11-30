@@ -9,6 +9,7 @@ from src.app.services.feed_cursor import (
     encode_feed_cursor,
     feed_scope,
 )
+from src.app.services.personalized_feed import CURSOR_PREFIX, PersonalizedHomeFeed
 from src.app.services.work_tag_service import WorkTagService
 from src.entities.dto.feed import FeedPosition, InfiniteFeedResponse
 from src.entities.dto.works import (
@@ -52,12 +53,14 @@ class WorkService:
         min_similarity: float = 0.20,
         media_processor: WorkMediaProcessor | None = None,
         tag_service: WorkTagService | None = None,
+        personalized_feed: PersonalizedHomeFeed | None = None,
     ) -> None:
         self._repository, self._storage, self._bucket = repository, storage, bucket
         self._embedding_provider = embedding_provider
         self._min_similarity = min_similarity
         self._media_processor = media_processor
         self._tag_service = tag_service
+        self._personalized_feed = personalized_feed
 
     async def list_types(self) -> list[WorkTypeResponse]:
         return await self._repository.list_types()
@@ -72,6 +75,12 @@ class WorkService:
     ) -> InfiniteFeedResponse:
         if not 1 <= limit <= 50:
             raise ValueError("Feed limit must be between 1 and 50.")
+        is_personal_cursor = cursor is not None and cursor.startswith(CURSOR_PREFIX)
+        if (viewer_id is not None and owner_id is None and self._personalized_feed is not None
+                and (cursor is None or is_personal_cursor)):
+            personalized = await self._personalized_feed.page(viewer_id, type_code, limit, cursor)
+            if personalized is not None:
+                return personalized
         scope = feed_scope(type_code, owner_id)
         before = decode_feed_cursor(cursor, scope) if cursor is not None else None
         rows = await self._repository.list_feed_cards(

@@ -50,6 +50,10 @@ class SqlAlchemyWorkRepository:
         before: FeedPosition | None,
         type_code: str | None,
         owner_id: UUID | None,
+        *,
+        ordered_ids: list[UUID] | None = None,
+        as_of: datetime | None = None,
+        exclude_ids: list[UUID] | None = None,
     ) -> list[FeedCardResponse]:
         filters = ["w.status = 'published'", "a.account_status = 'active'"]
         parameters: dict[str, object] = {"viewer": viewer_id, "limit": limit}
@@ -62,6 +66,19 @@ class SqlAlchemyWorkRepository:
         if owner_id is not None:
             filters.append("w.owner_user_id = :owner_id")
             parameters["owner_id"] = owner_id
+        sort = "w.created_at desc, w.work_id desc"
+        result_sort = "page.created_at desc, page.work_id desc"
+        if ordered_ids is not None:
+            filters.append("w.work_id = any(cast(:ids as uuid[]))")
+            parameters["ids"] = ordered_ids
+            sort = "array_position(cast(:ids as uuid[]), w.work_id)"
+            result_sort = "array_position(cast(:ids as uuid[]), page.work_id)"
+        if as_of is not None:
+            filters.append("coalesce(w.published_at, w.created_at) <= :as_of")
+            parameters["as_of"] = as_of
+        if exclude_ids is not None:
+            filters.append("w.work_id <> all(cast(:exclude_ids as uuid[]))")
+            parameters["exclude_ids"] = exclude_ids
         # Select a bounded page first; interaction counts only touch its artworks.
         statement = text(f"""
             with page as (
@@ -72,7 +89,7 @@ class SqlAlchemyWorkRepository:
                 join work_types t on t.type_id = w.type_id
                 join user_accounts a on a.user_id = w.owner_user_id
                 where {" and ".join(filters)}
-                order by w.created_at desc, w.work_id desc
+                order by {sort}
                 limit :limit
             )
             select page.*,
@@ -88,7 +105,7 @@ class SqlAlchemyWorkRepository:
                    exists (select 1 from work_saves s where s.work_id = page.work_id
                            and s.user_id = cast(:viewer as uuid)) as saved_by_me
             from page left join user_profiles p on p.user_id = page.owner_user_id
-            order by page.created_at desc, page.work_id desc
+            order by {result_sort}
         """)
         rows = (await self._session.execute(statement, parameters)).mappings()
         return [

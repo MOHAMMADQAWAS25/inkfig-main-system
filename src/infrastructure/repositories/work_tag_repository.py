@@ -21,13 +21,20 @@ class SqlAlchemyWorkTagRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
-    async def _insert(self, work_id: UUID, keys: list[str]) -> None:
-        if keys:
+    async def _insert(self, work_id: UUID, tags: list[tuple[str, float]]) -> None:
+        if tags:
+            total = sum(score for _, score in tags)
+            shares = [0.5 / len(tags) + 0.5 * score / total for _, score in tags]
             await self._session.execute(text("""
-                insert into public.work_tags(work_id, tag_key, position)
-                select :id, key, cast(position - 1 as smallint)
-                from unnest(cast(:keys as text[])) with ordinality as entry(key, position)
-            """), {"id": work_id, "keys": keys})
+                insert into public.work_tags(work_id, tag_key, position, similarity_score, tag_share)
+                select :id, key, cast(position - 1 as smallint), score, share
+                from unnest(cast(:keys as text[]), cast(:scores as double precision[]),
+                            cast(:shares as double precision[]))
+                    with ordinality as entry(key, score, share, position)
+            """), {
+                "id": work_id, "keys": [key for key, _ in tags],
+                "scores": [score for _, score in tags], "shares": shares,
+            })
 
     async def missing_prototypes(self, model_name: str) -> list[tuple[str, str]]:
         rows = await self._session.execute(text("""
@@ -85,7 +92,7 @@ class SqlAlchemyWorkTagRepository:
         """), {"id": work_id, "model": model_name, "rescore_before": rescore_before})
         if replace_existing is None:
             return False
-        keys = await self._session.scalars(text("""
+        rows = await self._session.execute(text("""
             with scores as (
                 select tag.tag_key,
                        1 - (image.embedding operator(extensions.<=>) tag.embedding) as similarity
@@ -94,8 +101,8 @@ class SqlAlchemyWorkTagRepository:
                 join public.work_embeddings image on image.model_name = tag.model_name
                 where image.work_id = :id
             )
-            select tag_key from scores
-            where similarity >= 0.30
+            select tag_key, similarity from scores
+            where similarity between 0.30 and 1.0
             order by similarity desc, tag_key
             limit 5
         """), {"id": work_id})
@@ -103,7 +110,7 @@ class SqlAlchemyWorkTagRepository:
             await self._session.execute(text(
                 "delete from public.work_tags where work_id = :id"
             ), {"id": work_id})
-        await self._insert(work_id, list(keys))
+        await self._insert(work_id, [(row.tag_key, row.similarity) for row in rows])
         await self._session.execute(text(
             "update public.works set tags_reviewed = false, "
             "tags_scored_at = clock_timestamp() where work_id = :id"

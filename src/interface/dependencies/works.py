@@ -6,6 +6,7 @@ from src.app.services.related_artworks_service import RelatedArtworksService
 from src.infrastructure.repositories.related_artworks_repository import SqlAlchemyRelatedArtworksRepository
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.app.services.personalized_feed import PersonalizedHomeFeed
 from src.app.services.work_service import WorkService
 from src.app.services.work_tag_service import WorkTagService
 from src.infrastructure.config.settings import Settings, get_settings
@@ -15,6 +16,7 @@ from src.infrastructure.integrations.voyage_embeddings import (
     VoyageMultimodalEmbeddingClient,
 )
 from src.infrastructure.integrations.work_media import ArtworkMediaProcessor
+from src.infrastructure.repositories.personalized_feed_repository import SqlAlchemyPersonalizedFeedRepository
 from src.infrastructure.repositories.work_repository import SqlAlchemyWorkRepository
 from src.infrastructure.repositories.work_tag_repository import SqlAlchemyWorkTagRepository
 
@@ -42,12 +44,14 @@ def get_work_service(
             model_name=settings.voyage_model,
             dimension=settings.voyage_embedding_dimension,
         )
+    works = SqlAlchemyWorkRepository(session, storage)
     return WorkService(
-        SqlAlchemyWorkRepository(session, storage),
+        works,
         storage,
         settings.works_bucket,
         embeddings,
         settings.voyage_min_similarity,
         ArtworkMediaProcessor(storage, validate_work_image_dimensions),
         WorkTagService(SqlAlchemyWorkTagRepository(session), embeddings),
+        PersonalizedHomeFeed(SqlAlchemyPersonalizedFeedRepository(session, works)),
     )
