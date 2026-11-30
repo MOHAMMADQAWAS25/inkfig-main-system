@@ -4482,3 +4482,68 @@ AWS is running the R2-capable source with Supabase fallback enabled. An R2 crede
 ### Notes
 
 The blocked attempt made no change to existing media.
+
+
+## 2026-12-01 - Verify exhibition watermarks and R2 upload routing
+
+### Request
+
+Review watermark rendering and access logic, verify R2 video and thumbnail storage, build all repositories, and push fixes.
+
+### Changes
+
+- Preserve legacy artwork delivery and the existing detail overlay while R2 is disabled.
+- Prefer a ready watermark in general views. A specific exhibition still uses its own approved derivative.
+- Avoid scheduling work for inactive authors and return early when the worker has no R2 configuration.
+- Require a thumbnail for R2 video drafts and return a clear validation error. The normal R2 path signs the video and thumbnail separately.
+- Show a localized preparing status in artwork details while an approved derivative is pending.
+
+### Repositories
+
+- `inkfig-main-system`: delivery, worker and upload routing.
+- `inkfig-user-FE`: watermark preparation UI.
+- `inkfig-user-system`: built and verified without source changes.
+
+### Files
+
+- `src/infrastructure/repositories/exhibition_media.py`: keep legacy media available before R2 activation and rank ready derivatives first outside exhibition context.
+- `src/infrastructure/integrations/exhibition_media_worker.py`: skip work when R2 is disabled and exclude inactive artists.
+- `src/app/services/work_service.py` and `src/interface/api/routes/works.py`: require a thumbnail size for R2 video drafts.
+
+### API
+
+- `POST /api/v1/works/uploads`: requires `poster_size` for videos when R2 is active, returning 422 if missing. Upload permission and draft ownership rules remain backend-validated.
+
+### Database
+
+No migration required for these fixes. The existing watermark deployment still requires migration `20261201_023_exhibition_media.sql`.
+
+### Permissions and scope
+
+Only eligible approved exhibition media is signed for delivery. Pending derivatives stay private. The general feed can use a ready approved derivative from another exhibition while the newest exhibition is rendering.
+
+### Frontend
+
+Artwork details and popups show a status message in English and Arabic during preparation. The legacy overlay and controls remain available.
+
+### Verification
+
+- [passed] `python -m pytest -q` (208 passed, 2 opt-in skips).
+- [passed] `python -m mypy src tests`.
+- [passed] `sam validate --lint` and `sam build --cached` for the API and watermark worker.
+- [passed] User API SAM build, 151 tests and mypy.
+- [failed] Production R2 staging PUT returned AccessDenied with the saved token. The live video and poster still serve from Supabase.
+
+### Deployment
+
+Local builds only. R2 activation requires a token verified for object writes and cleanup in both buckets. Production watermark verification also needs migration 023 and the scheduled worker rollout.
+
+### Git
+
+- Branch: `main`
+- Commit: `f285854`
+- Push: successful
+
+### Notes
+
+Live private derivative delivery could not be verified while production R2 writes remain blocked.
