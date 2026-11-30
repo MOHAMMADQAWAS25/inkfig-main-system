@@ -1,4 +1,5 @@
 import asyncio
+from functools import cached_property
 from io import BytesIO
 from typing import Any
 from urllib.parse import quote
@@ -85,6 +86,56 @@ class R2VideoWorkStorage(SupabaseWorkStorage):
         if not path.startswith(R2_VIDEO_PREFIX):
             return await super().download_image(path)
         return await asyncio.to_thread(self._read, path, MAX_VIDEO_BYTES)
+
+    async def read_published_source(self, path: str) -> bytes:
+        """Read the immutable original used to generate an exhibition copy."""
+        if not path.startswith(R2_VIDEO_PREFIX):
+            return await super().download_image(path)
+        limit = MAX_VIDEO_BYTES if not path.endswith(".poster.jpg") else MAX_VIDEO_POSTER_BYTES
+
+        def read() -> bytes:
+            response = self._client().get_object(Bucket=R2_PUBLISHED_BUCKET, Key=path)
+            with response["Body"] as stream:
+                if not 0 < response["ContentLength"] <= limit:
+                    raise UnsupportedWorkFileError
+                data = stream.read(limit + 1)
+                if not 0 < len(data) <= limit:
+                    raise UnsupportedWorkFileError
+                return bytes(data)
+
+        try:
+            return await asyncio.to_thread(read)
+        except (BotoCoreError, ClientError) as error:
+            raise StorageUploadError from error
+
+    async def put_exhibition_media(self, key: str, content: bytes, media_type: str) -> None:
+        try:
+            def put() -> None:
+                self._client().put_object(
+                    Bucket=STAGING_BUCKET, Key=f"exhibition-media/{key}", Body=content,
+                    ContentType=media_type, CacheControl="private, max-age=60",
+                )
+            await asyncio.to_thread(put)
+        except (BotoCoreError, ClientError) as error:
+            raise StorageUploadError from error
+
+    async def delete_exhibition_media(self, key: str) -> None:
+        try:
+            def delete() -> None:
+                self._client().delete_object(Bucket=STAGING_BUCKET, Key=f"exhibition-media/{key}")
+            await asyncio.to_thread(delete)
+        except (BotoCoreError, ClientError) as error:
+            raise StorageDeleteError from error
+
+    @cached_property
+    def _exhibition_signer(self) -> Any:
+        return self._client()
+
+    def exhibition_media_url(self, key: str) -> str:
+        return str(self._exhibition_signer.generate_presigned_url(
+            "get_object", Params={"Bucket": STAGING_BUCKET, "Key": f"exhibition-media/{key}"},
+            ExpiresIn=3600,
+        ))
 
     async def publish_video_media(self, path: str, video: bytes, mime: str) -> ImageMedia:
         thumbnail = poster_path(path)

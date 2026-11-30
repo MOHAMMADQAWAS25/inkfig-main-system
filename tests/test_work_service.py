@@ -106,6 +106,7 @@ class FakeWorkRepository:
         liked_by_id: UUID | None = None,
         saved_by_id: UUID | None = None,
         work_id: UUID | None = None,
+        exhibition_id: UUID | None = None,
     ) -> list[WorkResponse]:
         del limit, before
         self.listed_viewer_id = viewer_id

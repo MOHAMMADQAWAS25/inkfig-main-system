@@ -284,10 +284,11 @@ class WorkService:
         return WorkFeedResponse(items=items[:limit], next_cursor=next_cursor)
 
     async def get_published(
-        self, work_id: UUID, viewer_id: UUID | None
+        self, work_id: UUID, viewer_id: UUID | None, exhibition_id: UUID | None = None
     ) -> WorkResponse:
+        context = {"exhibition_id": exhibition_id} if exhibition_id is not None else {}
         items = await self._repository.list_published(
-            viewer_id, 1, None, None, work_id=work_id
+            viewer_id, 1, None, None, work_id=work_id, **context
         )
         if not items:
             raise WorkNotFoundError

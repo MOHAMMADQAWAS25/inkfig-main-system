@@ -142,8 +142,11 @@ async def get_work(
     work_id: UUID,
     service: Annotated[WorkService, Depends(get_work_service)],
     viewer: Annotated[UUID | None, Depends(get_optional_user)],
+    exhibition_id: UUID | None = None,
 ) -> WorkResponse:
     try:
+        if exhibition_id is not None:
+            return await service.get_published(work_id, viewer, exhibition_id)
         return await service.get_published(work_id, viewer)
     except WorkNotFoundError as error:
         raise HTTPException(404, "The requested work was not found.") from error

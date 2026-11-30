@@ -1,0 +1,43 @@
+from typing import Any
+
+from src.infrastructure.integrations.r2_video_storage import R2VideoWorkStorage
+from src.infrastructure.integrations.supabase_storage import SupabaseWorkStorage
+
+
+def exhibition_media_sql(work_id: str, exhibition_id: str | None = None) -> str:
+    context = f"and es.exhibition_id={exhibition_id}" if exhibition_id else ""
+    return f"""(
+        select coalesce(case when em.ready and em.banner_path is not distinct from exhibition.banner_path
+                             then em.object_prefix end, '')
+        from exhibition_submissions es
+        join exhibitions exhibition on exhibition.exhibition_id=es.exhibition_id
+        left join exhibition_media em on em.submission_id=es.submission_id
+        where es.work_id={work_id} and es.status='approved' {context}
+          and not exists(select 1 from exhibition_blocks b
+                         where b.exhibition_id=es.exhibition_id and b.user_id=es.user_id)
+        order by exhibition.event_at desc, exhibition.exhibition_id
+        limit 1
+    )"""
+
+
+def delivery_media(
+    storage: SupabaseWorkStorage,
+    path: str,
+    prefix: str | None,
+    media: Any = None,
+) -> dict[str, Any]:
+    if prefix is None:
+        return {
+            "image_url": storage.work_image_url(path),
+            "video_url": storage.work_video_url(path),
+            "media": media,
+        }
+    if not prefix or not isinstance(storage, R2VideoWorkStorage):
+        return {"image_url": "data:,", "video_url": None, "media": None}
+    extension = path.rsplit(".", 1)[-1]
+    return {
+        "image_url": storage.exhibition_media_url(f"{prefix}/image.webp"),
+        "video_url": storage.exhibition_media_url(f"{prefix}/video.{extension}")
+        if extension in {"mp4", "webm"} else None,
+        "media": None,
+    }

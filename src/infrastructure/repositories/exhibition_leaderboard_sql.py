@@ -1,3 +1,4 @@
+from src.infrastructure.repositories.exhibition_media import exhibition_media_sql
 from src.infrastructure.repositories.exhibition_rating_sql import counted_vote_sql
 
 
@@ -33,6 +34,7 @@ def leaderboard_sql() -> str:
       e.event_at<=statement_timestamp() and statement_timestamp()<e.event_ends_at voting_open,
       (select count(*) from ranked) total,
       page.rank,page.work_id,page.average,page.vote_count,w.title,w.storage_path,
+      {exhibition_media_sql("w.work_id", "e.exhibition_id")} watermark_prefix,
       p.full_name artist_name,p.avatar_object_path,
       t.name_en type_name_en,t.name_ar type_name_ar
     from exhibitions e left join page on true

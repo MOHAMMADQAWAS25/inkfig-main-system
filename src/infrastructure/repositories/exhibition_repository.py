@@ -1,3 +1,4 @@
+from src.infrastructure.repositories.exhibition_media import delivery_media, exhibition_media_sql
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
@@ -39,7 +40,7 @@ class SqlAlchemyExhibitionRepository:
                 "rank", "work_id", "average", "vote_count", "title", "artist_name",
                 "type_name_en", "type_name_ar",
             )} | {
-                "image_url": self.works.work_image_url(row["storage_path"]),
+                "image_url": delivery_media(self.works, row["storage_path"], row.get("watermark_prefix"))["image_url"],
                 "artist_avatar_url": self.works.profile_avatar_url(row["avatar_object_path"]),
             })
         first = rows[0]
@@ -333,6 +334,8 @@ class SqlAlchemyExhibitionRepository:
                     text(f"""
             select s.*,w.title,w.description,w.storage_path,t.name_en type_name_en,t.name_ar type_name_ar,p.full_name artist_name,
                    {rating_state_sql()} as rating,
+                   coalesce({exhibition_media_sql("s.work_id", "s.exhibition_id")},
+                            {exhibition_media_sql("s.work_id")}) as watermark_prefix,
                    p.avatar_object_path as artist_avatar_path from exhibition_submissions s
             join works w on w.work_id=s.work_id join user_profiles p on p.user_id=s.user_id
             join work_types t on t.type_id=w.type_id
@@ -371,7 +374,7 @@ class SqlAlchemyExhibitionRepository:
             result.append(
                 Submission(
                     **data,
-                    image_url=self.works.work_image_url(row["storage_path"]),
+                    image_url=delivery_media(self.works, row["storage_path"], row.get("watermark_prefix"))["image_url"],
                     artist_avatar_url=self.works.profile_avatar_url(avatar_path),
                 )
             )

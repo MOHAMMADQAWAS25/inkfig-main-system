@@ -86,6 +86,19 @@ Globals:
         WEBSOCKET_MANAGEMENT_ENDPOINT: !Sub "https://${NotificationWebSocketApiId}.execute-api.${AWS::Region}.amazonaws.com/production"
 
 Resources:
+  ExhibitionMediaWorker:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: src.infrastructure.integrations.exhibition_media_worker.handler
+      Timeout: 105
+      MemorySize: 2048
+      Events:
+        ProcessExhibitionMedia:
+          Type: Schedule
+          Properties:
+            Schedule: rate(1 minute)
+
   HttpApi:
     Type: AWS::Serverless::HttpApi
     Properties:

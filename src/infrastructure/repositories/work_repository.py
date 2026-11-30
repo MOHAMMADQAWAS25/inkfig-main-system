@@ -1,3 +1,4 @@
+from src.infrastructure.repositories.exhibition_media import delivery_media, exhibition_media_sql
 import math
 from datetime import UTC, datetime
 from uuid import UUID
@@ -98,6 +99,7 @@ class SqlAlchemyWorkRepository:
             select page.*,
                    {work_rating_sql("page.work_id")} as exhibition_rating,
                    {has_work_exhibition_sql("page.work_id")} as has_exhibition,
+                   {exhibition_media_sql("page.work_id")} as watermark_prefix,
                    coalesce(p.full_name, 'InkFig artist') as artist_name,
                    p.avatar_object_path as artist_avatar_path,
                    (select count(*) from work_likes l
@@ -113,10 +115,9 @@ class SqlAlchemyWorkRepository:
         rows = (await self._session.execute(statement, parameters)).mappings()
         return [
             FeedCardResponse(
-                **{key: value for key, value in row.items() if key not in ("storage_path", "artist_avatar_path")},
+                **{key: value for key, value in row.items() if key not in ("storage_path", "artist_avatar_path", "media", "watermark_prefix")},
                 artist_avatar_url=self._storage.profile_avatar_url(row.artist_avatar_path),
-                image_url=self._storage.work_image_url(row.storage_path),
-                video_url=self._storage.work_video_url(row.storage_path),
+                **delivery_media(self._storage, row.storage_path, row.get("watermark_prefix"), row.media),
             )
             for row in rows
         ]
@@ -239,6 +240,7 @@ class SqlAlchemyWorkRepository:
         liked_by_id: UUID | None = None,
         saved_by_id: UUID | None = None,
         work_id: UUID | None = None,
+        exhibition_id: UUID | None = None,
     ) -> list[WorkResponse]:
         profile_joins: list[str] = []
         filters = ["w.status = 'published'"]
@@ -271,6 +273,12 @@ class SqlAlchemyWorkRepository:
             )
             parameters["saved_by_id"] = saved_by_id
 
+        watermark = exhibition_media_sql("w.work_id")
+        if exhibition_id is not None:
+            contextual = exhibition_media_sql("w.work_id", "cast(:exhibition_id as uuid)")
+            watermark = f"coalesce({contextual}, {watermark})"
+            parameters["exhibition_id"] = exhibition_id
+
         # Only trusted, fixed fragments are interpolated. Optional predicates are
         # omitted instead of expressed as ``parameter is null OR ...`` so Postgres
         # can choose the matching partial/composite index for each feed variant.
@@ -281,6 +289,7 @@ class SqlAlchemyWorkRepository:
                 {work_rating_sql("w.work_id")} as exhibition_rating,
                 {work_exhibitions_sql("w.work_id") if work_id is not None else "'[]'::jsonb"} as exhibitions,
                 {has_work_exhibition_sql("w.work_id")} as has_exhibition,
+                {watermark} as watermark_prefix,
                 w.owner_user_id,
                 coalesce(p.full_name, 'InkFig artist') as artist_name,
                 p.avatar_object_path as artist_avatar_path,
@@ -337,9 +346,7 @@ class SqlAlchemyWorkRepository:
                 title=r.title,
                 description=r.description,
                 links=r.links,
-                image_url=self._storage.work_image_url(r.storage_path),
-                video_url=self._storage.work_video_url(r.storage_path),
-                media=r.media,
+                **delivery_media(self._storage, r.storage_path, r.get("watermark_prefix"), r.media),
                 mime_type=r.mime_type,
                 like_count=r.like_count,
                 liked_by_me=r.liked,
@@ -599,6 +606,7 @@ class SqlAlchemyWorkRepository:
                     select w.work_id, w.owner_user_id,
                            {work_rating_sql("w.work_id")} as exhibition_rating,
                            {has_work_exhibition_sql("w.work_id")} as has_exhibition,
+                           {exhibition_media_sql("w.work_id")} as watermark_prefix,
                            coalesce(p.full_name, 'InkFig artist') as artist_name,
                            p.avatar_object_path as artist_avatar_path,
                            w.type_id, t.name_en, t.name_ar, w.title, w.description,
@@ -643,15 +651,13 @@ class SqlAlchemyWorkRepository:
                 title=r.title,
                 description=r.description,
                 links=r.links,
-                image_url=self._storage.work_image_url(r.storage_path),
-                video_url=self._storage.work_video_url(r.storage_path),
+                **delivery_media(self._storage, r.storage_path, r.get("watermark_prefix"), r.media),
                 mime_type=r.mime_type,
                 like_count=r.like_count,
                 liked_by_me=r.liked,
                 saved_by_me=r.saved,
                 created_at=r.created_at,
                 search_rank=rank,
-                media=r.media,
                 similarity_score=float(r.similarity_score),
             )
             for rank, r in enumerate(rows, start=offset + 1)

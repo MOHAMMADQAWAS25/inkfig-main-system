@@ -4392,3 +4392,18 @@ The production path uses the existing Supabase works bucket. Large source files 
 - Deployment: Cloudflare Workers Builds published the frontend. AWS deploy is blocked.
 - Git: Backend implementation 5b49ddf; frontend implementation 37b775a.
 - Notes: Restore GitHub Actions and rerun backend release 46522882221, then verify an authorized R2 upload and legacy playback.
+
+## 2026-12-01 - Backend exhibition media watermarks
+
+- Request: Create and retain a separate exhibition media version with the original InkFig logo and exhibition banner. Prepare videos while pending and remove unused derivatives.
+- Changes: Render still and animated images, video posters and MP4/WebM in the backend. The scheduled worker stores derivatives privately, retries interrupted work, and removes unused objects.
+- Repositories: inkfig-main-system and inkfig-user-FE.
+- Files: Exhibition media migration, renderer, worker, R2 adapter, artwork and exhibition response mapping, SAM configuration and tests.
+- API: Artwork detail accepts optional exhibition_id. Approved works use signed marked media and omit clean responsive variants.
+- Database: Migration 20261201_023_exhibition_media.sql records private derivative identity and readiness for retry and cleanup.
+- Permissions and scope: Pending derivatives stay private. Existing submission and review permissions govern eligibility. Clean originals are retained.
+- Frontend: Matching change requests the current exhibition version and suppresses the legacy overlay over rendered media.
+- Verification: Backend test suite, mypy, SAM lint validation and local packaging.
+- Deployment: Main workflow applies the additive migration then deploys API and worker. Production activation requires a successful Actions run and private R2 verification.
+- Git: feature/exhibition-media-watermarks, targeting main by fast-forward. Implementation commit includes this entry.
+- Notes: The worker checks for work every minute. A derivative still being prepared does not fall back to the clean original in public responses. Previously shared public source URLs are outside this change.

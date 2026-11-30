@@ -10,17 +10,18 @@ def test_leaderboard_ranks_before_pagination_and_excludes_invalid_votes() -> Non
         assert driver is not None
         driver.create_function("statement_timestamp", 0, lambda: "2026-11-01")
         for ddl in (
-            "create table exhibitions(exhibition_id text,creator_user_id text,event_at text,event_ends_at text)",
+            "create table exhibitions(exhibition_id text,creator_user_id text,event_at text,event_ends_at text, banner_path text)",
             "create table works(work_id text,owner_user_id text,status text,title text,storage_path text,type_id text)",
             "create table user_accounts(user_id text,account_status text,is_active bool,email_verified_at text)",
             "create table user_profiles(user_id text,full_name text,avatar_object_path text)",
             "create table work_types(type_id text,name_en text,name_ar text)",
-            "create table exhibition_submissions(exhibition_id text,work_id text,user_id text,status text,created_at text)",
+            "create table exhibition_submissions(exhibition_id text,work_id text,user_id text,status text,created_at text,submission_id text)",
             "create table exhibition_ratings(exhibition_id text,work_id text,user_id text,score int)",
+            "create table exhibition_media(submission_id text,banner_path text,object_prefix text,ready bool)",
             "create table exhibition_blocks(exhibition_id text,user_id text)",
         ):
             db.execute(text(ddl))
-        db.execute(text("insert into exhibitions values ('e','organizer','2026-10-01','2026-12-01'),('other','organizer','2026-10-01','2026-12-01')"))
+        db.execute(text("insert into exhibitions values ('e','organizer','2026-10-01','2026-12-01',null),('other','organizer','2026-10-01','2026-12-01',null)"))
         db.execute(text("insert into work_types values ('art','Art','فن')"))
         for user in ("owner", "organizer", "v1", "v2", "blocked", "inactive", "unverified"):
             db.execute(text("insert into user_accounts values (:u,:status,true,:verified)"), {
@@ -31,7 +32,7 @@ def test_leaderboard_ranks_before_pagination_and_excludes_invalid_votes() -> Non
         db.execute(text("insert into exhibition_blocks values ('e','blocked')"))
         for work in ("a", "b", "c", "d", "e", "unrated", "invalid", "rejected", "private"):
             db.execute(text("insert into works values (:w,'owner',:status,:w,:w,'art')"), {"w": work, "status": "draft" if work == "private" else "published"})
-            db.execute(text("insert into exhibition_submissions values ('e',:w,'owner',:status,'2026-10-01')"), {"w": work, "status": "rejected" if work == "rejected" else "approved"})
+            db.execute(text("insert into exhibition_submissions values ('e',:w,'owner',:status,'2026-10-01',:w)"), {"w": work, "status": "rejected" if work == "rejected" else "approved"})
         for work, voter, score in (
             ("a", "v1", 5), ("b", "v1", 5), ("b", "v2", 5),
             ("c", "v1", 4), ("d", "v1", 4), ("e", "v1", 3),
