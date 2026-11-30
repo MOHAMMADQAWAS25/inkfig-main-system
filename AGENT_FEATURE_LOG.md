@@ -4173,3 +4173,66 @@ The browser audit covered sign-in and read flows. It did not exercise account cr
 - Deployment: None.
 - Git: Local worktree based on d29d97a. Uncommitted and unpushed for review.
 - Notes: Owner a7mad.ishaq, agent /root. Next connect validated R2 publishing to budgeted indexing, search, and catalog scoring. Calibrate video tag thresholds before enabling automatic assignment.
+
+## 2026-11-30 - Index localhost videos with Voyage
+
+### Request
+
+Use the same Voyage model and artwork tag catalog to index uploaded videos.
+
+### Changes
+
+- Local video review prepares a reduced MP4 for the existing Voyage multimodal adapter.
+- Reuse the existing tag prototypes. Assign up to five tags above the 0.30 similarity cutoff and compute normalized shares.
+- Save the embedding alongside local fixture media and use it for text-to-video search. The fixture retains the original playable video.
+- Production publishing, database schema, and home feed ranking were left unchanged.
+
+### Repositories
+
+- `inkfig-main-system`: local CLI and app-level tag scoring.
+- `inkfig-user-FE`: fixture upload and search adapter.
+
+### Files
+
+- `scripts/index_review_video.py`: prepares a bounded MP4, reads the tag catalog, and calls the Voyage adapter.
+- `src/app/services/video_tag_scoring.py`: cosine scoring, top-five selection and normalized shares.
+- `tests/test_video_tag_scoring.py`: checks threshold, cap and share normalization.
+
+### API
+
+- Local `POST /api/videos`: indexes a video before storing it when configured. Index failure returns 502.
+- Local `GET /api/v1/local-preview/works/{id}/tags`: returns calculated video tags and shares.
+- Local `GET /api/v1/works/search`: adds matching video embeddings to text-search results.
+
+### Database
+
+No migration required
+
+### Permissions and scope
+
+The fixture binds to loopback. The catalog is read in a read-only transaction. Voyage credentials stay server-side.
+
+### Frontend
+
+The existing video review upload, playback and details are reused. The workspace-only tag inspector displays the scores.
+
+### Verification
+
+- [passed] `python -m pytest -q` (196 passed, 2 skipped)
+- [passed] `python -m mypy src tests scripts/index_review_video.py`
+- [passed] Real Voyage request for a public-domain test clip. Five catalog tags assigned with shares totaling 1.
+- [passed] Edge loaded the indexed artwork and displayed the video tag table. A search for fruit and bread returned the clip with a cosine score of 0.404.
+
+### Deployment
+
+Local video review servers only. See `docs/VIDEO_REVIEW.md` in the frontend repo for environment settings.
+
+### Git
+
+- Branch: `main`
+- Commit: `8b5824b`
+- Push: successful
+
+### Notes
+
+Production video upload and queued indexing still require a publishing integration.
