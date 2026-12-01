@@ -16,3 +16,7 @@ The worker may pre-render a copy. The API selects that exhibition's watermark on
 ## 2026-12-01 production release
 
 Applied migration 20261201_023 and rendered 15 approved image derivatives in private R2 before deploying the API and worker. The two past exhibitions account for six derivatives. AWS completed change set inkfig-watermark-50bec17 and enabled the one-minute worker schedule. Cloudflare serves frontend source 8b2c2e6 as Worker version 0252482e-7b55-49c0-a672-b83bd642480e. Verified all 15 signed media URLs, general artwork selection, and both archived galleries and artwork dialogs.
+
+## 2026-12-01 artwork card follow-up
+
+All 15 production derivative sizes matched the original files. Signed API media now supplies the original dimensions for card placement while omitting unsigned source variants. The frontend removes exhibition-name hover overlays from browsing cards. Existing details and voting remain available.

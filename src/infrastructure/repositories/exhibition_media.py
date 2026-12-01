@@ -37,9 +37,10 @@ def delivery_media(
     if not prefix or not isinstance(storage, R2VideoWorkStorage):
         return {"image_url": "data:,", "video_url": None, "media": None}
     extension = path.rsplit(".", 1)[-1]
+    image_url = storage.exhibition_media_url(f"{prefix}/image.webp")
     return {
-        "image_url": storage.exhibition_media_url(f"{prefix}/image.webp"),
+        "image_url": image_url,
         "video_url": storage.exhibition_media_url(f"{prefix}/video.{extension}")
         if extension in {"mp4", "webm"} else None,
-        "media": None,
+        "media": {**media, "url": image_url, "sizes": []} if media else None,
     }

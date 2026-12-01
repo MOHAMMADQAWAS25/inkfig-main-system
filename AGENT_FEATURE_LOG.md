@@ -4730,3 +4730,63 @@ Push and deploy the latest InkFig release and apply each past exhibition's water
 ### Notes
 
 The user backend's production app code already matched the latest source. Its newer commits contained documentation only.
+
+## 2026-12-01 - Preserve watermarked artwork card proportions
+
+### Request
+
+Keep watermarked works the same size as their originals and remove the exhibition-name badge shown on artwork-card hover.
+
+### Changes
+
+- Preserve original image dimensions and dominant color when the API selects a signed watermark.
+- Use the signed derivative as the media URL and omit unwatermarked responsive source URLs.
+- Remove the exhibition-name overlay on feed, search, related and profile cards. Keep existing artwork type tags, exhibition links in details and gallery voting controls.
+- All 15 live copies already match the originals' pixel dimensions, so this fix reuses them.
+
+### Repositories
+
+- `inkfig-main-system`: preserves geometry in signed artwork responses.
+- `inkfig-user-FE`: removes the card hover overlay.
+
+### Files
+
+- `src/infrastructure/repositories/exhibition_media.py`: provide signed media metadata.
+- `tests/test_exhibition_media_lifecycle.py`: verify original dimensions and signed-only sources.
+
+### API
+
+Artwork feed, detail, profile, search and related responses retain existing media width, height and color for signed copies. The original URL and variants stay out of the watermarked media payload.
+
+### Database
+
+No migration required
+
+### Permissions and scope
+
+Existing backend checks for watermark eligibility and signed access still apply. No changes to roles or access.
+
+### Frontend
+
+Home and profile cards use the original artwork proportions with the exhibition-name hover badge removed. Artwork details still link to exhibitions.
+
+### Verification
+
+- [passed] pytest — 209 passed and two opt-in skips.
+- [passed] mypy src tests — 112 files.
+- [passed] sam validate --lint.
+- [passed] Production originals versus derivatives — all 15 dimensions matched.
+
+### Deployment
+
+Deploy the main AWS API and the Cloudflare frontend. Existing derivatives and database schema are compatible.
+
+### Git
+
+- Branch: `main`
+- Commit: this entry accompanies the source fix.
+- Push: target `origin/main`.
+
+### Notes
+
+The feed had treated media with absent dimensions as square, changing how the same image was displayed.

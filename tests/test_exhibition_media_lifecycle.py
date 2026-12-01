@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 from sqlalchemy import create_engine, text
 
 from src.infrastructure.integrations.exhibition_media_worker import CANDIDATE
@@ -74,3 +76,24 @@ def test_exhibition_media_fallback_keeps_legacy_media_before_r2_rollout() -> Non
         "image_url": "data:,", "video_url": None, "media": None,
     }
     assert delivery_media(legacy, path, "already-rendered")["video_url"] is None
+
+
+def test_watermarked_delivery_preserves_dimensions_with_only_signed_media_urls() -> None:
+    storage = R2VideoWorkStorage(Settings(_env_file=None))  # type: ignore[call-arg]
+    original = {
+        "url": "https://original.example/art.jpg",
+        "width": 842,
+        "height": 474,
+        "dominantColor": "#85866b",
+        "sizes": [{"w": 474, "url": "https://original.example/474.webp"}],
+    }
+    signed = "https://private.example/exhibition-media/copy/image.webp?signature=test"
+    with patch.object(storage, "exhibition_media_url", return_value=signed) as sign:
+        delivered = delivery_media(storage, "artist/art.jpg", "copy", original)
+    sign.assert_called_once_with("copy/image.webp")
+    assert delivered == {
+        "image_url": signed,
+        "video_url": None,
+        "media": {**original, "url": signed, "sizes": []},
+    }
+    assert original["sizes"]
