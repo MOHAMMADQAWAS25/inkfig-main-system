@@ -13,6 +13,7 @@ def exhibition_media_sql(work_id: str, exhibition_id: str | None = None) -> str:
         join exhibitions exhibition on exhibition.exhibition_id=es.exhibition_id
         left join exhibition_media em on em.submission_id=es.submission_id
         where es.work_id={work_id} and es.status='approved' {context}
+          and exhibition.event_at <= now()
           and not exists(select 1 from exhibition_blocks b
                          where b.exhibition_id=es.exhibition_id and b.user_id=es.user_id)
         order by case when em.ready and em.banner_path is not distinct from exhibition.banner_path

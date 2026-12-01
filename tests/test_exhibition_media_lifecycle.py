@@ -9,9 +9,10 @@ from src.infrastructure.repositories.exhibition_media import delivery_media, exh
 
 def test_pending_video_is_queued_without_leaking_its_watermarked_copy() -> None:
     with create_engine("sqlite://").connect() as db:
-        db.connection.create_function("now", 0, lambda: "2026-12-01")
+        now = "2026-12-01"
+        db.connection.create_function("now", 0, lambda: now)
         for ddl in (
-            "create table exhibitions(exhibition_id text,event_at text,banner_path text)",
+            "create table exhibitions(exhibition_id text,event_at text,banner_path text,event_ends_at text)",
             "create table works(work_id text,status text,storage_path text,mime_type text,owner_user_id text)",
             "create table user_accounts(user_id text,account_status text)",
             "create table exhibition_submissions(submission_id text,exhibition_id text,work_id text,user_id text,status text)",
@@ -19,7 +20,7 @@ def test_pending_video_is_queued_without_leaking_its_watermarked_copy() -> None:
             "create table exhibition_media(submission_id text,banner_path text,object_prefix text,ready bool,retry_at text)",
         ):
             db.execute(text(ddl))
-        db.execute(text("insert into exhibitions values ('event','2026-12-01','banner.webp')"))
+        db.execute(text("insert into exhibitions values ('event','2026-12-01','banner.webp','2026-12-02')"))
         db.execute(text("insert into user_accounts values ('artist','active')"))
         db.execute(text("insert into works values ('video','published','source.mp4','video/mp4','artist')"))
         db.execute(text("insert into works values ('image','published','source.png','image/png','artist')"))
@@ -37,11 +38,24 @@ def test_pending_video_is_queued_without_leaking_its_watermarked_copy() -> None:
         assert db.execute(selector, {"work_id": "video"}).scalar() == "v/marked"
         assert db.execute(selector, {"work_id": "image"}).scalar() == ""
 
-        db.execute(text("insert into exhibitions values ('new-event','2026-12-02','new.webp')"))
+        db.execute(text("insert into exhibitions values ('new-event','2026-12-02','new.webp','2026-12-03')"))
         db.execute(text("insert into exhibition_submissions values ('new-v','new-event','video','artist','approved')"))
-        assert db.execute(selector, {"work_id": "video"}).scalar() == "v/marked"
         contextual = text(f"select {exhibition_media_sql(':work_id', ':event')}")
-        assert db.execute(contextual, {"work_id": "video", "event": "new-event"}).scalar() == ""
+        new_event = {"work_id": "video", "event": "new-event"}
+        assert db.execute(contextual, new_event).scalar() is None
+        db.execute(text("insert into exhibition_media values ('new-v','new.webp','new-v/marked',true,'2026-12-01')"))
+        assert db.execute(contextual, new_event).scalar() is None
+        assert db.execute(selector, {"work_id": "video"}).scalar() == "v/marked"
+        now = "2026-12-02"
+        db.execute(text("update exhibition_media set ready=false where submission_id='new-v'"))
+        assert db.execute(contextual, new_event).scalar() == ""
+        assert db.execute(selector, {"work_id": "video"}).scalar() == "v/marked"
+        db.execute(text("update exhibition_media set ready=true where submission_id='new-v'"))
+        assert db.execute(contextual, new_event).scalar() == "new-v/marked"
+        assert db.execute(selector, {"work_id": "video"}).scalar() == "new-v/marked"
+        now = "2026-12-04"
+        assert db.execute(contextual, new_event).scalar() == "new-v/marked"
+        db.execute(text("delete from exhibition_media where submission_id='new-v'"))
         db.execute(text("delete from exhibition_submissions where submission_id='new-v'"))
 
         db.execute(text("update exhibition_submissions set status='rejected' where submission_id='v'"))

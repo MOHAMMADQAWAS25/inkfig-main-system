@@ -9,6 +9,7 @@ def test_leaderboard_ranks_before_pagination_and_excludes_invalid_votes() -> Non
         driver = db.connection.driver_connection
         assert driver is not None
         driver.create_function("statement_timestamp", 0, lambda: "2026-11-01")
+        driver.create_function("now", 0, lambda: "2026-11-01")
         for ddl in (
             "create table exhibitions(exhibition_id text,creator_user_id text,event_at text,event_ends_at text, banner_path text)",
             "create table works(work_id text,owner_user_id text,status text,title text,storage_path text,type_id text)",

@@ -114,6 +114,7 @@ async def test_query_filters_weak_missing_and_incompatible_vectors_without_categ
         with engine.connect() as connection:
             raw = connection.connection.driver_connection
             assert raw is not None
+            raw.create_function("now", 0, lambda: "2026-11-01")
             raw.create_function("cosine_distance", 2, lambda candidate, source: float(candidate) if candidate is not None and source is not None else None)
             for statement in [
                 "create table works (work_id text, owner_user_id text, type_id text, title text, storage_path text, mime_type text, created_at text, media text, status text)",
