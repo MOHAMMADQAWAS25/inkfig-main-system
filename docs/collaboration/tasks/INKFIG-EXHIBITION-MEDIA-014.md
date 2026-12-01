@@ -29,3 +29,8 @@ All 15 production derivative sizes matched the original files. Signed API media 
 - Both GitHub deployment workflows failed before their build steps and the release used direct AWS and Cloudflare deployment.
 - Verified four signed home-feed items include dimensions and signed-only media. In the browser an 842 × 474 image displayed at about 246 × 138, with its type tag and no exhibition-name badge on hover.
 - Verified the two past exhibitions still open their signed artwork in the popup.
+
+
+## 2026-12-01 full exhibition banner
+
+The renderer fits the full exhibition banner with its original aspect ratio and source opacity. Migration 024 enables the worker to refresh old copies as version 2 without temporarily hiding them or changing original assets. Apply the migration before publishing the worker. Local pytest and mypy passed.

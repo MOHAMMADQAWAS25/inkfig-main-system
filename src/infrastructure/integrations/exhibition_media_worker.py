@@ -11,13 +11,14 @@ from src.entities.work_video_rules import poster_path
 from src.infrastructure.config.settings import get_settings
 from src.infrastructure.db.postgres.session import get_session_factory
 from src.infrastructure.integrations.exhibition_watermark import (
+    RENDER_VERSION,
     render_exhibition_image,
     render_exhibition_video,
 )
 from src.infrastructure.integrations.r2_video_storage import R2VideoWorkStorage, work_storage
 from src.infrastructure.integrations.supabase_storage import SupabaseWorkStorage
 
-CANDIDATE = """
+CANDIDATE = f"""
 with desired as (
     select s.submission_id, e.banner_path, w.storage_path, w.mime_type
     from exhibition_submissions s
@@ -35,7 +36,8 @@ select coalesce(m.submission_id,d.submission_id) submission_id, d.banner_path,
 from desired d full join exhibition_media m using (submission_id)
 where m.submission_id is null
    or (m.retry_at <= now() and (
-       not m.ready or d.submission_id is null or m.banner_path is distinct from d.banner_path
+       not m.ready or m.render_version < {RENDER_VERSION}
+       or d.submission_id is null or m.banner_path is distinct from d.banner_path
    ))
 order by coalesce(m.retry_at, now()), coalesce(m.submission_id,d.submission_id)
 limit 1
@@ -90,8 +92,9 @@ async def process_one(storage: R2VideoWorkStorage, banners: SupabaseWorkStorage)
             if video is not None:
                 await storage.put_exhibition_media(f"{prefix}/video.{mime.split('/')[1]}", video, mime)
             await db.execute(text("""
-                update exhibition_media set ready=true, retry_at=now() where submission_id=:id
-            """), {"id": submission_id})
+                update exhibition_media set ready=true, retry_at=now(), render_version=:version
+                where submission_id=:id
+            """), {"id": submission_id, "version": RENDER_VERSION})
         await db.commit()
 
 

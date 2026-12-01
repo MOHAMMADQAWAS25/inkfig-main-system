@@ -2,6 +2,8 @@ from io import BytesIO
 
 from PIL import Image, ImageOps, ImageSequence
 
+RENDER_VERSION = 2
+
 
 def exhibition_watermark(
     size: tuple[int, int], logo: Image.Image, banner: Image.Image | None
@@ -10,27 +12,31 @@ def exhibition_watermark(
     width, height = size
     margin = max(0, round(min(width, height) * 0.024))
     available_width = max(1, width - 2 * margin)
-    mark_height = max(1, min(height - 2 * margin, round(min(width, height) * 0.095)))
-    gap = max(1, round(mark_height * 0.18)) if banner is not None else 0
-    banner_width = min(round(mark_height * 1.5), available_width // 5)
-    if banner_width == 0 or available_width <= banner_width + gap:
-        banner, banner_width, gap = None, 0, 0
+    logo_height = max(1, min(height - 2 * margin, round(min(width, height) * 0.095)))
+    banner_height = max(1, min(height - 2 * margin, round(min(width, height) * 0.12)))
+    max_banner_width = min(round(banner_height * 2), available_width // 4)
+    gap = max(1, round(logo_height * 0.18))
+    thumbnail = None
+    if banner is not None and max_banner_width and available_width > max_banner_width + gap:
+        source = ImageOps.exif_transpose(banner).convert("RGBA")
+        banner_scale = min(max_banner_width / source.width, banner_height / source.height)
+        thumbnail = source.resize(
+            (max(1, round(source.width * banner_scale)), max(1, round(source.height * banner_scale))),
+            Image.Resampling.LANCZOS,
+        )
+    banner_space = thumbnail.width + gap if thumbnail is not None else 0
 
-    scale = min((available_width - banner_width - gap) / logo.width, mark_height / logo.height)
+    scale = min((available_width - banner_space) / logo.width, logo_height / logo.height)
     logo_image = logo.convert("RGBA").resize(
         (max(1, round(logo.width * scale)), max(1, round(logo.height * scale))),
         Image.Resampling.LANCZOS,
     )
-    overlay = Image.new("RGBA", (logo_image.width + gap + banner_width, mark_height))
+    logo_image.putalpha(logo_image.getchannel("A").point(lambda value: round(value * 0.82)))
+    mark_height = max(logo_image.height, thumbnail.height if thumbnail is not None else 0)
+    overlay = Image.new("RGBA", (logo_image.width + banner_space, mark_height))
     overlay.alpha_composite(logo_image, (0, (mark_height - logo_image.height) // 2))
-    if banner is not None:
-        thumbnail = ImageOps.fit(
-            ImageOps.exif_transpose(banner).convert("RGBA"),
-            (banner_width, mark_height),
-            Image.Resampling.LANCZOS,
-        )
-        overlay.alpha_composite(thumbnail, (logo_image.width + gap, 0))
-    overlay.putalpha(overlay.getchannel("A").point(lambda value: round(value * 0.82)))
+    if thumbnail is not None:
+        overlay.alpha_composite(thumbnail, (logo_image.width + gap, (mark_height - thumbnail.height) // 2))
     return overlay, (margin, height - margin - mark_height)
 
 

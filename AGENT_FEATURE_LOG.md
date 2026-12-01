@@ -4790,3 +4790,65 @@ Deploy the main AWS API and the Cloudflare frontend. Existing derivatives and da
 ### Notes
 
 The feed had treated media with absent dimensions as square, changing how the same image was displayed.
+
+
+## 2026-12-01 - Show the complete exhibition banner in artwork watermarks
+
+### Request
+
+Improve the cropped exhibition banner shown beside the InkFig logo on watermarked artwork.
+
+### Changes
+
+- Fit the complete exhibition banner into a slightly larger space, preserving its aspect ratio and source opacity.
+- Use the shared renderer for images, video posters and video frames.
+- Refresh previously generated copies through the scheduled worker. Existing ready copies remain available during rendering. Original artwork media is unchanged.
+
+### Repositories
+
+- `inkfig-main-system`: renderer, worker refresh, migration and regression checks.
+
+### Files
+
+- `src/infrastructure/integrations/exhibition_watermark.py`: fit the full banner and keep the overlay transparent.
+- `src/infrastructure/integrations/exhibition_media_worker.py`: refresh outdated render versions and mark success after upload.
+- `migrations/20261201_024_exhibition_media_render_version.sql`: record the renderer version.
+- `tests/test_exhibition_watermark.py` and `tests/test_exhibition_media_lifecycle.py`: verify portrait framing and ready-copy refresh.
+
+### API
+
+No API changes
+
+### Database
+
+- Migration: `20261201_024_exhibition_media_render_version.sql`
+- The non-null smallint defaults to 1 for existing and newly inserted rows. Worker success records version 2. No new index, key or constraint outside the non-null requirement.
+- A rollback to the previous worker can leave this column in place. Removing it requires reverting the worker first.
+
+### Permissions and scope
+
+- The worker uses existing private R2 access and existing eligibility rules. Backend signed delivery and roles are unchanged.
+
+### Frontend
+
+No frontend changes
+
+### Verification
+
+- [passed] python -m pytest -q --tb=short (210 passed, two opt-in skips).
+- [passed] python -m mypy src tests (112 source files).
+- [passed] git diff --check.
+
+### Deployment
+
+Apply the migration before updating the AWS exhibition media worker. The scheduled worker refreshes eligible copies in place from the original assets.
+
+### Git
+
+- Branch: `main`
+- Commit: this entry accompanies the banner framing change.
+- Push: target `origin/main`.
+
+### Notes
+
+The private media responses have a one-minute cache lifetime, so already loaded images may show the earlier banner briefly.

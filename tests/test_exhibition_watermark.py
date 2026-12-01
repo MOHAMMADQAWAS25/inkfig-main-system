@@ -18,9 +18,26 @@ def test_exhibition_watermark_preserves_original_colors_and_has_no_backplate() -
 
     assert left == 10
     assert top + overlay.height == 390
-    assert overlay.getpixel((0, 0)) == (97, 125, 43, 209)
-    assert overlay.getpixel((overlay.width - 1, 0)) == (144, 35, 41, 209)
-    assert overlay.getpixel((overlay.width // 2, 0)) == (0, 0, 0, 0)
+    mid = overlay.height // 2
+    assert overlay.getpixel((0, mid)) == (97, 125, 43, 209)
+    assert overlay.getpixel((overlay.width - 1, mid)) == (144, 35, 41, 255)
+    assert overlay.getpixel((60, mid)) == (0, 0, 0, 0)
+
+
+def test_portrait_banner_keeps_both_ends_and_original_proportions() -> None:
+    logo = Image.new("RGBA", (3, 2), "red")
+    banner = Image.new("RGB", (40, 80), "white")
+    banner.paste("green", (0, 0, 40, 10))
+    banner.paste("blue", (0, 70, 40, 80))
+
+    overlay, (left, top) = exhibition_watermark((800, 400), logo, banner)
+    banner_size = (24, 48)
+    complete = overlay.crop((overlay.width - banner_size[0], 0, overlay.width, overlay.height))
+    assert complete.size == banner_size
+    assert complete.getbbox() == (0, 0, *banner_size)
+    assert complete.getpixel((12, 1)) == (0, 128, 0, 255)
+    assert complete.getpixel((12, 46)) == (0, 0, 255, 255)
+    assert (left, top + overlay.height) == (10, 390)
 
 
 def test_exhibition_watermark_fits_a_single_pixel_frame() -> None:

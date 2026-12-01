@@ -19,7 +19,7 @@ def test_pending_video_is_queued_without_leaking_its_watermarked_copy() -> None:
             "create table user_accounts(user_id text,account_status text)",
             "create table exhibition_submissions(submission_id text,exhibition_id text,work_id text,user_id text,status text)",
             "create table exhibition_blocks(exhibition_id text,user_id text)",
-            "create table exhibition_media(submission_id text,banner_path text,object_prefix text,ready bool,retry_at text)",
+            "create table exhibition_media(submission_id text,banner_path text,object_prefix text,ready bool,retry_at text,render_version integer)",
         ):
             db.execute(text(ddl))
         db.execute(text("insert into exhibitions values ('event','2026-12-01','banner.webp','2026-12-02')"))
@@ -32,12 +32,19 @@ def test_pending_video_is_queued_without_leaking_its_watermarked_copy() -> None:
         assert candidate["submission_id"] == "v"
 
         selector = text(f"select {exhibition_media_sql(':work_id')}")
-        db.execute(text("insert into exhibition_media values ('v','banner.webp','v/marked',true,'2026-12-01')"))
+        db.execute(text("insert into exhibition_media values ('v','banner.webp','v/marked',true,'2026-12-01',2)"))
         assert db.execute(selector, {"work_id": "video"}).scalar() is None
         assert db.execute(text(CANDIDATE)).first() is None
 
-        db.execute(text("update exhibition_submissions set status='approved'"))
+        db.execute(text("update exhibition_submissions set status='approved' where submission_id='v'"))
         assert db.execute(selector, {"work_id": "video"}).scalar() == "v/marked"
+
+        db.execute(text("update exhibition_media set render_version=1 where submission_id='v'"))
+        refresh = db.execute(text(CANDIDATE)).mappings().one()
+        assert refresh["object_prefix"] == "v/marked" and not refresh["stale"]
+        assert db.execute(selector, {"work_id": "video"}).scalar() == "v/marked"
+        db.execute(text("update exhibition_media set render_version=2 where submission_id='v'"))
+        db.execute(text("update exhibition_submissions set status='approved' where submission_id='i'"))
         assert db.execute(selector, {"work_id": "image"}).scalar() == ""
 
         db.execute(text("insert into exhibitions values ('new-event','2026-12-02','new.webp','2026-12-03')"))
@@ -45,7 +52,7 @@ def test_pending_video_is_queued_without_leaking_its_watermarked_copy() -> None:
         contextual = text(f"select {exhibition_media_sql(':work_id', ':event')}")
         new_event = {"work_id": "video", "event": "new-event"}
         assert db.execute(contextual, new_event).scalar() is None
-        db.execute(text("insert into exhibition_media values ('new-v','new.webp','new-v/marked',true,'2026-12-01')"))
+        db.execute(text("insert into exhibition_media values ('new-v','new.webp','new-v/marked',true,'2026-12-01',2)"))
         assert db.execute(contextual, new_event).scalar() is None
         assert db.execute(selector, {"work_id": "video"}).scalar() == "v/marked"
         now = "2026-12-02"
