@@ -4608,3 +4608,60 @@ Enabled R2 in AWS `inkfig-main-system` through change set `inkfig-r2-399a714`.
 ### Notes
 
 This release covers video storage. The separate watermark worker and migration were outside this rollout.
+
+
+## 2026-12-01 - Gate exhibition watermarks by the event start
+
+### Request
+
+Show the watermarked copy only once its exhibition starts, including for works approved early.
+
+### Changes
+
+- Use the database clock to restrict watermark delivery to exhibitions that have started.
+- Allow the worker to prepare media early. Past exhibitions continue to qualify for watermarked delivery.
+
+### Repositories
+
+- `inkfig-main-system`: time-based media selection and test coverage.
+
+### Files
+
+- `src/infrastructure/repositories/exhibition_media.py`: match public exhibition start rules.
+- `tests/test_exhibition_media_lifecycle.py`: cover approved media before, at and after the event.
+- Leaderboard and related-artwork test fixtures supply the database clock.
+
+### API
+
+The existing artwork, feed, search, related and exhibition responses select an approved watermark only when the associated exhibition has started.
+
+### Database
+
+No migration required
+
+### Permissions and scope
+
+Existing approval and exhibition-block rules are checked by the backend.
+
+### Frontend
+
+No frontend changes
+
+### Verification
+
+- [passed] pytest, 208 passed and 2 opt-in skips.
+- [passed] mypy, SAM lint, and SAM build.
+
+### Deployment
+
+Built locally. The production watermark rollout remains a separate release.
+
+### Git
+
+- Branch: `main`
+- Commit: `724f53e`
+- Push: successful
+
+### Notes
+
+An approved work in a future exhibition can still show a different watermark from an eligible exhibition that has already started.
