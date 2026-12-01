@@ -34,3 +34,8 @@ All 15 production derivative sizes matched the original files. Signed API media 
 ## 2026-12-01 full exhibition banner
 
 The renderer fits the full exhibition banner with its original aspect ratio and source opacity. Migration 024 enables the worker to refresh old copies as version 2 without temporarily hiding them or changing original assets. Apply the migration before publishing the worker. Local pytest and mypy passed.
+
+
+## 2026-12-02 full-banner production rollout
+
+Migration 024 is applied and 15 private copies now use render version 2. Verified exact signed full-banner renders and original dimensions on all six archived works, plus both gallery popups. AWS deployed source bf7e1cf through inkfig-banner-v2-bf7e1cf. The worker invocation passed and the EventBridge rule remains enabled at one minute.

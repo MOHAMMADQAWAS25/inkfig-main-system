@@ -4852,3 +4852,64 @@ Apply the migration before updating the AWS exhibition media worker. The schedul
 ### Notes
 
 The private media responses have a one-minute cache lifetime, so already loaded images may show the earlier banner briefly.
+
+
+## 2026-12-02 - Refresh existing exhibition watermarks with the full banner
+
+### Request
+
+Apply the updated full-banner watermark to existing works in past exhibitions.
+
+### Changes
+
+- Refreshed 15 ready exhibition media copies in private R2, including all six approved works across two past exhibitions.
+- Deployed the updated scheduled renderer. Original media, event visibility rules and existing signed object paths were retained.
+
+### Repositories
+
+- `inkfig-main-system`: production watermark refresh and worker rollout.
+
+### Files
+
+- `migrations/20261201_024_exhibition_media_render_version.sql`: applied the existing version-tracking migration.
+- `src/infrastructure/integrations/exhibition_watermark.py` and `src/infrastructure/integrations/exhibition_media_worker.py`: deployed the existing full-banner renderer and refresh logic.
+- `docs/collaboration/tasks/INKFIG-EXHIBITION-MEDIA-014.md`: recorded the verified release.
+
+### API
+
+No API changes
+
+### Database
+
+- Migration: `20261201_024_exhibition_media_render_version.sql` applied before the worker update.
+- The non-null smallint defaults to 1. All 15 refreshed rows now have version 2. The column can stay in place if the worker rolls back.
+
+### Permissions and scope
+
+Existing backend eligibility rules, private R2 access and signed delivery remain in effect.
+
+### Frontend
+
+No frontend changes
+
+### Verification
+
+- [passed] SAM template validation, build and package.
+- [passed] Production check of all 15 refreshed private copies.
+- [passed] All six archived posts returned the expected full-banner render with their original image dimensions.
+- [passed] Browser smoke checks on both archived galleries and their signed artwork popups.
+- [passed] AWS CloudFormation update and Lambda invocation. The one-minute schedule remains enabled.
+
+### Deployment
+
+Applied migration 024, refreshed the existing media and deployed the AWS worker with change set `inkfig-banner-v2-bf7e1cf`. The API and frontend required no release.
+
+### Git
+
+- Branch: `main`
+- Commit: `bf7e1cf`
+- Push: successful for the deployed source.
+
+### Notes
+
+The GitHub deployment workflow was blocked by the billing lock. The owner approved the direct rollout.
