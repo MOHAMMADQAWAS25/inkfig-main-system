@@ -4665,3 +4665,68 @@ Built locally. The production watermark rollout remains a separate release.
 ### Notes
 
 An approved work in a future exhibition can still show a different watermark from an eligible exhibition that has already started.
+
+
+## 2026-12-01 - Deploy exhibition watermarks and backfill archives
+
+### Request
+
+Push and deploy the latest InkFig release and apply each past exhibition's watermark to its approved works.
+
+### Changes
+
+- Released exhibition-specific artwork watermark delivery and rendered 15 existing approved works across three exhibitions, including six works across two past exhibitions.
+- Kept the original media objects intact. The worker stores derivatives in private R2.
+
+### Repositories
+
+- `inkfig-main-system`: production migration, API and scheduled rendering worker.
+- `inkfig-user-FE`: production artwork viewer and exhibition release.
+
+### Files
+
+- `src/infrastructure/repositories/exhibition_media.py`: selects eligible media in exhibition or general artwork context.
+- `20261201_023_exhibition_media.sql`: tracks watermark derivatives.
+- `template.yaml`: deploys the scheduled rendering worker.
+- `docs/collaboration/tasks/INKFIG-EXHIBITION-MEDIA-014.md`: release checkpoint.
+
+### API
+
+- `GET /api/v1/exhibitions/{id}/works`: the exhibition gallery serves short-lived signed URLs for approved derivatives once the exhibition starts.
+- Artwork details select the requested exhibition's eligible derivative in exhibition context and the newest eligible ready derivative in general context.
+
+### Database
+
+- Migration: `20261201_023_exhibition_media.sql` applied before backend deployment.
+- The migration adds derivative tracking and enables RLS. The worker backfilled existing eligible approved submissions. Rolling back the application can retain the table and the original artwork media.
+
+### Permissions and scope
+
+- The backend checks approval, participation blocks and event start before serving a signed derivative. Unsigned R2 requests were verified to reject access.
+
+### Frontend
+
+- The live exhibition gallery and artwork popup open the exhibition-specific signed image without drawing a duplicate watermark.
+
+### Verification
+
+- [passed] pytest, 208 passed and two opt-in skips.
+- [passed] mypy, SAM validation, build and package.
+- [passed] Production checks for all 15 signed images and 14 general artwork detail responses. AWS stack completed and the worker invocation succeeded.
+- [passed] Live browser checks of both archived galleries and their artwork popups.
+- [not run] Historical video watermark delivery — the backfilled set contained only images.
+
+### Deployment
+
+- Main API and worker deployed through change set `inkfig-watermark-50bec17`. EventBridge invokes the worker every minute.
+- Cloudflare frontend deployed as version `0252482e-7b55-49c0-a672-b83bd642480e`.
+
+### Git
+
+- Branch: `main`
+- Commit: `50bec17`
+- Push: successful for the deployed source.
+
+### Notes
+
+The user backend's production app code already matched the latest source. Its newer commits contained documentation only.
