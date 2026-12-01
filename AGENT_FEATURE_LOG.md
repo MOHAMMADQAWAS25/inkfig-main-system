@@ -4547,3 +4547,64 @@ Local builds only. R2 activation requires a token verified for object writes and
 ### Notes
 
 Live private derivative delivery could not be verified while production R2 writes remain blocked.
+
+
+## 2026-12-01 - Activate Cloudflare R2 video storage
+
+### Request
+
+Verify the replacement R2 credentials and activate storage for new videos and thumbnails.
+
+### Changes
+
+- Verified scoped write and delete access in the staging and published buckets.
+- Enabled R2 on the existing production Lambda using the tested R2 release.
+- Retained existing Supabase media delivery for legacy works.
+
+### Repositories
+
+- `inkfig-main-system`: production R2 configuration and verification.
+- Existing frontend upload contract was already deployed.
+
+### Files
+
+- `AGENT_FEATURE_LOG.md`: release verification.
+- `docs/collaboration/tasks/INKFIG-R2-VIDEO-013.md`: activation checkpoint.
+
+### API
+
+No API changes in this activation. New web video drafts use signed raw uploads to R2, and public videos and posters use media.inkfig-hu.com.
+
+### Database
+
+No migration required
+
+### Permissions and scope
+
+The R2 token is scoped to the staging and published video buckets. Staging remains private. Existing backend upload permissions and ownership checks continue to apply.
+
+### Frontend
+
+No frontend changes
+
+### Verification
+
+- [passed] PUT and DELETE probes in both R2 buckets.
+- [passed] In-place CloudFormation update and production API health.
+- [passed] Live signed upload, thumbnail, browser playback, and HTTP 206 range response from the R2 media domain.
+- [passed] Production PostgreSQL row referenced the published R2 bucket. Voyage assigned five tags and a content search returned the clip.
+- [passed] Temporary artwork and media removed. Legacy Supabase video and thumbnail returned 200.
+
+### Deployment
+
+Enabled R2 in AWS `inkfig-main-system` through change set `inkfig-r2-399a714`.
+
+### Git
+
+- Branch: `main`
+- Commit: `399a714`
+- Push: successful
+
+### Notes
+
+This release covers video storage. The separate watermark worker and migration were outside this rollout.

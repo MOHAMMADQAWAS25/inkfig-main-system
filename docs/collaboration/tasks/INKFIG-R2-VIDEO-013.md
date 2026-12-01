@@ -41,3 +41,8 @@ Supabase upload path until the backend is deployed.
 ## Credential write check
 
 The direct AWS deployment completed. R2 list access and staging CORS worked, but the supplied credentials returned AccessDenied for writes in both buckets. The temporary draft was removed and the prior Supabase upload configuration restored. The fallback passed a live upload, playback, Voyage search and cleanup check. Verify PUT and DELETE in both buckets before the next activation.
+
+
+## Production R2 activated
+
+The replacement token passed write and delete probes in both buckets. AWS deployed the R2-only configuration from 399a714. Live browser verification confirmed the temporary video and poster came from media.inkfig-hu.com and the database referenced inkfig-video-published. Playback, HTTP Range, Voyage search, tag assignment, and deletion passed. The legacy Supabase video still loaded.
