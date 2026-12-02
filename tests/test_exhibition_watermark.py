@@ -19,9 +19,9 @@ def test_exhibition_watermark_preserves_original_colors_and_has_no_backplate() -
     assert left == 10
     assert top + overlay.height == 390
     mid = overlay.height // 2
-    assert overlay.getpixel((0, mid)) == (97, 125, 43, 209)
-    assert overlay.getpixel((overlay.width - 1, mid)) == (144, 35, 41, 255)
-    assert overlay.getpixel((60, mid)) == (0, 0, 0, 0)
+    assert overlay.getpixel((0, mid)) == (97, 125, 43, 158)
+    assert overlay.getpixel((overlay.width - 1, mid)) == (144, 35, 41, 158)
+    assert overlay.getpixel((47, mid)) == (0, 0, 0, 0)
 
 
 def test_portrait_banner_keeps_both_ends_and_original_proportions() -> None:
@@ -31,12 +31,12 @@ def test_portrait_banner_keeps_both_ends_and_original_proportions() -> None:
     banner.paste("blue", (0, 70, 40, 80))
 
     overlay, (left, top) = exhibition_watermark((800, 400), logo, banner)
-    banner_size = (24, 48)
+    banner_size = (18, 36)
     complete = overlay.crop((overlay.width - banner_size[0], 0, overlay.width, overlay.height))
     assert complete.size == banner_size
     assert complete.getbbox() == (0, 0, *banner_size)
-    assert complete.getpixel((12, 1)) == (0, 128, 0, 255)
-    assert complete.getpixel((12, 46)) == (0, 0, 255, 255)
+    assert complete.getpixel((9, 1)) == (0, 128, 0, 158)
+    assert complete.getpixel((9, 34)) == (0, 0, 255, 158)
     assert (left, top + overlay.height) == (10, 390)
 
 
@@ -56,7 +56,7 @@ def test_render_exhibition_image_keeps_original_pixels_and_dimensions() -> None:
         assert rendered.format == "WEBP"
         assert rendered.size == source.size
         red, green, blue = rendered.convert("RGB").getpixel((15, 275))
-        assert red > 220 and green < 120 and blue < 120
+        assert red > 210 and green < 155 and blue < 155
     assert source.getpixel((15, 275)) == (255, 255, 255)
 
 
@@ -99,7 +99,7 @@ def test_video_watermark_keeps_frames_and_audio(
         )
         for frame in frames:
             red, green, blue = frame.to_image().getpixel((15, 220))
-            assert red > 220 and green < 120 and blue < 120
+            assert red > 210 and green < 155 and blue < 155
     with av.open(BytesIO(marked), mode="r") as result:
         assert sum(frame.samples for frame in result.decode(audio=0)) >= 47000
 

@@ -32,7 +32,7 @@ def test_pending_video_is_queued_without_leaking_its_watermarked_copy() -> None:
         assert candidate["submission_id"] == "v"
 
         selector = text(f"select {exhibition_media_sql(':work_id')}")
-        db.execute(text("insert into exhibition_media values ('v','banner.webp','v/marked',true,'2026-12-01',2)"))
+        db.execute(text("insert into exhibition_media values ('v','banner.webp','v/marked',true,'2026-12-01',3)"))
         assert db.execute(selector, {"work_id": "video"}).scalar() is None
         assert db.execute(text(CANDIDATE)).first() is None
 
@@ -52,7 +52,7 @@ def test_pending_video_is_queued_without_leaking_its_watermarked_copy() -> None:
         contextual = text(f"select {exhibition_media_sql(':work_id', ':event')}")
         new_event = {"work_id": "video", "event": "new-event"}
         assert db.execute(contextual, new_event).scalar() is None
-        db.execute(text("insert into exhibition_media values ('new-v','new.webp','new-v/marked',true,'2026-12-01',2)"))
+        db.execute(text("insert into exhibition_media values ('new-v','new.webp','new-v/marked',true,'2026-12-01',3)"))
         assert db.execute(contextual, new_event).scalar() is None
         assert db.execute(selector, {"work_id": "video"}).scalar() == "v/marked"
         now = "2026-12-02"

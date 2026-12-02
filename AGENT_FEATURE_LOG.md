@@ -4913,3 +4913,18 @@ Applied migration 024, refreshed the existing media and deployed the AWS worker 
 ### Notes
 
 The GitHub deployment workflow was blocked by the billing lock. The owner approved the direct rollout.
+
+## 2026-12-02 - Smaller exhibition media watermark
+
+- Request: Match the reference watermark spacing with a smaller full-color logo and lower opacity.
+- Changes: Reduce the logo and banner size and opacity, add a thin divider, and increment the render version to refresh existing derivatives.
+- Repositories: inkfig-main-system and inkfig-user-FE.
+- Files: Exhibition watermark renderer and watermark lifecycle tests.
+- API: Existing media contract.
+- Database: No migration required. Existing render-version tracking queues the refresh.
+- Permissions and scope: Worker-rendered exhibition copies. Original artwork is retained.
+- Frontend: Matching artwork media and reaction polish.
+- Verification: Backend test suite, type checks and SAM packaging.
+- Deployment: Standard AWS workflow. Existing media updates on the scheduled worker.
+- Git: fix/artwork-media-polish targeting main. Implementation commit includes this entry.
+- Notes: The banner retains its original proportions and colors.
