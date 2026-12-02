@@ -47,3 +47,7 @@ Render version 4 uses the official InkFig artwork, a thin white divider and the 
 ## 2026-12-02 migration 025 applied
 
 Production has the nullable exhibition_name column and the committed migration ledger entry. The version 4 worker and media refresh remain separate.
+
+## 2026-12-02 exhibition-name production release
+
+All 17 ready eligible copies now show render version 4 and record their current exhibition name, including six archived works. Verified the signed archival images and both gallery popups. AWS worker b56d33e was deployed and its one-minute schedule and invocation passed. The refreshed set contained no videos.

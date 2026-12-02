@@ -4999,3 +4999,66 @@ Migration 025 is now live. The updated AWS worker and media refresh are separate
 ### Notes
 
 Only migration 025 was applied.
+
+
+## 2026-12-02 - Refresh existing exhibition artwork with the exhibition name
+
+### Request
+
+Populate the exhibition name for existing works and replace their old banner watermarks with the new text watermark.
+
+### Changes
+
+- Re-rendered all 17 existing approved copies in private R2, including all six archived works.
+- The worker set `exhibition_name` and render version 4 after saving the derivative.
+- Deployed the updated scheduled worker. Existing original files, signed delivery, and event eligibility were retained.
+
+### Repositories
+
+- `inkfig-main-system`: production media refresh and worker rollout.
+
+### Files
+
+- `src/infrastructure/integrations/exhibition_media_worker.py` and `src/infrastructure/integrations/exhibition_watermark.py`: deployed the existing renderer and worker from `b56d33e`.
+- `docs/collaboration/tasks/INKFIG-EXHIBITION-MEDIA-014.md`: verified release checkpoint.
+
+### API
+
+No API changes
+
+### Database
+
+No migration required
+
+Migration 025 had already added the column. All 17 verified derivative rows now have version 4 and the current exhibition name. Existing source data stayed intact.
+
+### Permissions and scope
+
+Existing backend approval, publication, and block checks apply. The worker replaces only the signed derivatives for eligible submissions.
+
+### Frontend
+
+No frontend changes
+
+### Verification
+
+- [passed] SAM artifact package and worker-only CloudFormation update.
+- [passed] Production database match for all 17 ready eligible copies.
+- [passed] Exact signed render and original dimensions for six archived works.
+- [passed] Both archived galleries and artwork popups in the live browser.
+- [passed] Production Lambda invocation and one-minute EventBridge schedule.
+- [not run] Live video verification — the refreshed set contained only images.
+
+### Deployment
+
+Deployed the AWS worker through `inkfig-exhibition-name-b56d33e`.
+
+### Git
+
+- Branch: `main`
+- Commit: `b56d33e`
+- Push: successful for the deployed source.
+
+### Notes
+
+The existing renderer was deployed directly to AWS.
