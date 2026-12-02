@@ -43,3 +43,7 @@ Migration 024 is applied and 15 private copies now use render version 2. Verifie
 ## Exhibition name watermark
 
 Render version 4 uses the official InkFig artwork, a thin white divider and the exhibition name, with the previous 62 percent mark opacity. The worker uses the bundled DejaVu Sans font and supports Arabic shaping. Apply migration 025 before updating the worker. Approved media stays available during regeneration and exhibition title changes queue updates. Verify a still image and a video poster from production after the scheduled refresh.
+
+## 2026-12-02 migration 025 applied
+
+Production has the nullable exhibition_name column and the committed migration ledger entry. The version 4 worker and media refresh remain separate.

@@ -4943,3 +4943,59 @@ The GitHub deployment workflow was blocked by the billing lock. The owner approv
 - Deployment: Apply migration 025 before deploying the worker. Render version 4 refreshes eligible existing copies.
 - Git: fix/exhibition-name-watermark targeting main. Implementation commit includes this entry.
 - Notes: Production visual verification requires the updated worker to run.
+
+
+## 2026-12-02 - Apply exhibition name watermark migration
+
+### Request
+
+Apply migration 025 to production.
+
+### Changes
+
+Applied and recorded the additive schema change in one transaction.
+
+### Repositories
+
+- `inkfig-main-system`: production database migration and operational checkpoint.
+
+### Files
+
+- `migrations/20261202_025_exhibition_media_name.sql`: applied the existing migration.
+- `docs/collaboration/tasks/INKFIG-EXHIBITION-MEDIA-014.md`: recorded rollout status.
+
+### API
+
+No API changes
+
+### Database
+
+- Migration: `20261202_025_exhibition_media_name.sql`.
+- Adds nullable `exhibition_name varchar(160)` with no default, index, or foreign key. Existing rows begin with a null value. No data backfill was run.
+- The additive column can remain in place if the worker is rolled back.
+
+### Permissions and scope
+
+No permission changes. Verified existing row-level security on the derivative table.
+
+### Frontend
+
+No frontend changes
+
+### Verification
+
+- [passed] Production schema and migration ledger checked after the transaction committed.
+
+### Deployment
+
+Migration 025 is now live. The updated AWS worker and media refresh are separate operational steps.
+
+### Git
+
+- Branch: `main`
+- Commit: `b56d33e` contains the applied migration.
+- Push: successful for the migration source.
+
+### Notes
+
+Only migration 025 was applied.
