@@ -11,38 +11,31 @@ from src.infrastructure.integrations.exhibition_watermark import (
 )
 
 
-def test_exhibition_watermark_preserves_original_colors_and_has_no_backplate() -> None:
+def test_exhibition_watermark_preserves_logo_colors_and_uses_white_text() -> None:
     logo = Image.new("RGBA", (3, 2), (97, 125, 43, 255))
-    banner = Image.new("RGB", (4, 2), (144, 35, 41))
-    overlay, (left, top) = exhibition_watermark((800, 400), logo, banner)
+    overlay, (left, top) = exhibition_watermark((800, 400), logo, "Exhibition 2026")
 
-    assert left == 10
-    assert top + overlay.height == 390
+    assert (left, top + overlay.height) == (10, 390)
     mid = overlay.height // 2
     assert overlay.getpixel((0, mid)) == (97, 125, 43, 158)
-    assert overlay.getpixel((overlay.width - 1, mid)) == (144, 35, 41, 158)
     assert overlay.getpixel((47, mid)) == (0, 0, 0, 0)
+    assert overlay.getpixel((53, mid)) == (255, 255, 255, 158)
+    name = overlay.crop((62, 0, overlay.width, overlay.height))
+    assert name.getchannel("A").getbbox() is not None
+    assert name.getchannel("A").getextrema() == (0, 158)
 
 
-def test_portrait_banner_keeps_both_ends_and_original_proportions() -> None:
+def test_arabic_name_is_rendered_inside_narrow_artwork() -> None:
     logo = Image.new("RGBA", (3, 2), "red")
-    banner = Image.new("RGB", (40, 80), "white")
-    banner.paste("green", (0, 0, 40, 10))
-    banner.paste("blue", (0, 70, 40, 80))
-
-    overlay, (left, top) = exhibition_watermark((800, 400), logo, banner)
-    banner_size = (18, 36)
-    complete = overlay.crop((overlay.width - banner_size[0], 0, overlay.width, overlay.height))
-    assert complete.size == banner_size
-    assert complete.getbbox() == (0, 0, *banner_size)
-    assert complete.getpixel((9, 1)) == (0, 128, 0, 158)
-    assert complete.getpixel((9, 34)) == (0, 0, 255, 158)
-    assert (left, top + overlay.height) == (10, 390)
+    size = (200, 400)
+    overlay, (left, top) = exhibition_watermark(size, logo, "\u0645\u0639\u0631\u0636 2026")
+    assert left + overlay.width < size[0] and top + overlay.height < size[1]
+    assert overlay.crop((31, 0, overlay.width, overlay.height)).getbbox() is not None
 
 
 def test_exhibition_watermark_fits_a_single_pixel_frame() -> None:
     logo = Image.new("RGBA", (100, 1), "red")
-    overlay, position = exhibition_watermark((1, 1), logo, logo)
+    overlay, position = exhibition_watermark((1, 1), logo, "Exhibition")
 
     assert overlay.size == (1, 1)
     assert position == (0, 0)
@@ -52,7 +45,7 @@ def test_render_exhibition_image_keeps_original_pixels_and_dimensions() -> None:
     source = Image.new("RGB", (400, 300), "white")
     logo = Image.new("RGBA", (3, 2), "red")
 
-    with Image.open(BytesIO(render_exhibition_image(source, logo, None))) as rendered:
+    with Image.open(BytesIO(render_exhibition_image(source, logo, "Exhibition 2026"))) as rendered:
         assert rendered.format == "WEBP"
         assert rendered.size == source.size
         red, green, blue = rendered.convert("RGB").getpixel((15, 275))
@@ -90,7 +83,7 @@ def test_video_watermark_keeps_frames_and_audio(
         output.mux(audio.encode())
 
     logo = Image.new("RGBA", (3, 2), "red")
-    marked = render_exhibition_video(original.getvalue(), f"video/{container}", logo, None)
+    marked = render_exhibition_video(original.getvalue(), f"video/{container}", logo, "Exhibition 2026")
     with av.open(BytesIO(marked), mode="r") as result:
         frames = list(result.decode(video=0))
         assert len(frames) == 4
@@ -111,7 +104,7 @@ def test_animated_artwork_keeps_all_frames() -> None:
     first.save(original, "GIF", save_all=True, append_images=[second], duration=[100, 200], loop=0)
     logo = Image.new("RGBA", (3, 2), "red")
     with Image.open(original) as source:
-        result = render_exhibition_image(source, logo, None)
+        result = render_exhibition_image(source, logo, "Exhibition 2026")
     with Image.open(BytesIO(result)) as marked:
         assert marked.n_frames == 2
         assert marked.info["loop"] == 0

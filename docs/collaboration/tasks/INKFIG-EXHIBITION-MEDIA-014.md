@@ -39,3 +39,7 @@ The renderer fits the full exhibition banner with its original aspect ratio and 
 ## 2026-12-02 full-banner production rollout
 
 Migration 024 is applied and 15 private copies now use render version 2. Verified exact signed full-banner renders and original dimensions on all six archived works, plus both gallery popups. AWS deployed source bf7e1cf through inkfig-banner-v2-bf7e1cf. The worker invocation passed and the EventBridge rule remains enabled at one minute.
+
+## Exhibition name watermark
+
+Render version 4 uses the official InkFig artwork, a thin white divider and the exhibition name, with the previous 62 percent mark opacity. The worker uses the bundled DejaVu Sans font and supports Arabic shaping. Apply migration 025 before updating the worker. Approved media stays available during regeneration and exhibition title changes queue updates. Verify a still image and a video poster from production after the scheduled refresh.

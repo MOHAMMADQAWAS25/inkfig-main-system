@@ -4928,3 +4928,18 @@ The GitHub deployment workflow was blocked by the billing lock. The owner approv
 - Deployment: Standard AWS workflow. Existing media updates on the scheduled worker.
 - Git: fix/artwork-media-polish targeting main. Implementation commit includes this entry.
 - Notes: The banner retains its original proportions and colors.
+
+## 2026-12-02 - Exhibition name watermark
+
+- Request: Use the official InkFig logo, a thin separator, and the exhibition name in white.
+- Changes: Render text instead of the banner on images, animated artwork, posters, and video frames. Keep the watermark opacity at 62 percent. Support Arabic text shaping and wrap titles that need two lines.
+- Repositories: inkfig-main-system.
+- Files: Watermark renderer, scheduled worker, bundled font and license, dependencies, migration, and tests.
+- API: Existing artwork media contract.
+- Database: Migration 20261202_025 tracks the rendered exhibition name and lets renames queue a refresh.
+- Permissions and scope: Existing private derivative generation and approval rules.
+- Frontend: Existing signed media delivery displays the baked watermark.
+- Verification: Backend tests, type checks, and SAM validation and packaging.
+- Deployment: Apply migration 025 before deploying the worker. Render version 4 refreshes eligible existing copies.
+- Git: fix/exhibition-name-watermark targeting main. Implementation commit includes this entry.
+- Notes: Production visual verification requires the updated worker to run.

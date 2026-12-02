@@ -1,52 +1,75 @@
 from io import BytesIO
+from math import ceil
+from pathlib import Path
 
-from PIL import Image, ImageOps, ImageSequence
+from arabic_reshaper import reshape  # type: ignore[import-untyped]
+from bidi import get_display  # type: ignore[import-untyped]
+from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageSequence, features
 
-RENDER_VERSION = 3
+RENDER_VERSION = 4
+MARK_OPACITY = 0.62
+FONT_PATH = Path(__file__).with_name("DejaVuSans.ttf")
+
+
+def _name_mark(name: str, width: int, height: int) -> Image.Image:
+    words = name.split()
+    if len(words) > 1 and (len(name) > 18 or (len(words[-1]) == 4 and words[-1].isdigit())):
+        split = len(words) - 1 if len(words[-1]) == 4 and words[-1].isdigit() else min(
+            range(1, len(words)), key=lambda i: abs(len(" ".join(words[:i])) - len(" ".join(words[i:])))
+        )
+        label = " ".join(words[:split]) + "\n" + " ".join(words[split:])
+    else:
+        label = " ".join(words)
+    if not features.check_feature("raqm"):
+        label = "\n".join(get_display(reshape(line)) for line in label.splitlines())
+    font = ImageFont.truetype(str(FONT_PATH), 64)
+    draw = ImageDraw.Draw(Image.new("L", (1, 1)))
+    left, top, right, bottom = draw.multiline_textbbox((0, 0), label, font=font, spacing=10)
+    if right <= left or bottom <= top:
+        return Image.new("RGBA", (1, 1))
+    text_image = Image.new("RGBA", (ceil(right - left), ceil(bottom - top)))
+    ImageDraw.Draw(text_image).multiline_text(
+        (-left, -top), label, font=font, spacing=10, fill=(255, 255, 255, 255)
+    )
+    scale = min(width / text_image.width, height / text_image.height)
+    return text_image.resize(
+        (max(1, round(text_image.width * scale)), max(1, round(text_image.height * scale))),
+        Image.Resampling.LANCZOS,
+    )
 
 
 def exhibition_watermark(
-    size: tuple[int, int], logo: Image.Image, banner: Image.Image | None
+    size: tuple[int, int], logo: Image.Image, exhibition_name: str
 ) -> tuple[Image.Image, tuple[int, int]]:
-    """Prepare one transparent overlay for an image or all frames of a video."""
+    """Prepare one transparent mark for an image or all frames of a video."""
     width, height = size
-    margin = max(0, round(min(width, height) * 0.024))
-    available_width = max(1, width - 2 * margin)
-    logo_height = max(1, min(height - 2 * margin, round(min(width, height) * 0.074)))
-    banner_height = max(1, min(height - 2 * margin, round(min(width, height) * 0.089)))
-    max_banner_width = min(round(banner_height * 2), available_width // 4)
-    gap = max(1, round(logo_height * 0.28))
-    thumbnail = None
-    if banner is not None and max_banner_width and available_width > max_banner_width + 2 * gap + max(1, round(logo_height * 0.025)):
-        source = ImageOps.exif_transpose(banner).convert("RGBA")
-        banner_scale = min(max_banner_width / source.width, banner_height / source.height)
-        thumbnail = source.resize(
-            (max(1, round(source.width * banner_scale)), max(1, round(source.height * banner_scale))),
-            Image.Resampling.LANCZOS,
-        )
-    divider = max(1, round(logo_height * 0.025))
-    banner_space = thumbnail.width + 2 * gap + divider if thumbnail is not None else 0
-
-    scale = min((available_width - banner_space) / logo.width, logo_height / logo.height)
+    short_side = min(width, height)
+    margin = round(short_side * 0.024)
+    logo_height = max(1, min(height - 2 * margin, round(short_side * 0.074)))
+    available = max(1, width - 2 * margin)
+    scale = min(available / logo.width, logo_height / logo.height)
     logo_image = logo.convert("RGBA").resize(
         (max(1, round(logo.width * scale)), max(1, round(logo.height * scale))),
         Image.Resampling.LANCZOS,
     )
-    logo_image.putalpha(logo_image.getchannel("A").point(lambda value: round(value * 0.62)))
-    mark_height = max(logo_image.height, thumbnail.height if thumbnail is not None else 0)
-    overlay = Image.new("RGBA", (logo_image.width + banner_space, mark_height))
-    overlay.alpha_composite(logo_image, (0, (mark_height - logo_image.height) // 2))
-    if thumbnail is not None:
-        thumbnail.putalpha(thumbnail.getchannel("A").point(lambda value: round(value * 0.62)))
-        divider_height = max(1, round(mark_height * 0.72))
-        separator = Image.new("RGBA", (divider, divider_height), (255, 247, 224, 138))
-        overlay.alpha_composite(separator, (logo_image.width + gap, (mark_height - divider_height) // 2))
-        overlay.alpha_composite(thumbnail, (logo_image.width + 2 * gap + divider, (mark_height - thumbnail.height) // 2))
-    return overlay, (margin, height - margin - mark_height)
+    gap = max(1, round(logo_height * 0.28))
+    divider = max(1, round(logo_height * 0.025))
+    name_width = min(round(short_side * 0.38), available - logo_image.width - 2 * gap - divider)
+    overlay = logo_image
+    if exhibition_name.strip() and name_width > 0:
+        label = _name_mark(exhibition_name, name_width, max(1, round(logo_height * 0.78)))
+        divider_height = max(1, round(logo_height * 0.82))
+        overlay = Image.new("RGBA", (logo_image.width + 2 * gap + divider + label.width, logo_height))
+        overlay.alpha_composite(logo_image, (0, (logo_height - logo_image.height) // 2))
+        separator = Image.new("RGBA", (divider, divider_height), "white")
+        overlay.alpha_composite(separator, (logo_image.width + gap, (logo_height - divider_height) // 2))
+        overlay.alpha_composite(label, (logo_image.width + 2 * gap + divider, (logo_height - label.height) // 2))
+    overlay.putalpha(overlay.getchannel("A").point(lambda value: round(value * MARK_OPACITY)))
+    return overlay, (margin, height - margin - overlay.height)
 
 
 def render_exhibition_image(
-    source: Image.Image, logo: Image.Image, banner: Image.Image | None
+    source: Image.Image, logo: Image.Image, exhibition_name: str
 ) -> bytes:
     """Encode a marked WebP while preserving the original and GIF timing."""
     output = BytesIO()
@@ -62,7 +85,7 @@ def render_exhibition_image(
                 (max(1, round(artwork.width * scale)), max(1, round(artwork.height * scale))),
                 Image.Resampling.LANCZOS,
             )
-        overlay, position = exhibition_watermark(artwork.size, logo, banner)
+        overlay, position = exhibition_watermark(artwork.size, logo, exhibition_name)
         artwork.alpha_composite(overlay, position)
         return artwork
 
@@ -81,7 +104,7 @@ def render_exhibition_image(
 
 
 def render_exhibition_video(
-    data: bytes, mime_type: str, logo: Image.Image, banner: Image.Image | None
+    data: bytes, mime_type: str, logo: Image.Image, exhibition_name: str
 ) -> bytes:
     """Burn in the watermark on every video frame and remux original audio."""
     import av
@@ -124,7 +147,7 @@ def render_exhibition_video(
                 stream.index: target.add_stream_from_template(stream)
                 for stream in source.streams.audio
             }
-            overlay, position = exhibition_watermark((video.width, video.height), logo, banner)
+            overlay, position = exhibition_watermark((video.width, video.height), logo, exhibition_name)
             frames = 0
             for packet in source.demux(video, *source.streams.audio):
                 if packet.stream.index in audio:
