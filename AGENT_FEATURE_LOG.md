@@ -5311,3 +5311,17 @@ The prior AWS rollback remains active. The independent exhibition-logo schema mi
 ### Notes
 
 The original push events, commits, and feature-log entries remain historical evidence.
+
+## 2026-12-05 - Reuse watermarked thumbnails across gallery refreshes
+
+- Request — Load watermarked artwork cards through the same responsive image pipeline as other cards.
+- Changes — Restore watermarked WebP previews and reuse private preview URLs within 15-minute signing windows.
+- Repositories and files — inkfig-main-system media worker, renderer, R2 integration, delivery mapper and related tests.
+- API — Existing feed media sizes include signed previews once generated. Full-size delivery continues for detail views and as a fallback while older work is backfilled.
+- Database — No migration required for this change.
+- Permissions and scope — Previews stay private and existing exhibition eligibility checks apply.
+- Frontend — Uses the existing responsive image loader without changes.
+- Verification — 215 backend tests passed, two skipped. Mypy passed. Verified signature parity, URL reuse and renewal locally.
+- Deployment — Main workflow. Live verification pending. API and worker require the existing exhibition logo migration.
+- Git — main, commit containing this entry. Push to origin/main.
+- Notes — Existing animated images retain full-size fallback to preserve animation.

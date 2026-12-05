@@ -1,10 +1,14 @@
 import asyncio
+from datetime import UTC, datetime
 from functools import cached_property
 from io import BytesIO
 from typing import Any
 from urllib.parse import quote
 
 import boto3  # type: ignore[import-not-found,import-untyped]
+from botocore.auth import S3SigV4QueryAuth  # type: ignore[import-not-found,import-untyped]
+from botocore.awsrequest import AWSRequest  # type: ignore[import-not-found,import-untyped]
+from botocore.credentials import Credentials  # type: ignore[import-not-found,import-untyped]
 from botocore.config import Config  # type: ignore[import-not-found,import-untyped]
 from botocore.exceptions import BotoCoreError, ClientError  # type: ignore[import-not-found,import-untyped]
 from PIL import Image
@@ -19,6 +23,27 @@ from src.infrastructure.integrations.supabase_storage import SupabaseWorkStorage
 from src.infrastructure.integrations.work_media import render_image
 
 STAGING_BUCKET = "inkfig-video-staging"
+
+
+def _sign_exhibition_preview(settings: Settings, key: str, now: datetime) -> str:
+    # Give all API instances the same URL for a key within each signing window.
+    signing_time = now.replace(minute=now.minute // 15 * 15, second=0, microsecond=0)
+    url = (
+        f"https://{settings.r2_account_id}.r2.cloudflarestorage.com/"
+        f"{STAGING_BUCKET}/exhibition-media/{quote(key, safe='/')}"
+    )
+    request = AWSRequest(method="GET", url=url)
+    request.context["timestamp"] = signing_time.strftime("%Y%m%dT%H%M%SZ")
+    signer: Any = S3SigV4QueryAuth(
+        Credentials(settings.r2_access_key_id, settings.r2_secret_access_key),
+        "s3", "auto", expires=3600,
+    )
+    signer._modify_request_before_signing(request)
+    canonical = signer.canonical_request(request)
+    signature = signer.signature(signer.string_to_sign(request, canonical), request)
+    signer._inject_signature_to_request(request, signature)
+    return str(request.url)
+MAX_EXHIBITION_IMAGE_BYTES = 32 * 1024 * 1024
 
 
 def _encode_poster(data: bytes) -> tuple[bytes, int, int, str]:
@@ -113,9 +138,26 @@ class R2VideoWorkStorage(SupabaseWorkStorage):
             def put() -> None:
                 self._client().put_object(
                     Bucket=STAGING_BUCKET, Key=f"exhibition-media/{key}", Body=content,
-                    ContentType=media_type, CacheControl="private, max-age=60",
+                    ContentType=media_type,
+                    CacheControl="private, max-age=900" if "/previews/" in key else "private, max-age=60",
                 )
             await asyncio.to_thread(put)
+        except (BotoCoreError, ClientError) as error:
+            raise StorageUploadError from error
+
+    async def read_exhibition_image(self, key: str) -> bytes:
+        def read() -> bytes:
+            response = self._client().get_object(Bucket=STAGING_BUCKET, Key=f"exhibition-media/{key}")
+            with response["Body"] as stream:
+                if not 0 < response["ContentLength"] <= MAX_EXHIBITION_IMAGE_BYTES:
+                    raise UnsupportedWorkFileError
+                data: bytes = stream.read(MAX_EXHIBITION_IMAGE_BYTES + 1)
+                if not 0 < len(data) <= MAX_EXHIBITION_IMAGE_BYTES:
+                    raise UnsupportedWorkFileError
+                return data
+
+        try:
+            return await asyncio.to_thread(read)
         except (BotoCoreError, ClientError) as error:
             raise StorageUploadError from error
 
@@ -132,6 +174,8 @@ class R2VideoWorkStorage(SupabaseWorkStorage):
         return self._client()
 
     def exhibition_media_url(self, key: str) -> str:
+        if "/previews/" in key:
+            return _sign_exhibition_preview(self._settings, key, datetime.now(UTC))
         return str(self._exhibition_signer.generate_presigned_url(
             "get_object", Params={"Bucket": STAGING_BUCKET, "Key": f"exhibition-media/{key}"},
             ExpiresIn=3600,
