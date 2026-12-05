@@ -9,6 +9,8 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps, ImageSequenc
 RENDER_VERSION = 4
 PREVIEW_CHECKED_VERSION = 5
 PREVIEW_READY_VERSION = 6
+LOGO_RENDER_VERSION = 7
+LOGO_SCALE = 1.30
 PREVIEW_WIDTHS = (236, 474, 736)
 MARK_OPACITY = 0.62
 FONT_PATH = Path(__file__).with_name("DejaVuSans.ttf")
@@ -89,7 +91,7 @@ def _apply_logo_plate(
         box = logo.getchannel("A").point(lambda a: 255 if a >= 40 else 0).getbbox()
         if box:
             logo = logo.crop(box)
-        ratio = min(max(1, width) / logo.width, height / logo.height)
+        ratio = LOGO_SCALE * min(max(1, width) / logo.width, height / logo.height)
         fitted = (max(1, round(logo.width * ratio)), max(1, round(logo.height * ratio)))
         return logo.resize(fitted, Image.Resampling.LANCZOS)
 

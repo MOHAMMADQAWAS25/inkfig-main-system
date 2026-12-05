@@ -5390,3 +5390,17 @@ Migration applied before updating the API and worker in eu-west-1. Both Lambda f
 ### Notes
 
 Only the first two public feed pages were sampled. The scheduled worker processes other eligible previews incrementally.
+
+## 2026-12-05 - Enlarge both exhibition watermark logos
+
+- Request: Enlarge both marks by 30% and retain the existing exhibition text size.
+- Changes: Scale both logos by 1.30 and queue existing custom-logo derivatives for regeneration.
+- Repositories and files: inkfig-main-system watermark renderer, worker, delivery mapper and lifecycle test.
+- API: Existing delivery contract.
+- Database: No migration required.
+- Permissions and scope: Custom-logo watermark rendering and derivative refresh.
+- Frontend: Existing media delivery and layout.
+- Verification: 215 tests passed, two skipped. Mypy passed. Rendered an artwork sample with Pillow.
+- Deployment: Main workflow. Existing artwork refreshes incrementally after deployment.
+- Git: main, commit containing this entry. Push to origin/main.
+- Notes: Existing text sizing is retained.

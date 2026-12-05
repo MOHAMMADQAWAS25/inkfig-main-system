@@ -12,6 +12,7 @@ from src.entities.work_video_rules import poster_path
 from src.infrastructure.config.settings import get_settings
 from src.infrastructure.db.postgres.session import get_session_factory
 from src.infrastructure.integrations.exhibition_watermark import (
+    LOGO_RENDER_VERSION,
     PREVIEW_CHECKED_VERSION,
     PREVIEW_READY_VERSION,
     PREVIEW_WIDTHS,
@@ -26,7 +27,8 @@ from src.infrastructure.integrations.supabase_storage import SupabaseWorkStorage
 
 CANDIDATE = f"""
 with desired as (
-    select s.submission_id, e.logo_path, e.name, w.storage_path, w.mime_type
+    select s.submission_id, e.logo_path, e.name, w.storage_path, w.mime_type,
+           case when e.logo_path is null then {RENDER_VERSION} else {LOGO_RENDER_VERSION} end render_target
     from exhibition_submissions s
     join exhibitions e using (exhibition_id)
     join works w using (work_id)
@@ -37,15 +39,15 @@ with desired as (
       and (s.status = 'approved' or (s.status = 'pending' and w.mime_type like 'video/%'))
 )
 select coalesce(m.submission_id,d.submission_id) submission_id, d.logo_path, d.name,
-       d.storage_path, d.mime_type, m.object_prefix,
-       (m.ready and m.render_version >= {RENDER_VERSION}
+       d.storage_path, d.mime_type, m.object_prefix, d.render_target,
+       (m.ready and m.render_version >= d.render_target
                 and m.exhibition_name is not distinct from d.name) current_render,
        (d.submission_id is null or m.logo_path is distinct from d.logo_path) stale
 from desired d full join exhibition_media m using (submission_id)
 where m.submission_id is null
    or (m.retry_at <= now() and (
-       not m.ready or m.render_version < {RENDER_VERSION} or m.exhibition_name is distinct from d.name
-       or (m.render_version < {PREVIEW_CHECKED_VERSION} and d.mime_type like 'image/%')
+       not m.ready or m.render_version < d.render_target or m.exhibition_name is distinct from d.name
+       or (m.render_version < d.render_target + {PREVIEW_CHECKED_VERSION - RENDER_VERSION} and d.mime_type like 'image/%')
        or d.submission_id is null or m.logo_path is distinct from d.logo_path
    ))
 order by coalesce(m.retry_at, now()), coalesce(m.submission_id,d.submission_id)
@@ -106,12 +108,13 @@ async def process_one(storage: R2VideoWorkStorage) -> None:
                 await storage.put_exhibition_media(image_key, image, "image/webp")
                 if video is not None:
                     await storage.put_exhibition_media(f"{prefix}/video.{mime.split('/')[1]}", video, mime)
-            version = RENDER_VERSION
+            version = row["render_target"]
             if not is_video:
                 previews = await asyncio.to_thread(render_exhibition_previews, image)
                 for width, preview in previews:
                     await storage.put_exhibition_media(f"{prefix}/previews/{width}.webp", preview, "image/webp")
-                version = PREVIEW_READY_VERSION if previews else PREVIEW_CHECKED_VERSION
+                preview_version = PREVIEW_READY_VERSION if previews else PREVIEW_CHECKED_VERSION
+                version += preview_version - RENDER_VERSION
             await db.execute(text("""
                 update exhibition_media set ready=true, retry_at=now(), render_version=:version, exhibition_name=:name
                 where submission_id=:id

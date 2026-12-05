@@ -1,6 +1,6 @@
 from typing import Any
 
-from src.infrastructure.integrations.exhibition_watermark import PREVIEW_READY_VERSION, PREVIEW_WIDTHS
+from src.infrastructure.integrations.exhibition_watermark import LOGO_RENDER_VERSION, PREVIEW_READY_VERSION, PREVIEW_WIDTHS, RENDER_VERSION
 from src.infrastructure.integrations.r2_video_storage import R2VideoWorkStorage
 from src.infrastructure.integrations.supabase_storage import SupabaseWorkStorage
 
@@ -9,7 +9,7 @@ def exhibition_media_sql(work_id: str, exhibition_id: str | None = None) -> str:
     context = f"and es.exhibition_id={exhibition_id}" if exhibition_id else ""
     return f"""(
         select coalesce(case when em.ready and em.logo_path is not distinct from exhibition.logo_path
-                             then case when em.render_version >= {PREVIEW_READY_VERSION}
+                             then case when em.render_version in ({PREVIEW_READY_VERSION}, {LOGO_RENDER_VERSION + PREVIEW_READY_VERSION - RENDER_VERSION})
                                        then em.object_prefix || '/previews' else em.object_prefix end end, '')
         from exhibition_submissions es
         join exhibitions exhibition on exhibition.exhibition_id=es.exhibition_id

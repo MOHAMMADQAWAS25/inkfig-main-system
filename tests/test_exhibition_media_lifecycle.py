@@ -34,6 +34,8 @@ def test_pending_video_is_queued_without_leaking_its_watermarked_copy() -> None:
         selector = text(f"select {exhibition_media_sql(':work_id')}")
         db.execute(text("insert into exhibition_media values ('v','banner.webp','v/marked',true,'2026-12-01',4,'Exhibition 2026')"))
         assert db.execute(selector, {"work_id": "video"}).scalar() is None
+        assert not db.execute(text(CANDIDATE)).mappings().one()["current_render"]
+        db.execute(text("update exhibition_media set render_version=7 where submission_id='v'"))
         assert db.execute(text(CANDIDATE)).first() is None
 
         db.execute(text("update exhibition_submissions set status='approved' where submission_id='v'"))
@@ -43,7 +45,7 @@ def test_pending_video_is_queued_without_leaking_its_watermarked_copy() -> None:
         refresh = db.execute(text(CANDIDATE)).mappings().one()
         assert refresh["object_prefix"] == "v/marked" and not refresh["stale"]
         assert db.execute(selector, {"work_id": "video"}).scalar() == "v/marked"
-        db.execute(text("update exhibition_media set render_version=4 where submission_id='v'"))
+        db.execute(text("update exhibition_media set render_version=7 where submission_id='v'"))
         db.execute(text("update exhibitions set name='Renamed exhibition' where exhibition_id='event'"))
         refresh = db.execute(text(CANDIDATE)).mappings().one()
         assert refresh["name"] == "Renamed exhibition" and not refresh["stale"]
@@ -51,11 +53,11 @@ def test_pending_video_is_queued_without_leaking_its_watermarked_copy() -> None:
         db.execute(text("update exhibition_media set exhibition_name='Renamed exhibition' where submission_id='v'"))
         db.execute(text("update exhibition_submissions set status='approved' where submission_id='i'"))
         assert db.execute(selector, {"work_id": "image"}).scalar() == ""
-        db.execute(text("insert into exhibition_media values ('i','banner.webp','i/marked',true,'2026-12-01',4,'Renamed exhibition')"))
+        db.execute(text("insert into exhibition_media values ('i','banner.webp','i/marked',true,'2026-12-01',7,'Renamed exhibition')"))
         preview_job = db.execute(text(CANDIDATE)).mappings().one()
         assert preview_job["submission_id"] == "i" and preview_job["current_render"]
         assert db.execute(selector, {"work_id": "image"}).scalar() == "i/marked"
-        db.execute(text("update exhibition_media set render_version=6 where submission_id='i'"))
+        db.execute(text("update exhibition_media set render_version=9 where submission_id='i'"))
         assert db.execute(text(CANDIDATE)).first() is None
         assert db.execute(selector, {"work_id": "image"}).scalar() == "i/marked/previews"
 
