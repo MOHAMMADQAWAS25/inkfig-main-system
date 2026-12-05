@@ -12,12 +12,8 @@ from src.entities.work_video_rules import poster_path
 from src.infrastructure.config.settings import get_settings
 from src.infrastructure.db.postgres.session import get_session_factory
 from src.infrastructure.integrations.exhibition_watermark import (
-    PREVIEW_CHECKED_VERSION,
-    PREVIEW_READY_VERSION,
-    PREVIEW_WIDTHS,
     RENDER_VERSION,
     render_exhibition_image,
-    render_exhibition_previews,
     render_exhibition_video,
 )
 from src.infrastructure.integrations.r2_video_storage import R2VideoWorkStorage, work_storage
@@ -38,14 +34,11 @@ with desired as (
 )
 select coalesce(m.submission_id,d.submission_id) submission_id, d.logo_path, d.name,
        d.storage_path, d.mime_type, m.object_prefix,
-       (m.ready and m.render_version >= {RENDER_VERSION}
-                and m.exhibition_name is not distinct from d.name) current_render,
        (d.submission_id is null or m.logo_path is distinct from d.logo_path) stale
 from desired d full join exhibition_media m using (submission_id)
 where m.submission_id is null
    or (m.retry_at <= now() and (
        not m.ready or m.render_version < {RENDER_VERSION} or m.exhibition_name is distinct from d.name
-       or (m.render_version < {PREVIEW_CHECKED_VERSION} and d.mime_type like 'image/%')
        or d.submission_id is null or m.logo_path is distinct from d.logo_path
    ))
 order by coalesce(m.retry_at, now()), coalesce(m.submission_id,d.submission_id)
@@ -72,50 +65,40 @@ async def process_one(storage: R2VideoWorkStorage) -> None:
         await db.commit()
 
         if row["object_prefix"] and row["stale"]:
-            for name in ("image.webp", "video.mp4", "video.webm", *(f"previews/{width}.webp" for width in PREVIEW_WIDTHS)):
+            for name in ("image.webp", "video.mp4", "video.webm"):
                 await storage.delete_exhibition_media(f"{prefix}/{name}")
             await db.execute(text("delete from exhibition_media where submission_id=:id"),
                              {"id": submission_id})
         else:
             path, mime = row["storage_path"], row["mime_type"]
             is_video = mime.startswith("video/")
-            image_key = f"{prefix}/image.webp"
-            if row["current_render"]:
-                image = await storage.read_exhibition_image(image_key)
-            else:
-                source = await storage.read_published_source(poster_path(path) if is_video else path)
-                video_source = await storage.read_published_source(path) if is_video else None
+            source = await storage.read_published_source(poster_path(path) if is_video else path)
+            video_source = await storage.read_published_source(path) if is_video else None
 
-                logo_data = None
-                if row["logo_path"]:
-                    settings = get_settings()
-                    logos = SupabaseWorkStorage(settings.supabase_url, settings.supabase_secret_key, "exhibition-banners")
-                    logo_data = await logos.download_image(row["logo_path"])
+            logo_data = None
+            if row["logo_path"]:
+                settings = get_settings()
+                logos = SupabaseWorkStorage(settings.supabase_url, settings.supabase_secret_key, "exhibition-banners")
+                logo_data = await logos.download_image(row["logo_path"])
 
-                def render() -> tuple[bytes, bytes | None]:
-                    with (
-                        Image.open(Path(__file__).with_name("inkfig-logo.png")) as logo,
-                        Image.open(BytesIO(source)) as artwork,
-                        (Image.open(BytesIO(logo_data)) if logo_data else nullcontext()) as exhibition_logo,
-                    ):
-                        image = render_exhibition_image(artwork, logo, row["name"], exhibition_logo)
-                        video = render_exhibition_video(video_source, mime, logo, row["name"], exhibition_logo) if video_source else None
-                        return image, video
+            def render() -> tuple[bytes, bytes | None]:
+                with (
+                    Image.open(Path(__file__).with_name("inkfig-logo.png")) as logo,
+                    Image.open(BytesIO(source)) as artwork,
+                    (Image.open(BytesIO(logo_data)) if logo_data else nullcontext()) as exhibition_logo,
+                ):
+                    image = render_exhibition_image(artwork, logo, row["name"], exhibition_logo)
+                    video = render_exhibition_video(video_source, mime, logo, row["name"], exhibition_logo) if video_source else None
+                    return image, video
 
-                image, video = await asyncio.to_thread(render)
-                await storage.put_exhibition_media(image_key, image, "image/webp")
-                if video is not None:
-                    await storage.put_exhibition_media(f"{prefix}/video.{mime.split('/')[1]}", video, mime)
-            version = RENDER_VERSION
-            if not is_video:
-                previews = await asyncio.to_thread(render_exhibition_previews, image)
-                for width, preview in previews:
-                    await storage.put_exhibition_media(f"{prefix}/previews/{width}.webp", preview, "image/webp")
-                version = PREVIEW_READY_VERSION if previews else PREVIEW_CHECKED_VERSION
+            image, video = await asyncio.to_thread(render)
+            await storage.put_exhibition_media(f"{prefix}/image.webp", image, "image/webp")
+            if video is not None:
+                await storage.put_exhibition_media(f"{prefix}/video.{mime.split('/')[1]}", video, mime)
             await db.execute(text("""
                 update exhibition_media set ready=true, retry_at=now(), render_version=:version, exhibition_name=:name
                 where submission_id=:id
-            """), {"id": submission_id, "version": version, "name": row["name"]})
+            """), {"id": submission_id, "version": RENDER_VERSION, "name": row["name"]})
         await db.commit()
 
 

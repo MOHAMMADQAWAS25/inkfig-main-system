@@ -7,7 +7,6 @@ from PIL import Image
 from src.infrastructure.integrations.exhibition_watermark import (
     exhibition_watermark,
     render_exhibition_image,
-    render_exhibition_previews,
     render_exhibition_video,
 )
 
@@ -53,27 +52,6 @@ def test_render_exhibition_image_keeps_original_pixels_and_dimensions() -> None:
         assert red > 210 and green < 155 and blue < 155
     assert source.getpixel((15, 275)) == (255, 255, 255)
 
-
-def test_preview_resizes_the_marked_copy_and_keeps_the_watermark() -> None:
-    source = Image.new("RGB", (1200, 800), "white")
-    logo = Image.new("RGBA", (3, 2), "red")
-    marked = render_exhibition_image(source, logo, "Exhibition 2026")
-    previews = render_exhibition_previews(marked)
-    assert [width for width, _ in previews] == [236, 474, 736]
-    with Image.open(BytesIO(previews[0][1])) as preview:
-        assert preview.size == (236, 157)
-        red, green, blue = preview.convert("RGB").getpixel((8, 148))
-        assert red > 210 and green < 190 and blue < 190
-    with Image.open(BytesIO(marked)) as full_size:
-        assert full_size.size == (1200, 800)
-
-
-def test_preview_keeps_animated_copy_as_the_fallback() -> None:
-    animated = BytesIO()
-    Image.new("RGB", (300, 200), "red").save(
-        animated, "WEBP", save_all=True, append_images=[Image.new("RGB", (300, 200), "blue")], duration=100,
-    )
-    assert render_exhibition_previews(animated.getvalue()) == []
 
 
 @pytest.mark.parametrize(("container", "codec", "audio_codec"), [

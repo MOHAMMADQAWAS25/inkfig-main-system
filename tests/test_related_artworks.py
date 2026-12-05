@@ -125,7 +125,7 @@ async def test_query_filters_weak_missing_and_incompatible_vectors_without_categ
                 "create table exhibitions(exhibition_id text,event_at text,logo_path text)",
                 "create table exhibition_submissions(exhibition_id text,work_id text,user_id text,status text,submission_id text)",
                 "create table exhibition_blocks(exhibition_id text,user_id text)",
-                "create table exhibition_media(submission_id text,logo_path text,object_prefix text,ready bool,render_version integer)",
+                "create table exhibition_media(submission_id text,logo_path text,object_prefix text,ready bool)",
                 "create table work_likes (work_id text, user_id text)",
                 "create table work_saves (work_id text, user_id text)",
             ]:

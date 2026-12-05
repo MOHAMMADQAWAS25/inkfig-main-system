@@ -7,9 +7,6 @@ from bidi import get_display  # type: ignore[import-untyped]
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps, ImageSequence, features
 
 RENDER_VERSION = 4
-PREVIEW_CHECKED_VERSION = 5
-PREVIEW_READY_VERSION = 6
-PREVIEW_WIDTHS = (236, 474, 736)
 MARK_OPACITY = 0.62
 FONT_PATH = Path(__file__).with_name("DejaVuSans.ttf")
 
@@ -164,23 +161,6 @@ def render_exhibition_image(
                        duration=durations, loop=loop, quality=90, method=4)
     return output.getvalue()
 
-
-def render_exhibition_previews(data: bytes) -> list[tuple[int, bytes]]:
-    """Create card previews from the already watermarked image, preserving animation by fallback."""
-    with Image.open(BytesIO(data)) as image:
-        if getattr(image, "is_animated", False):
-            return []
-        previews = []
-        for target in PREVIEW_WIDTHS:
-            width = min(target, image.width)
-            output = BytesIO()
-            image.resize(
-                (width, max(1, round(image.height * width / image.width))), Image.Resampling.LANCZOS,
-            ).save(output, "WEBP", quality=80, method=4)
-            previews.append((target, output.getvalue()))
-            if width == image.width:
-                break
-        return previews
 
 
 def render_exhibition_video(

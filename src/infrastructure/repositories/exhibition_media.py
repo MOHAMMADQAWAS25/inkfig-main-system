@@ -1,6 +1,5 @@
 from typing import Any
 
-from src.infrastructure.integrations.exhibition_watermark import PREVIEW_READY_VERSION, PREVIEW_WIDTHS
 from src.infrastructure.integrations.r2_video_storage import R2VideoWorkStorage
 from src.infrastructure.integrations.supabase_storage import SupabaseWorkStorage
 
@@ -9,8 +8,7 @@ def exhibition_media_sql(work_id: str, exhibition_id: str | None = None) -> str:
     context = f"and es.exhibition_id={exhibition_id}" if exhibition_id else ""
     return f"""(
         select coalesce(case when em.ready and em.logo_path is not distinct from exhibition.logo_path
-                             then case when em.render_version >= {PREVIEW_READY_VERSION}
-                                       then em.object_prefix || '/previews' else em.object_prefix end end, '')
+                             then em.object_prefix end, '')
         from exhibition_submissions es
         join exhibitions exhibition on exhibition.exhibition_id=es.exhibition_id
         left join exhibition_media em on em.submission_id=es.submission_id
@@ -39,18 +37,10 @@ def delivery_media(
     if not prefix or not isinstance(storage, R2VideoWorkStorage):
         return {"image_url": "data:,", "video_url": None, "media": None}
     extension = path.rsplit(".", 1)[-1]
-    asset_prefix = prefix.removesuffix("/previews")
-    image_url = storage.exhibition_media_url(f"{asset_prefix}/image.webp")
-    sizes: list[dict[str, Any]] = []
-    if media and asset_prefix != prefix:
-        for target in PREVIEW_WIDTHS:
-            width = min(media["width"], target)
-            sizes.append({"w": width, "url": storage.exhibition_media_url(f"{prefix}/{target}.webp")})
-            if width == media["width"]:
-                break
+    image_url = storage.exhibition_media_url(f"{prefix}/image.webp")
     return {
         "image_url": image_url,
-        "video_url": storage.exhibition_media_url(f"{asset_prefix}/video.{extension}")
+        "video_url": storage.exhibition_media_url(f"{prefix}/video.{extension}")
         if extension in {"mp4", "webm"} else None,
-        "media": {**media, "url": image_url, "sizes": sizes} if media else None,
+        "media": {**media, "url": image_url, "sizes": []} if media else None,
     }
