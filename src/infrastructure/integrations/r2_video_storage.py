@@ -19,6 +19,7 @@ from src.infrastructure.integrations.supabase_storage import SupabaseWorkStorage
 from src.infrastructure.integrations.work_media import render_image
 
 STAGING_BUCKET = "inkfig-video-staging"
+MAX_EXHIBITION_IMAGE_BYTES = 32 * 1024 * 1024
 
 
 def _encode_poster(data: bytes) -> tuple[bytes, int, int, str]:
@@ -116,6 +117,22 @@ class R2VideoWorkStorage(SupabaseWorkStorage):
                     ContentType=media_type, CacheControl="private, max-age=60",
                 )
             await asyncio.to_thread(put)
+        except (BotoCoreError, ClientError) as error:
+            raise StorageUploadError from error
+
+    async def read_exhibition_image(self, key: str) -> bytes:
+        def read() -> bytes:
+            response = self._client().get_object(Bucket=STAGING_BUCKET, Key=f"exhibition-media/{key}")
+            with response["Body"] as stream:
+                if not 0 < response["ContentLength"] <= MAX_EXHIBITION_IMAGE_BYTES:
+                    raise UnsupportedWorkFileError
+                data: bytes = stream.read(MAX_EXHIBITION_IMAGE_BYTES + 1)
+                if not 0 < len(data) <= MAX_EXHIBITION_IMAGE_BYTES:
+                    raise UnsupportedWorkFileError
+                return data
+
+        try:
+            return await asyncio.to_thread(read)
         except (BotoCoreError, ClientError) as error:
             raise StorageUploadError from error
 

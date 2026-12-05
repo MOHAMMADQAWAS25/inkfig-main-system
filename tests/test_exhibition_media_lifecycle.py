@@ -51,6 +51,13 @@ def test_pending_video_is_queued_without_leaking_its_watermarked_copy() -> None:
         db.execute(text("update exhibition_media set exhibition_name='Renamed exhibition' where submission_id='v'"))
         db.execute(text("update exhibition_submissions set status='approved' where submission_id='i'"))
         assert db.execute(selector, {"work_id": "image"}).scalar() == ""
+        db.execute(text("insert into exhibition_media values ('i','banner.webp','i/marked',true,'2026-12-01',4,'Renamed exhibition')"))
+        preview_job = db.execute(text(CANDIDATE)).mappings().one()
+        assert preview_job["submission_id"] == "i" and preview_job["current_render"]
+        assert db.execute(selector, {"work_id": "image"}).scalar() == "i/marked"
+        db.execute(text("update exhibition_media set render_version=6 where submission_id='i'"))
+        assert db.execute(text(CANDIDATE)).first() is None
+        assert db.execute(selector, {"work_id": "image"}).scalar() == "i/marked/previews"
 
         db.execute(text("insert into exhibitions values ('new-event','2026-12-02','new.webp','2026-12-03','Next exhibition')"))
         db.execute(text("insert into exhibition_submissions values ('new-v','new-event','video','artist','approved')"))
@@ -75,6 +82,9 @@ def test_pending_video_is_queued_without_leaking_its_watermarked_copy() -> None:
         db.execute(text("update exhibition_submissions set status='rejected' where submission_id='v'"))
         assert db.execute(selector, {"work_id": "video"}).scalar() is None
         db.execute(text("delete from exhibition_submissions where submission_id='i'"))
+        cleanup = db.execute(text(CANDIDATE)).mappings().one()
+        assert cleanup["stale"] and cleanup["object_prefix"] == "i/marked"
+        db.execute(text("delete from exhibition_media where submission_id='i'"))
         cleanup = db.execute(text(CANDIDATE)).mappings().one()
         assert cleanup["stale"] and cleanup["object_prefix"] == "v/marked"
 
@@ -109,3 +119,15 @@ def test_watermarked_delivery_preserves_dimensions_with_only_signed_media_urls()
         "media": {**original, "url": signed, "sizes": []},
     }
     assert original["sizes"]
+
+
+def test_ready_previews_use_signed_watermarked_files_and_preserve_the_detail_image() -> None:
+    storage = R2VideoWorkStorage(Settings(_env_file=None))  # type: ignore[call-arg]
+    original = {"url": "original", "width": 385, "height": 210, "dominantColor": "#85866b", "sizes": []}
+    with patch.object(storage, "exhibition_media_url", side_effect=lambda key: f"signed:{key}"):
+        delivered = delivery_media(storage, "artist/art.jpg", "copy/previews", original)
+    assert delivered["image_url"] == "signed:copy/image.webp"
+    assert delivered["media"] == {**original, "url": delivered["image_url"], "sizes": [
+        {"w": 236, "url": "signed:copy/previews/236.webp"},
+        {"w": 385, "url": "signed:copy/previews/474.webp"},
+    ]}

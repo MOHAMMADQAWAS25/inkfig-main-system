@@ -18,7 +18,7 @@ def test_leaderboard_ranks_before_pagination_and_excludes_invalid_votes() -> Non
             "create table work_types(type_id text,name_en text,name_ar text)",
             "create table exhibition_submissions(exhibition_id text,work_id text,user_id text,status text,created_at text,submission_id text)",
             "create table exhibition_ratings(exhibition_id text,work_id text,user_id text,score int)",
-            "create table exhibition_media(submission_id text,banner_path text,object_prefix text,ready bool)",
+            "create table exhibition_media(submission_id text,banner_path text,object_prefix text,ready bool,render_version integer)",
             "create table exhibition_blocks(exhibition_id text,user_id text)",
         ):
             db.execute(text(ddl))
