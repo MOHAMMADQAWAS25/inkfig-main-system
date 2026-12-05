@@ -23,3 +23,13 @@ One was 5,764 px wide. The prior wallpaper was 2,891,740 bytes.
 
 Implementation commit `0af74db`. Deploy the main API and existing exhibition worker via the AWS workflow. The scheduled worker picks up existing still images gradually. No environment changes. No migration required.
 Verify the live wallpaper and signed feed thumbnails after the workflows finish.
+## Git and deployment result
+
+The release checkpoint 2ff0679 was pushed to main. GitHub Actions stopped before
+executing any steps because the account is locked due to a billing issue.
+[Deployment run](https://github.com/MOHAMMADQAWAS25/inkfig-main-system/actions/runs/47546566307).
+Production has not received this fix through GitHub Actions.
+
+A read-only test on a public 5,764 px watermarked document reduced its transfer
+size from 2,165,168 bytes to 8,582 bytes for the 474 px preview. It was encoded
+locally from the published watermarked copy.
