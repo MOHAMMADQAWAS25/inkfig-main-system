@@ -9,8 +9,9 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps, ImageSequenc
 RENDER_VERSION = 4
 PREVIEW_CHECKED_VERSION = 5
 PREVIEW_READY_VERSION = 6
-LOGO_RENDER_VERSION = 7
-LOGO_SCALE = 1.30
+LEGACY_LOGO_PREVIEW_READY_VERSION = 9
+LOGO_RENDER_VERSION = 10
+PLATE_SCALE = 1.65
 PREVIEW_WIDTHS = (236, 474, 736)
 MARK_OPACITY = 0.62
 FONT_PATH = Path(__file__).with_name("DejaVuSans.ttf")
@@ -81,7 +82,7 @@ def _apply_logo_plate(
     unit = min(artwork.size)
     if unit < 24:
         return artwork
-    height = max(1, round(unit * 0.048))
+    height = max(1, round(unit * 0.048 * PLATE_SCALE))
     margin = max(1, round(unit * 0.022))
     gap = max(1, round(height * 0.20))
     padding = max(1, round(height * 0.24))
@@ -91,7 +92,7 @@ def _apply_logo_plate(
         box = logo.getchannel("A").point(lambda a: 255 if a >= 40 else 0).getbbox()
         if box:
             logo = logo.crop(box)
-        ratio = LOGO_SCALE * min(max(1, width) / logo.width, height / logo.height)
+        ratio = min(max(1, width) / logo.width, height / logo.height)
         fitted = (max(1, round(logo.width * ratio)), max(1, round(logo.height * ratio)))
         return logo.resize(fitted, Image.Resampling.LANCZOS)
 
@@ -101,7 +102,7 @@ def _apply_logo_plate(
         "RGBA", (max(1, round(height * 0.023)), max(1, round(height * 0.72))),
         (255, 255, 255, 200),
     )
-    label = _name_mark(name, max(1, round(unit * 0.32)), max(1, round(height * 0.74)))
+    label = _name_mark(name, max(1, round(unit * 0.32 * PLATE_SCALE)), max(1, round(height * 0.74)))
     elements = (brand, divider, exhibition, label)
     width = sum(item.width for item in elements) + 3 * gap + 2 * padding
     plate_height = height + 2 * padding

@@ -5404,3 +5404,17 @@ Only the first two public feed pages were sampled. The scheduled worker processe
 - Deployment: Main workflow. Existing artwork refreshes incrementally after deployment.
 - Git: main, commit containing this entry. Push to origin/main.
 - Notes: Existing text sizing is retained.
+
+## 2026-12-05 - Set exhibition watermark to 165 percent
+
+- Request: Apply the approved 165% scale to the full watermark.
+- Changes: Scale logos, title, divider and plate together from the original design. Backfill existing custom-logo versions while continuing to serve their existing previews.
+- Repositories and files: inkfig-main-system watermark renderer, delivery selector and lifecycle test.
+- API: Existing delivery contract.
+- Database: No migration required.
+- Permissions and scope: Custom-logo derivatives only.
+- Frontend: Existing media delivery.
+- Verification: 215 tests passed, two skipped. Mypy passed. Full sample rendered.
+- Deployment: Standard main workflow. Existing media regenerates incrementally. Live verification pending.
+- Git: main, commit containing this entry. Push to origin/main.
+- Notes: 165% of the original dimensions.
