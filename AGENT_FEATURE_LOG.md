@@ -5194,3 +5194,62 @@ Lambda code was updated outside CloudFormation to avoid the dependent changes in
 - Deployment — Standard main workflow applies the migration and deploys the backend. Live verification pending.
 - Git — main, commit containing this entry. Push to origin/main through the project workflow.
 - Notes — The exhibition banner is independent of the logo.
+
+## 2026-12-05 - Apply shared wallpaper and selectively revert feed media changes
+
+### Request
+
+Undo changes 1, 3 and 4 of the daily summary and use the homepage wallpaper throughout the website.
+
+### Changes
+
+- Reverted the generated exhibition thumbnail delivery and worker changes in 0af74db.
+- Restored full-size signed exhibition artwork delivery using the checksum-verified previous Lambda package.
+
+### Repositories
+
+- `inkfig-user-FE`: site-wide wallpaper and restored feed and card behavior.
+- `inkfig-main-system`: restored exhibition image delivery.
+
+### Files
+
+- `src/infrastructure/integrations/` and `src/infrastructure/repositories/exhibition_media.py`: restored previous exhibition media rendering and delivery.
+- Backend tests and fixtures: restored previous coverage.
+- `docs/collaboration/tasks/INKFIG-SHARED-BACKGROUND-20261205.md`: verification and deployment details.
+
+### API
+
+- `GET /api/v1/feed`: exhibition items use the signed full-size watermarked image in place of the reverted responsive variants. Existing access rules apply.
+
+### Database
+
+No migration required
+
+### Permissions and scope
+
+Existing backend access rules apply to artwork and signed exhibition media.
+
+### Frontend
+
+No frontend changes in this repository.
+
+### Verification
+
+- [passed] `python -m pytest -q --tb=short` (210 passed, two opt-in skips)
+- [passed] `python -m mypy src tests`
+- [passed] `sam validate --lint --region eu-west-1`
+- [passed] Both Lambda code hashes, production health, and signed full-size delivery for sampled exhibition works.
+
+### Deployment
+
+Restored the main API and exhibition worker directly on AWS. The previously generated preview objects remain in storage.
+
+### Git
+
+- Branch: `main` (release target)
+- Commit: `0ce785e`
+- Push: Pending at the deployment checkpoint.
+
+### Notes
+
+The responsive column and navigation changes remain part of the web frontend.

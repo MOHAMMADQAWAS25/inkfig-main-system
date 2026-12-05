@@ -4,6 +4,8 @@ Start with [instructions](../../AGENTS.md) and [active handoff](../collaboration
 
 ## Latest operational checkpoint
 
+2026-12-05: [Shared wallpaper and media reverts](../collaboration/tasks/INKFIG-SHARED-BACKGROUND-20261205.md). Production implementation 0ce785e verified.
+
 2026-12-05: [Feed media readiness](../collaboration/tasks/INKFIG-FEED-MEDIA-20261205.md). Main backend responsive previews for still exhibition artwork. Implementation 0af74db, verified locally. Verify production delivery through the normal workflows.
 
 2026-11-30: [Production network fixes](../collaboration/tasks/INKFIG-NETWORK-HOTFIX-001.md) deployed from `51c1498`. The browser diagnostic completed without failed requests. See the handoff for deployment and audit scope.
