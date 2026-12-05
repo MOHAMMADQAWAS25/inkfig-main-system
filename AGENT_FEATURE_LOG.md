@@ -5325,3 +5325,68 @@ The original push events, commits, and feature-log entries remain historical evi
 - Deployment — Main workflow. Live verification pending. API and worker require the existing exhibition logo migration.
 - Git — main, commit containing this entry. Push to origin/main.
 - Notes — Existing animated images retain full-size fallback to preserve animation.
+
+
+## 2026-12-05 - Deploy exhibition logos and reusable watermarked previews
+
+### Request
+
+Build and deploy the two pending main backend changes and apply the production exhibition logo migration.
+
+### Changes
+
+- Deployed source `8ea6db9`, including separate exhibition watermark logos and private responsive still-image previews with reusable signed URLs.
+- Updated the existing AWS Lambda API and scheduled exhibition media worker directly. The API gateway, schedule, and application settings retained their existing configuration.
+
+### Repositories
+
+- `inkfig-main-system`: main API, exhibition media worker, and production database migration.
+
+### Files
+
+- `migrations/20261205_026_exhibition_logo.sql`: adds the two logo references.
+- `src/interface/api/routes/exhibitions.py`: provides authorized logo upload and completion.
+- `src/infrastructure/integrations/exhibition_media_worker.py`, `exhibition_watermark.py`, and `r2_video_storage.py`: generate and serve private previews.
+- `src/infrastructure/repositories/exhibition_media.py`: selects eligible watermarked preview variants for feed delivery.
+
+### API
+
+- `POST /api/v1/exhibitions/{exhibition_id}/logo-uploads`: issues a signed logo upload using the existing file validations and exhibition management authorization.
+- `POST /api/v1/exhibitions/{exhibition_id}/logo-uploads/complete`: validates and attaches the uploaded logo. Returns 204 on success.
+- `GET /api/v1/feed`: includes signed responsive WebP sizes for eligible watermarked stills once processed. Full-size delivery remains available.
+
+### Database
+
+- Migration `20261205_026_exhibition_logo.sql`: adds nullable text `logo_path` to `public.exhibitions` and `public.exhibition_media` with no default, index, or backfill. Existing rows have null logos. The additive columns can remain during an application rollback.
+- Applied to production in a transaction and verified both columns and the migration ledger.
+
+### Permissions and scope
+
+- The backend enforces existing exhibition management authorization for logo uploads. Existing artwork visibility and exhibition eligibility rules govern signed preview delivery.
+
+### Frontend
+
+No frontend changes.
+
+### Verification
+
+- [passed] `python -m pytest -q --tb=short` — 215 passed, two skipped.
+- [passed] `python -m mypy src tests` — 112 source files.
+- [passed] `sam validate --lint --region eu-west-1` and `sam build`.
+- [passed] Both AWS Lambda update statuses and code hashes, API health, and both routes in the live OpenAPI response.
+- [passed] Downloaded 12 signed WebP previews from the first two live feed pages. All 12 URLs matched on a second feed read.
+- [not run] Authenticated production logo upload — no production exhibition was modified for verification.
+
+### Deployment
+
+Migration applied before updating the API and worker in eu-west-1. Both Lambda functions reported code hash `DGqtQfXTb5+SrrDsPNS1zvL8oeoEV/b632z7dapFguM=`. The prior production package remains available for rollback. No environment-variable changes.
+
+### Git
+
+- Branch: `main`
+- Commit: `8ea6db9`
+- Push: successful for the deployed source.
+
+### Notes
+
+Only the first two public feed pages were sampled. The scheduled worker processes other eligible previews incrementally.
