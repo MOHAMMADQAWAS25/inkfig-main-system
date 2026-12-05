@@ -5253,3 +5253,61 @@ Restored the main API and exhibition worker directly on AWS. The previously gene
 ### Notes
 
 The responsive column and navigation changes remain part of the web frontend.
+
+
+## 2026-12-05 - Revert all runtime changes pushed under the owner's account today
+
+### Request
+
+Revert the pushes under the owner's account for December 5, 2026, retaining teammate changes and published Git history.
+
+### Changes
+
+- Reverted the responsive watermarked thumbnail changes from 0af74db while retaining the independent exhibition-logo implementation in Git.
+
+### Repositories
+
+- `inkfig-user-FE`: restored the earlier web gallery behavior and wallpaper.
+- `inkfig-main-system`: reverted small exhibition preview delivery and retained separate logo source changes.
+
+### Files
+
+- `src/infrastructure/integrations/` and `src/infrastructure/repositories/exhibition_media.py`: full-size watermarked image delivery instead of responsive derivatives.
+- Backend tests retain the teammate’s logo schema fixtures.
+- `docs/collaboration/tasks/INKFIG-ACCOUNT-REVERT-20261205.md`: push audit and rollback evidence.
+
+### API
+
+- `GET /api/v1/feed`: verified on AWS that exhibition works use the existing full-size signed images.
+
+### Database
+
+No migration required. No data deletion was part of this rollback.
+
+### Permissions and scope
+
+The revert retains existing access rules. Changes authored by collaborators are outside the rollback scope.
+
+### Frontend
+
+No frontend changes in this repository.
+
+### Verification
+
+- [passed] `python -m pytest -q --tb=short` (212 passed, two opt-in skips on the integrated source)
+- [passed] `python -m mypy src tests`
+- [passed] Production AWS code hash and 13 watermarked feed items without derived sizes
+
+### Deployment
+
+The prior AWS rollback remains active. The independent exhibition-logo schema migration and backend release remain separate.
+
+### Git
+
+- Branch: `main` (release target)
+- Commit: `62dc08a`
+- Push: Pending at the verification checkpoint.
+
+### Notes
+
+The original push events, commits, and feature-log entries remain historical evidence.
