@@ -5062,3 +5062,64 @@ Deployed the AWS worker through `inkfig-exhibition-name-b56d33e`.
 ### Notes
 
 The existing renderer was deployed directly to AWS.
+
+
+## 2026-12-05 - Improve homepage media readiness
+
+### Request
+
+Fix delayed card previews when scrolling and uneven wallpaper painting on the live homepage.
+
+### Changes
+
+- The scheduled media worker generates private 236, 474, and 736 px previews from the watermarked still image, without scaling up smaller source images. It upgrades already-rendered stills incrementally. The full-resolution signed image remains available. Animations and videos retain their existing media delivery and stale-preview objects are cleaned up with their parent copy.
+
+### Repositories
+
+- `inkfig-user-FE`: home wallpaper and preview loading.
+- `inkfig-main-system`: responsive watermarked still-image previews.
+
+### Files
+
+- `src/infrastructure/integrations/exhibition_media_worker.py`: generate and clean up previews using the existing scheduled worker.
+- `src/infrastructure/integrations/exhibition_watermark.py` and `r2_video_storage.py`: resize and store watermarked previews.
+- `src/infrastructure/repositories/exhibition_media.py`: sign thumbnail URLs once they are ready.
+- `tests/`: cover version gating, current schema fixtures, sizing, watermark retention and the animated fallback.
+- `docs/collaboration/tasks/INKFIG-FEED-MEDIA-20261205.md`: handoff and verification.
+
+### API
+
+- `GET /api/v1/feed`: existing `media.sizes` may contain signed watermarked preview URLs. The same media delivery is shared by search, related works and detail reads. The response schema and validation remain unchanged.
+
+### Database
+
+No migration required. The backend uses the existing media render-version field.
+
+### Permissions and scope
+
+The public feed keeps its existing eligibility checks. The backend signs previews only for eligible watermarked copies using the existing access rules.
+
+### Frontend
+
+No frontend changes in this repository. InkFig's existing responsive card image helper selects the new sizes.
+
+### Verification
+
+- [passed] `python -m pytest -q --tb=short` (213 passed, two opt-in skips)
+- [passed] `python -m mypy src tests` (112 files)
+- [passed] `sam validate --lint --region eu-west-1`
+- [not run] `sam build` — Linux packaging is delegated to the deployment workflow.
+
+### Deployment
+
+Deploy the main API and existing exhibition worker via the AWS workflow. The scheduled worker picks up existing still images gradually. No environment changes.
+
+### Git
+
+- Branch: `main` (release target)
+- Commit: `0af74db`
+- Push: Pending at this checkpoint while preparing the release workflow.
+
+### Notes
+
+The browser audit used a public guest session. Deployment and production thumbnail generation require separate verification.
