@@ -5418,3 +5418,65 @@ Only the first two public feed pages were sampled. The scheduled worker processe
 - Deployment: Standard main workflow. Existing media regenerates incrementally. Live verification pending.
 - Git: main, commit containing this entry. Push to origin/main.
 - Notes: 165% of the original dimensions.
+
+
+## 2026-12-05 - Release larger exhibition watermarks
+
+### Request
+
+Deploy the latest main backend release so the 165% custom-logo watermark is live.
+
+### Changes
+
+- Released `fc4a68d` directly to the AWS main API and exhibition media worker.
+- Refreshed all three eligible existing artworks across two exhibitions with custom logos. The platform-only watermark and application settings retained their prior behavior.
+
+### Repositories
+
+- `inkfig-main-system`: released the watermark renderer and media delivery update.
+
+### Files
+
+- `src/infrastructure/integrations/exhibition_watermark.py`: applies the scale to the custom-logo watermark plate and its contents.
+- `src/infrastructure/integrations/exhibition_media_worker.py`: regenerates eligible derivatives by render version.
+- `src/infrastructure/repositories/exhibition_media.py`: serves compatible previews while the worker refreshes them.
+- `AGENT_FEATURE_LOG.md`: records the production release.
+
+### API
+
+No API changes. Existing artwork URLs serve the refreshed derivatives when ready.
+
+### Database
+
+No migration required. The worker updated the existing derivative records to the new render versions.
+
+### Permissions and scope
+
+Existing exhibition and artwork visibility checks remain enforced by the backend. The 165% renderer applies to eligible artwork for exhibitions with a custom logo.
+
+### Frontend
+
+No frontend changes.
+
+### Verification
+
+- [passed] `python -m pytest -q --tb=short` — 215 passed, two skipped.
+- [passed] `python -m mypy src tests` — 112 source files.
+- [passed] `sam validate --lint --region eu-west-1` and `sam build`.
+- [passed] Local sample render comparison and still-image dimension verification.
+- [passed] Both Lambda update statuses and code hashes, production health, logo routes and public feed.
+- [passed] Production render-version query confirmed all three eligible custom-logo artworks were regenerated.
+
+### Deployment
+
+Deployed the API and worker directly in eu-west-1. Both run code hash `mBSKT5Jbt7U5/rE4CwmP+0LDA/fXykaCmTqEXHulzls=`. The previous artifact was validated for rollback. No environment-variable changes.
+
+### Git
+
+- Branch: `main`
+- Commit: `fc4a68d`
+- Push: successful for the deployed source.
+
+### Notes
+
+The post-release check verified production render versions. The size measurements were taken from locally rendered samples.
