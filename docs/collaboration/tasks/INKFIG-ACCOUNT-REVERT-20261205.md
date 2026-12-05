@@ -19,3 +19,7 @@ append-only workflow.
 - [passed] Production AWS code hash and 13 watermarked feed items without derived sizes
 
 Implementation `62dc08a`. The prior AWS rollback remains active. The independent exhibition-logo schema migration and backend release remain separate.
+
+## Publication result
+
+The rollback checkpoint 31c6b31 was pushed to main with GitHub CI skipped. The AWS API and worker already held the verified prior code, and 13 live watermarked items had no derived thumbnail sizes. The teammate’s separate exhibition-logo backend change was preserved in Git.
