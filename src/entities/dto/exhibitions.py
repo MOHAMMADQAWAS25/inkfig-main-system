@@ -51,6 +51,7 @@ class Exhibition(ExhibitionInput):
     exhibition_id: UUID
     creator_user_id: UUID
     banner_url: str | None = None
+    logo_url: str | None = None
     created_at: datetime
     participation_open: bool = False
 
@@ -126,6 +127,11 @@ class SubmissionPage(BaseModel):
 class BannerUploadInput(BaseModel):
     mime_type: Literal["image/jpeg", "image/png", "image/webp"]
     file_size: int = Field(gt=0, le=10_485_760)
+
+
+class LogoUploadInput(BaseModel):
+    mime_type: Literal["image/png", "image/webp"]
+    file_size: int = Field(gt=0, le=2 * 1024 * 1024)
 
 
 class BannerCompleteInput(BaseModel):

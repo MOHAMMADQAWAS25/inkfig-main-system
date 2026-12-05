@@ -1,4 +1,5 @@
 import asyncio
+from contextlib import nullcontext
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -21,9 +22,11 @@ from src.infrastructure.integrations.exhibition_watermark import (
 )
 from src.infrastructure.integrations.r2_video_storage import R2VideoWorkStorage, work_storage
 
+from src.infrastructure.integrations.supabase_storage import SupabaseWorkStorage
+
 CANDIDATE = f"""
 with desired as (
-    select s.submission_id, e.banner_path, e.name, w.storage_path, w.mime_type
+    select s.submission_id, e.logo_path, e.name, w.storage_path, w.mime_type
     from exhibition_submissions s
     join exhibitions e using (exhibition_id)
     join works w using (work_id)
@@ -33,17 +36,17 @@ with desired as (
                      where b.exhibition_id=s.exhibition_id and b.user_id=s.user_id)
       and (s.status = 'approved' or (s.status = 'pending' and w.mime_type like 'video/%'))
 )
-select coalesce(m.submission_id,d.submission_id) submission_id, d.banner_path, d.name,
+select coalesce(m.submission_id,d.submission_id) submission_id, d.logo_path, d.name,
        d.storage_path, d.mime_type, m.object_prefix,
        (m.ready and m.render_version >= {RENDER_VERSION}
                 and m.exhibition_name is not distinct from d.name) current_render,
-       (d.submission_id is null or m.banner_path is distinct from d.banner_path) stale
+       (d.submission_id is null or m.logo_path is distinct from d.logo_path) stale
 from desired d full join exhibition_media m using (submission_id)
 where m.submission_id is null
    or (m.retry_at <= now() and (
        not m.ready or m.render_version < {RENDER_VERSION} or m.exhibition_name is distinct from d.name
        or (m.render_version < {PREVIEW_CHECKED_VERSION} and d.mime_type like 'image/%')
-       or d.submission_id is null or m.banner_path is distinct from d.banner_path
+       or d.submission_id is null or m.logo_path is distinct from d.logo_path
    ))
 order by coalesce(m.retry_at, now()), coalesce(m.submission_id,d.submission_id)
 limit 1
@@ -59,9 +62,9 @@ async def process_one(storage: R2VideoWorkStorage) -> None:
         if prefix is None:
             prefix = f"{submission_id}/{uuid4()}"
             await db.execute(text("""
-                insert into exhibition_media(submission_id, banner_path, object_prefix)
-                values (:id, :banner, :prefix)
-            """), {"id": submission_id, "banner": row["banner_path"], "prefix": prefix})
+                insert into exhibition_media(submission_id, logo_path, object_prefix)
+                values (:id, :logo, :prefix)
+            """), {"id": submission_id, "logo": row["logo_path"], "prefix": prefix})
         await db.execute(text("""
             update exhibition_media set retry_at=now() + interval '8 minutes'
             where submission_id=:id
@@ -83,13 +86,20 @@ async def process_one(storage: R2VideoWorkStorage) -> None:
                 source = await storage.read_published_source(poster_path(path) if is_video else path)
                 video_source = await storage.read_published_source(path) if is_video else None
 
+                logo_data = None
+                if row["logo_path"]:
+                    settings = get_settings()
+                    logos = SupabaseWorkStorage(settings.supabase_url, settings.supabase_secret_key, "exhibition-banners")
+                    logo_data = await logos.download_image(row["logo_path"])
+
                 def render() -> tuple[bytes, bytes | None]:
                     with (
                         Image.open(Path(__file__).with_name("inkfig-logo.png")) as logo,
                         Image.open(BytesIO(source)) as artwork,
+                        (Image.open(BytesIO(logo_data)) if logo_data else nullcontext()) as exhibition_logo,
                     ):
-                        image = render_exhibition_image(artwork, logo, row["name"])
-                        video = render_exhibition_video(video_source, mime, logo, row["name"]) if video_source else None
+                        image = render_exhibition_image(artwork, logo, row["name"], exhibition_logo)
+                        video = render_exhibition_video(video_source, mime, logo, row["name"], exhibition_logo) if video_source else None
                         return image, video
 
                 image, video = await asyncio.to_thread(render)

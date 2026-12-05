@@ -5180,3 +5180,17 @@ The production API and worker are active in eu-west-1. No configuration changes 
 ### Notes
 
 Lambda code was updated outside CloudFormation to avoid the dependent changes in its plan. The next stack release should reference the intended code packages. Verified rollback packages were retained locally.
+
+## 2026-12-05 — Separate exhibition watermark logo
+
+- Request — Add a dedicated watermark logo to exhibition creation and editing.
+- Changes — Upload and validate a static PNG or WebP. Render the official InkFig logo, separator, exhibition emblem and title over a translucent blurred plate. Keep the previous mark for exhibitions without a logo.
+- Repositories and files — inkfig-main-system exhibition API, repositories, media worker and renderer, plus related test fixtures. Companion editor change in inkfig-user-FE.
+- API — Added signed logo upload and completion endpoints. Exhibition responses include logo_url.
+- Database — Migration 20261205_026 adds logo_path to exhibitions and exhibition_media.
+- Permissions and scope — Upload requires exhibitions.manage. Logo replacements invalidate derivatives. Originals are retained.
+- Frontend — Deploy the backend and migration before using the new editor upload.
+- Verification — 215 tests passed, 2 skipped. Mypy passed. Generated light and dark artwork samples through the backend renderer.
+- Deployment — Standard main workflow applies the migration and deploys the backend. Live verification pending.
+- Git — main, commit containing this entry. Push to origin/main through the project workflow.
+- Notes — The exhibition banner is independent of the logo.

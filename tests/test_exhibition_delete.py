@@ -1,6 +1,6 @@
 from pathlib import Path
 from typing import cast
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, call
 from uuid import uuid4
 
 import pytest
@@ -63,24 +63,21 @@ async def test_delete_checks_active_permission_and_current_admin_role(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("path", [None, "event/banner.png"])
-async def test_delete_cleans_banner_before_sql_and_preserves_original_works(path: str | None) -> None:
+@pytest.mark.parametrize("path, logo", [(None, None), ("event/banner.png", None), (None, "event/logo/emblem.png"), ("event/banner.png", "event/logo/emblem.png")])
+async def test_delete_cleans_banner_before_sql_and_preserves_original_works(path: str | None, logo: str | None) -> None:
     session = MagicMock(spec=AsyncSession)
     exhibition = uuid4()
-    session.scalar = AsyncMock(side_effect=[exhibition, path])
+    session.scalar = AsyncMock(side_effect=[exhibition, path, logo])
     session.execute, session.commit, session.rollback = AsyncMock(), AsyncMock(), AsyncMock()
     storage = AsyncMock(spec=SupabaseWorkStorage)
     async def cleaned(target: str) -> None:
-        assert target == path
+        assert target in (path, logo)
         session.execute.assert_not_awaited()
         session.commit.assert_not_awaited()
     storage.delete_object.side_effect = cleaned
     repo = SqlAlchemyExhibitionRepository(cast(AsyncSession, session), storage, storage)
     await repo.delete(exhibition)
-    if path:
-        storage.delete_object.assert_awaited_once_with(path)
-    else:
-        storage.delete_object.assert_not_awaited()
+    assert storage.delete_object.await_args_list == [call(asset) for asset in (path, logo) if asset]
     assert "for update" in str(session.scalar.call_args_list[0].args[0])
     assert str(session.execute.call_args.args[0]) == "delete from exhibitions where exhibition_id=:id"
     session.commit.assert_awaited_once()
@@ -97,7 +94,7 @@ async def test_delete_cleans_banner_before_sql_and_preserves_original_works(path
 async def test_failed_delete_rolls_back_without_success(failure: Exception) -> None:
     session = MagicMock(spec=AsyncSession)
     exhibition = uuid4()
-    session.scalar = AsyncMock(side_effect=[exhibition, "event/banner.png"])
+    session.scalar = AsyncMock(side_effect=[exhibition, "event/banner.png", None])
     session.execute, session.commit, session.rollback = AsyncMock(), AsyncMock(), AsyncMock()
     storage = AsyncMock(spec=SupabaseWorkStorage)
     expected: type[Exception]

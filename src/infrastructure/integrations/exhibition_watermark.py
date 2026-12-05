@@ -4,7 +4,7 @@ from pathlib import Path
 
 from arabic_reshaper import reshape  # type: ignore[import-untyped]
 from bidi import get_display  # type: ignore[import-untyped]
-from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageSequence, features
+from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps, ImageSequence, features
 
 RENDER_VERSION = 4
 PREVIEW_CHECKED_VERSION = 5
@@ -71,8 +71,66 @@ def exhibition_watermark(
     return overlay, (margin, height - margin - overlay.height)
 
 
+def _apply_logo_plate(
+    source: Image.Image, inkfig_logo: Image.Image, exhibition_logo: Image.Image, name: str
+) -> Image.Image:
+    """Return a new image with only the bottom-left watermark region composited."""
+    artwork = source
+    unit = min(artwork.size)
+    if unit < 24:
+        return artwork
+    height = max(1, round(unit * 0.048))
+    margin = max(1, round(unit * 0.022))
+    gap = max(1, round(height * 0.20))
+    padding = max(1, round(height * 0.24))
+
+    def fit_logo(source_logo: Image.Image, width: int) -> Image.Image:
+        logo = source_logo.convert("RGBA")
+        box = logo.getchannel("A").point(lambda a: 255 if a >= 40 else 0).getbbox()
+        if box:
+            logo = logo.crop(box)
+        ratio = min(max(1, width) / logo.width, height / logo.height)
+        fitted = (max(1, round(logo.width * ratio)), max(1, round(logo.height * ratio)))
+        return logo.resize(fitted, Image.Resampling.LANCZOS)
+
+    brand = fit_logo(inkfig_logo, round(height * 1.6))
+    exhibition = fit_logo(exhibition_logo, height)
+    divider = Image.new(
+        "RGBA", (max(1, round(height * 0.023)), max(1, round(height * 0.72))),
+        (255, 255, 255, 200),
+    )
+    label = _name_mark(name, max(1, round(unit * 0.32)), max(1, round(height * 0.74)))
+    elements = (brand, divider, exhibition, label)
+    width = sum(item.width for item in elements) + 3 * gap + 2 * padding
+    plate_height = height + 2 * padding
+    if width + 2 * margin > artwork.width or plate_height + 2 * margin > artwork.height:
+        return artwork
+    x, y = margin, artwork.height - margin - plate_height
+
+    # Blur the actual artwork under the plate with an overscan margin.
+    radius = max(1, round(height * 0.14))
+    overscan = 3 * radius
+    bounds = (max(0, x - overscan), max(0, y - overscan),
+              min(artwork.width, x + width + overscan),
+              min(artwork.height, y + plate_height + overscan))
+    blur = artwork.crop(bounds).filter(ImageFilter.GaussianBlur(radius))
+    inner_x, inner_y = x - bounds[0], y - bounds[1]
+    plate = blur.crop((inner_x, inner_y, inner_x + width, inner_y + plate_height))
+    plate.alpha_composite(Image.new("RGBA", plate.size, (16, 17, 20, 153)))
+    mask = Image.new("L", plate.size)
+    ImageDraw.Draw(mask).rounded_rectangle(
+        (0, 0, width - 1, plate_height - 1), radius=max(1, round(height * 0.24)), fill=255
+    )
+    offset = padding
+    for element in elements:
+        plate.alpha_composite(element, (offset, (plate_height - element.height) // 2))
+        offset += element.width + gap
+    artwork.paste(plate, (x, y), mask)
+    return artwork
+
+
 def render_exhibition_image(
-    source: Image.Image, logo: Image.Image, exhibition_name: str
+    source: Image.Image, logo: Image.Image, exhibition_name: str, exhibition_logo: Image.Image | None = None
 ) -> bytes:
     """Encode a marked WebP while preserving the original and GIF timing."""
     output = BytesIO()
@@ -88,6 +146,8 @@ def render_exhibition_image(
                 (max(1, round(artwork.width * scale)), max(1, round(artwork.height * scale))),
                 Image.Resampling.LANCZOS,
             )
+        if exhibition_logo is not None:
+            return _apply_logo_plate(artwork, logo, exhibition_logo, exhibition_name)
         overlay, position = exhibition_watermark(artwork.size, logo, exhibition_name)
         artwork.alpha_composite(overlay, position)
         return artwork
@@ -124,7 +184,7 @@ def render_exhibition_previews(data: bytes) -> list[tuple[int, bytes]]:
 
 
 def render_exhibition_video(
-    data: bytes, mime_type: str, logo: Image.Image, exhibition_name: str
+    data: bytes, mime_type: str, logo: Image.Image, exhibition_name: str, exhibition_logo: Image.Image | None = None
 ) -> bytes:
     """Burn in the watermark on every video frame and remux original audio."""
     import av
@@ -182,7 +242,10 @@ def render_exhibition_video(
                     if frames > 1200 or frame.pts is None or frame.time_base is None:
                         raise InvalidWorkVideoError
                     pixels = frame.to_image().convert("RGBA")
-                    pixels.alpha_composite(overlay, position)
+                    if exhibition_logo is None:
+                        pixels.alpha_composite(overlay, position)
+                    else:
+                        _apply_logo_plate(pixels, logo, exhibition_logo, exhibition_name)
                     encoded = av.VideoFrame.from_image(pixels.convert("RGB")).reformat(
                         width=encoder.width, height=encoder.height, format=encoder.pix_fmt
                     )

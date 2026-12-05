@@ -11,14 +11,14 @@ def test_leaderboard_ranks_before_pagination_and_excludes_invalid_votes() -> Non
         driver.create_function("statement_timestamp", 0, lambda: "2026-11-01")
         driver.create_function("now", 0, lambda: "2026-11-01")
         for ddl in (
-            "create table exhibitions(exhibition_id text,creator_user_id text,event_at text,event_ends_at text, banner_path text)",
+            "create table exhibitions(exhibition_id text,creator_user_id text,event_at text,event_ends_at text, logo_path text)",
             "create table works(work_id text,owner_user_id text,status text,title text,storage_path text,type_id text)",
             "create table user_accounts(user_id text,account_status text,is_active bool,email_verified_at text)",
             "create table user_profiles(user_id text,full_name text,avatar_object_path text)",
             "create table work_types(type_id text,name_en text,name_ar text)",
             "create table exhibition_submissions(exhibition_id text,work_id text,user_id text,status text,created_at text,submission_id text)",
             "create table exhibition_ratings(exhibition_id text,work_id text,user_id text,score int)",
-            "create table exhibition_media(submission_id text,banner_path text,object_prefix text,ready bool,render_version integer)",
+            "create table exhibition_media(submission_id text,logo_path text,object_prefix text,ready bool,render_version integer)",
             "create table exhibition_blocks(exhibition_id text,user_id text)",
         ):
             db.execute(text(ddl))

@@ -95,6 +95,8 @@ class StagedVideoStorage(Protocol):
 class WorkMediaProcessor(Protocol):
     async def prepare(self, path: str) -> ImageMedia: ...
 
+    async def validate_exhibition_logo(self, path: str) -> None: ...
+
 
 class WorkEmbeddingProvider(Protocol):
     model_name: str

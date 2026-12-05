@@ -77,6 +77,27 @@ class ArtworkMediaProcessor:
         self._storage = storage
         self._validate_dimensions = validate_dimensions
 
+    async def validate_exhibition_logo(self, path: str) -> None:
+        from src.entities.dto.exhibitions import ExhibitionError
+
+        data = await self._storage.download_image(path)
+
+        def validate() -> None:
+            if len(data) > 2 * 1024 * 1024:
+                raise ValueError
+            with Image.open(BytesIO(data), formats=["PNG", "WEBP"]) as image:
+                suffix = path.rsplit(".", 1)[-1]
+                if (image.format != suffix.upper() or not 128 <= max(image.size) <= 2048
+                        or getattr(image, "is_animated", False)):
+                    raise ValueError
+                image.load()
+
+        try:
+            await asyncio.to_thread(validate)
+        except (OSError, ValueError, Image.DecompressionBombError) as error:
+            await self._storage.delete_object(path)
+            raise ExhibitionError(422, "Use a static PNG or WebP logo up to 2 MB, with a longest side of 128 to 2048 pixels.") from error
+
     async def prepare(self, path: str) -> ImageMedia:
         try:
             data = await self._storage.download_image(path)

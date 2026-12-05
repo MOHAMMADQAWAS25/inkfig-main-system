@@ -14,12 +14,12 @@ def test_pending_video_is_queued_without_leaking_its_watermarked_copy() -> None:
         now = "2026-12-01"
         db.connection.create_function("now", 0, lambda: now)
         for ddl in (
-            "create table exhibitions(exhibition_id text,event_at text,banner_path text,event_ends_at text,name text)",
+            "create table exhibitions(exhibition_id text,event_at text,logo_path text,event_ends_at text,name text)",
             "create table works(work_id text,status text,storage_path text,mime_type text,owner_user_id text)",
             "create table user_accounts(user_id text,account_status text)",
             "create table exhibition_submissions(submission_id text,exhibition_id text,work_id text,user_id text,status text)",
             "create table exhibition_blocks(exhibition_id text,user_id text)",
-            "create table exhibition_media(submission_id text,banner_path text,object_prefix text,ready bool,retry_at text,render_version integer, exhibition_name text)",
+            "create table exhibition_media(submission_id text,logo_path text,object_prefix text,ready bool,retry_at text,render_version integer, exhibition_name text)",
         ):
             db.execute(text(ddl))
         db.execute(text("insert into exhibitions values ('event','2026-12-01','banner.webp','2026-12-02','Exhibition 2026')"))

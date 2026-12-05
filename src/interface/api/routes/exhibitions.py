@@ -11,6 +11,7 @@ from src.app.services.exhibition_service import ExhibitionService
 from src.entities.dto.exhibitions import (
     BannerCompleteInput,
     BannerUploadInput,
+    LogoUploadInput,
     BlockInput,
     Exhibition,
     ExhibitionInput,
@@ -211,3 +212,17 @@ async def complete_banner(
     exhibition_id: UUID, data: BannerCompleteInput, service: Service, actor: Actor
 ) -> None:
     await service.complete_banner(actor, exhibition_id, data.object_path)
+
+
+@router.post("/{exhibition_id}/logo-uploads")
+async def prepare_logo(
+    exhibition_id: UUID, data: LogoUploadInput, service: Service, actor: Actor
+) -> dict[str, str]:
+    return await service.prepare_banner(actor, exhibition_id, data)
+
+
+@router.post("/{exhibition_id}/logo-uploads/complete", status_code=204)
+async def complete_logo(
+    exhibition_id: UUID, data: BannerCompleteInput, service: Service, actor: Actor
+) -> None:
+    await service.complete_banner(actor, exhibition_id, data.object_path, logo=True)

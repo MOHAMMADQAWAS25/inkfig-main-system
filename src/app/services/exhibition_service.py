@@ -4,6 +4,7 @@ from uuid import UUID, uuid4
 
 from src.entities.dto.exhibitions import (
     BannerUploadInput,
+    LogoUploadInput,
     Exhibition,
     ExhibitionError,
     ExhibitionInput,
@@ -168,29 +169,35 @@ class ExhibitionService:
         )
 
     async def prepare_banner(
-        self, actor: UUID | None, exhibition_id: UUID, data: BannerUploadInput
+        self, actor: UUID | None, exhibition_id: UUID, data: BannerUploadInput | LogoUploadInput
     ) -> dict[str, str]:
         await self.authorize(actor, "exhibitions.manage")
         await self.repository.get(exhibition_id)
         extension = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}[
             data.mime_type
         ]
-        path = f"{exhibition_id}/{uuid4()}.{extension}"
+        folder = f"{exhibition_id}/logo" if isinstance(data, LogoUploadInput) else str(exhibition_id)
+        path = f"{folder}/{uuid4()}.{extension}"
         url, token = await self.storage.create_signed_upload(path)
         return {"object_path": path, "upload_url": url, "upload_token": token}
 
     async def complete_banner(
-        self, actor: UUID | None, exhibition_id: UUID, path: str
+        self, actor: UUID | None, exhibition_id: UUID, path: str, *, logo: bool = False
     ) -> None:
         await self.authorize(actor, "exhibitions.manage")
         await self.repository.get(exhibition_id)
+        prefix = f"{exhibition_id}/logo/" if logo else f"{exhibition_id}/"
         if (
-            not path.startswith(f"{exhibition_id}/")
+            not path.startswith(prefix)
             or ".." in path
-            or len(path.split("/")) != 2
+            or "/" in path.removeprefix(prefix)
         ):
             raise ExhibitionError(422, "Invalid banner path.")
-        await self.media.prepare(path)
-        old = await self.repository.banner(exhibition_id, path)
+        if logo:
+            await self.media.validate_exhibition_logo(path)
+            old = await self.repository.banner(exhibition_id, path, logo=True)
+        else:
+            await self.media.prepare(path)
+            old = await self.repository.banner(exhibition_id, path)
         if old and old != path:
             await self.storage.delete_object(old)

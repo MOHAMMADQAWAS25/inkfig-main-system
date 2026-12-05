@@ -99,9 +99,11 @@ class SqlAlchemyExhibitionRepository:
     def exhibition(self, row: RowMapping) -> Exhibition:
         data: dict[str, Any] = dict(row)
         path = data.pop("banner_path")
+        logo = data.pop("logo_path", None)
         now = datetime.now(UTC)
         return Exhibition(
             **data,
+            logo_url=self.banners.public_url(logo) if logo else None,
             banner_url=self.banners.public_url(path) if path else None,
             participation_open=data["participation_opens_at"]
             <= now
@@ -123,8 +125,13 @@ class SqlAlchemyExhibitionRepository:
                 text("select banner_path from exhibitions where exhibition_id=:id"),
                 {"id": exhibition_id},
             )
-            if path:
-                await self.banners.delete_object(str(path))
+            logo_path = await self.session.scalar(
+                text("select logo_path from exhibitions where exhibition_id=:id"),
+                {"id": exhibition_id},
+            )
+            for asset in (path, logo_path):
+                if asset:
+                    await self.banners.delete_object(str(asset))
             await self.session.execute(
                 text("delete from exhibitions where exhibition_id=:id"),
                 {"id": exhibition_id},
@@ -589,15 +596,16 @@ class SqlAlchemyExhibitionRepository:
             for r in rows
         ]
 
-    async def banner(self, exhibition_id: UUID, path: str | None) -> str | None:
+    async def banner(self, exhibition_id: UUID, path: str | None, *, logo: bool = False) -> str | None:
         await self.lock(exhibition_id)
+        column = "logo_path" if logo else "banner_path"
         old = await self.session.scalar(
-            text("select banner_path from exhibitions where exhibition_id=:id"),
+            text(f"select {column} from exhibitions where exhibition_id=:id"),
             {"id": exhibition_id},
         )
         await self.session.execute(
             text(
-                "update exhibitions set banner_path=:path,updated_at=now() where exhibition_id=:id"
+                f"update exhibitions set {column}=:path,updated_at=now() where exhibition_id=:id"
             ),
             {"id": exhibition_id, "path": path},
         )

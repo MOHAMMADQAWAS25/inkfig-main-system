@@ -8,7 +8,7 @@ from src.infrastructure.integrations.supabase_storage import SupabaseWorkStorage
 def exhibition_media_sql(work_id: str, exhibition_id: str | None = None) -> str:
     context = f"and es.exhibition_id={exhibition_id}" if exhibition_id else ""
     return f"""(
-        select coalesce(case when em.ready and em.banner_path is not distinct from exhibition.banner_path
+        select coalesce(case when em.ready and em.logo_path is not distinct from exhibition.logo_path
                              then case when em.render_version >= {PREVIEW_READY_VERSION}
                                        then em.object_prefix || '/previews' else em.object_prefix end end, '')
         from exhibition_submissions es
@@ -18,7 +18,7 @@ def exhibition_media_sql(work_id: str, exhibition_id: str | None = None) -> str:
           and exhibition.event_at <= now()
           and not exists(select 1 from exhibition_blocks b
                          where b.exhibition_id=es.exhibition_id and b.user_id=es.user_id)
-        order by case when em.ready and em.banner_path is not distinct from exhibition.banner_path
+        order by case when em.ready and em.logo_path is not distinct from exhibition.logo_path
                       then 0 else 1 end, exhibition.event_at desc, exhibition.exhibition_id
         limit 1
     )"""
