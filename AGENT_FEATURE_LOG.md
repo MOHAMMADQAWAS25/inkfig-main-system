@@ -5123,3 +5123,60 @@ Deploy the main API and existing exhibition worker via the AWS workflow. The sch
 ### Notes
 
 The browser audit used a public guest session. Deployment and production thumbnail generation require separate verification.
+
+## 2026-12-05 - Deploy exhibition thumbnail performance fix directly to AWS
+
+### Request
+
+Deploy the verified backend fix directly to AWS and confirm smaller previews are live.
+
+### Changes
+
+- Updated the production API and exhibition media worker Lambda code using SAM-built packages.
+- Generated responsive watermarked still-image previews using the existing worker.
+- Preserved the full-size media and existing stack configuration.
+
+### Repositories
+
+- `inkfig-main-system`: direct Lambda release of the signed exhibition preview fix.
+
+### Files
+
+- `docs/collaboration/tasks/INKFIG-FEED-MEDIA-20261205.md`: direct deployment record.
+
+### API
+
+- `GET /api/v1/feed`: verified that eligible watermarked JPEG/PNG works return signed sizes for the card grid. The full-size image remains available.
+
+### Database
+
+No migration required. The worker used the existing render-version field.
+
+### Permissions and scope
+
+The existing backend exhibition eligibility checks and R2 signed-read rules apply.
+
+### Frontend
+
+No frontend changes. Verified the live homepage and artwork detail entry points in Playwright.
+
+### Verification
+
+- [passed] SAM build and both Lambda code update checks
+- [passed] Production health check
+- [passed] Signed WebP downloads for 12 of 12 sampled watermarked JPEG/PNG works
+- [passed] Playwright second-batch preview, full-size artwork detail and stationary background
+
+### Deployment
+
+The production API and worker are active in eu-west-1. No configuration changes or migration were required.
+
+### Git
+
+- Branch: `main`
+- Commit: `0af74db`
+- Push: successful
+
+### Notes
+
+Lambda code was updated outside CloudFormation to avoid the dependent changes in its plan. The next stack release should reference the intended code packages. Verified rollback packages were retained locally.

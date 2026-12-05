@@ -33,3 +33,20 @@ Production has not received this fix through GitHub Actions.
 A read-only test on a public 5,764 px watermarked document reduced its transfer
 size from 2,165,168 bytes to 8,582 bytes for the 474 px preview. It was encoded
 locally from the published watermarked copy.
+
+## Direct AWS deployment
+
+On 2026-12-05 the owner authorized direct AWS deployment. The two Lambda packages
+from implementation commit 0af74db were built with SAM, uploaded to the existing
+SAM bucket, and activated on the API and exhibition media worker in eu-west-1.
+Both previous code packages were retained locally for rollback and their checksums
+were verified. CloudFormation change sets were inspected and left unexecuted
+because they listed dependent gateway and schedule updates. Lambda code was
+updated directly, with existing settings preserved.
+
+Production health reported ok. The existing scheduled worker made initial progress,
+then supervised invocations completed the due still-image preview queue. Live
+verification downloaded signed WebP previews successfully for all 12 watermarked
+JPEG/PNG works across the first two feed pages. Playwright verified that a
+second-batch card chose a 474 px preview and its details loaded the full-size
+watermarked image. The homepage wallpaper remained stationary during scrolling.
