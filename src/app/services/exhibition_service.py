@@ -7,6 +7,7 @@ from src.entities.dto.exhibitions import (
     LogoUploadInput,
     Exhibition,
     ExhibitionError,
+    ExhibitionCreateInput,
     ExhibitionInput,
     ExhibitionPage,
     ReviewInput,
@@ -82,6 +83,28 @@ class ExhibitionService:
             "items": rows[:limit],
             "next_cursor": cursor + limit if len(rows) > limit else None,
         }
+
+    async def prepare_creation_logo(
+        self, actor: UUID | None, data: LogoUploadInput
+    ) -> dict[str, str]:
+        user = await self.authorize(actor, "exhibitions.manage")
+        extension = "png" if data.mime_type == "image/png" else "webp"
+        path = f"{uuid4()}/logo/{user}.{extension}"
+        url, token = await self.storage.create_signed_upload(path)
+        return {"object_path": path, "upload_url": url, "upload_token": token}
+
+    async def create(self, actor: UUID | None, data: ExhibitionCreateInput) -> Exhibition:
+        user = await self.authorize(actor, "exhibitions.manage")
+        path = data.logo_object_path
+        identifier, _, _ = path.partition("/")
+        try:
+            exhibition_id = UUID(identifier)
+        except ValueError as error:
+            raise ExhibitionError(422, "Invalid exhibition logo upload.") from error
+        if path not in {f"{exhibition_id}/logo/{user}.{ext}" for ext in ("png", "webp")}:
+            raise ExhibitionError(422, "Invalid exhibition logo upload.")
+        await self.media.validate_exhibition_logo(path)
+        return await self.repository.save(user, data, None, new_id=exhibition_id, logo_path=path)
 
     async def save(
         self,

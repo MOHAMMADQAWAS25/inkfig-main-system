@@ -15,6 +15,7 @@ from src.entities.dto.exhibitions import (
     BlockInput,
     Exhibition,
     ExhibitionInput,
+    ExhibitionCreateInput,
     ExhibitionPage,
     ReviewInput,
     SubmissionInput,
@@ -62,11 +63,18 @@ async def eligible_exhibitions(
     return await service.eligible(actor, limit, cursor, work_id, exhibition_id)
 
 
+@router.post("/logo-uploads")
+async def prepare_creation_logo(
+    data: LogoUploadInput, service: Service, actor: Actor
+) -> dict[str, str]:
+    return await service.prepare_creation_logo(actor, data)
+
+
 @router.post("", response_model=Exhibition, status_code=201)
 async def create_exhibition(
-    data: ExhibitionInput, service: Service, actor: Actor
+    data: ExhibitionCreateInput, service: Service, actor: Actor
 ) -> Exhibition:
-    return await service.save(actor, data)
+    return await service.create(actor, data)
 
 
 @router.get("/pending-counts")

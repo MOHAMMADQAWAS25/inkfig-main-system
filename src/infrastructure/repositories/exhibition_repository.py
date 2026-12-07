@@ -241,16 +241,18 @@ class SqlAlchemyExhibitionRepository:
             )
 
     async def save(
-        self, user_id: UUID, data: ExhibitionInput, exhibition_id: UUID | None
+        self, user_id: UUID, data: ExhibitionInput, exhibition_id: UUID | None,
+        *, new_id: UUID | None = None, logo_path: str | None = None,
     ) -> Exhibition:
-        params = {**data.model_dump(), "creator": user_id, "id": exhibition_id}
+        params = {**data.model_dump(), "creator": user_id, "id": exhibition_id,
+                  "new_id": new_id, "logo_path": logo_path}
         if exhibition_id:
             statement = """update exhibitions set name=:name,description=:description,event_at=:event_at,event_ends_at=:event_ends_at,
                 participation_opens_at=:participation_opens_at,participation_closes_at=:participation_closes_at,
                 updated_at=now() where exhibition_id=:id returning *"""
         else:
-            statement = """insert into exhibitions(creator_user_id,name,description,event_at,event_ends_at,participation_opens_at,participation_closes_at)
-                values(:creator,:name,:description,:event_at,:event_ends_at,:participation_opens_at,:participation_closes_at) returning *"""
+            statement = """insert into exhibitions(exhibition_id,logo_path,creator_user_id,name,description,event_at,event_ends_at,participation_opens_at,participation_closes_at)
+                values(coalesce(cast(:new_id as uuid),gen_random_uuid()),:logo_path,:creator,:name,:description,:event_at,:event_ends_at,:participation_opens_at,:participation_closes_at) returning *"""
         row = (await self.session.execute(text(statement), params)).mappings().first()
         if row is None:
             raise ExhibitionError(404, "Exhibition not found.")

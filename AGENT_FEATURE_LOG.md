@@ -5512,3 +5512,17 @@ The post-release check verified production render versions. The size measurement
 ### 2026-12-07 deployment checkpoint
 
 The owner approved direct deployment after the GitHub workflow failed before its steps. Source `82e8e51` was published to the existing main API Lambda using the verified previous package as the base and rollback artifact. The AWS code hash matched the replacement package. Production health returned 200 and the new endpoint returned 401 for an anonymous request. No migration was required. Signed-in storage downloads remain to be verified.
+
+## 2026-12-07 - Require logos for new exhibitions
+
+- Request: Require a valid logo on all devices when creating an exhibition and retain existing exhibitions.
+- Changes: Authorize a signed creation-logo upload, validate the uploaded image and bind it to the creator before inserting the exhibition and logo together.
+- Repositories and files: inkfig-main-system exhibition DTO, route, service, repository and tests.
+- API: POST /exhibitions/logo-uploads prepares the upload. POST /exhibitions requires logo_object_path. Existing edit and logo replacement endpoints remain.
+- Database: No migration required. Creation uses the existing logo_path column.
+- Permissions and scope: Existing exhibitions.manage permission and actor-scoped logo paths.
+- Frontend: Companion editor stages the logo before creation.
+- Verification: 219 tests passed, 2 skipped. Mypy and diff checks passed.
+- Deployment: Deploy API before the companion frontend. Live verification pending.
+- Git: main, commit containing this entry.
+- Notes: Existing exhibitions can still be edited without adding a logo.

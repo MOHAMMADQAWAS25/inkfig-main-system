@@ -34,7 +34,8 @@ class ExhibitionRepository(Protocol):
     ) -> list[Exhibition]: ...
     async def get(self, exhibition_id: UUID) -> Exhibition: ...
     async def save(
-        self, user_id: UUID, data: ExhibitionInput, exhibition_id: UUID | None
+        self, user_id: UUID, data: ExhibitionInput, exhibition_id: UUID | None,
+        *, new_id: UUID | None = None, logo_path: str | None = None,
     ) -> Exhibition: ...
     async def submit(
         self, exhibition_id: UUID, user_id: UUID, work_id: UUID

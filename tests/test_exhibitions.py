@@ -9,6 +9,7 @@ from pydantic import ValidationError
 from src.app.services.exhibition_service import ExhibitionService
 from src.entities.dto.exhibitions import (
     Exhibition,
+    ExhibitionCreateInput,
     ExhibitionError,
     ExhibitionInput,
     ReviewInput,
@@ -215,3 +216,36 @@ async def test_manager_cannot_block_their_own_account() -> None:
         await app.block(actor, uuid4(), actor, "Reason")
     assert caught.value.status == 409
     repo.block.assert_not_awaited()
+
+def test_new_exhibition_requires_logo_path() -> None:
+    with pytest.raises(ValidationError, match="logo_object_path"):
+        ExhibitionCreateInput.model_validate(data().model_dump())
+
+
+@pytest.mark.asyncio
+async def test_create_exhibition_checks_logo_owner_and_validates_before_saving() -> None:
+    app, repo = service()
+    user, other_user, exhibition_id = uuid4(), uuid4(), uuid4()
+    repo.allowed.return_value = True
+    logo = f"{exhibition_id}/logo/{user}.png"
+    request = ExhibitionCreateInput(**data().model_dump(), logo_object_path=logo)
+    media = cast(AsyncMock, app.media)
+
+    with pytest.raises(ExhibitionError, match="Invalid exhibition logo upload"):
+        await app.create(other_user, request)
+    media.validate_exhibition_logo.assert_not_awaited()
+    repo.save.assert_not_awaited()
+
+    media.validate_exhibition_logo.side_effect = ExhibitionError(422, "Invalid image")
+    with pytest.raises(ExhibitionError, match="Invalid image"):
+        await app.create(user, request)
+    repo.save.assert_not_awaited()
+
+    media.validate_exhibition_logo.side_effect = None
+    await app.create(user, request)
+    repo.save.assert_awaited_once_with(user, request, None, new_id=exhibition_id, logo_path=logo)
+
+    repo.save.reset_mock()
+    edit = data()
+    await app.save(user, edit, exhibition_id)
+    repo.save.assert_awaited_once_with(user, edit, exhibition_id)

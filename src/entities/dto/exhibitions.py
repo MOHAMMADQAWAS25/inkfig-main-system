@@ -47,6 +47,10 @@ class ExhibitionInput(BaseModel):
         return self
 
 
+class ExhibitionCreateInput(ExhibitionInput):
+    logo_object_path: str = Field(min_length=1, max_length=512)
+
+
 class Exhibition(ExhibitionInput):
     exhibition_id: UUID
     creator_user_id: UUID
