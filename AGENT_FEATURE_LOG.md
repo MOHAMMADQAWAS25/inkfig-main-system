@@ -5508,3 +5508,7 @@ The post-release check verified production render versions. The size measurement
 - Deployment: Standard main workflow. Live storage and browser download verification pending.
 - Git: main. Task INKFIG-ORIGINAL-DOWNLOAD-001.
 - Notes: Voyage JPEGs stay in memory. For video, the source is the published file saved after upload preparation.
+
+### 2026-12-07 deployment checkpoint
+
+The owner approved direct deployment after the GitHub workflow failed before its steps. Source `82e8e51` was published to the existing main API Lambda using the verified previous package as the base and rollback artifact. The AWS code hash matched the replacement package. Production health returned 200 and the new endpoint returned 401 for an anonymous request. No migration was required. Signed-in storage downloads remain to be verified.

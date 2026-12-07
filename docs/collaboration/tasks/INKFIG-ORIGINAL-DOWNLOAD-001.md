@@ -9,3 +9,7 @@
 - Publication: Use the existing main workflows. Deploy main backend before frontend and verify the live button and downloads.
 - GitHub issue: No authenticated issue-writing access established.
 - Checkpoint: Implementation and automated verification. See the feature log for results and the handoff for remaining deployment checks.
+
+## Production backend
+
+The owner approved direct deployment after the GitHub run failed before its job steps. The existing API Lambda in eu-west-1 now serves the six updated runtime files from `82e8e51` over the verified prior package. The prior package checksum matched AWS and the new package hash is `Fr7bgbNlZgAWpJ5DoKSr1CGJ9hy0EtlMXYvOwKITu4I=`. Production health passed and anonymous requests to the new route return 401. Signed-in downloads from production storage still need verification.
