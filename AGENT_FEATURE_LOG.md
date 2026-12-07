@@ -5480,3 +5480,17 @@ Deployed the API and worker directly in eu-west-1. Both run code hash `mBSKT5Jbt
 ### Notes
 
 The post-release check verified production render versions. The size measurements were taken from locally rendered samples.
+
+## 2026-12-07 - Retire four work categories
+
+- Request: Remove Audio, Games, Interactive and VR/AR and reclassify affected works as Other.
+- Changes: Omit the retired codes from the work-type API and reject them for work creation and editing.
+- Repositories and files: inkfig-main-system work repository and migration 20261207_027. Companion inkfig-user-FE update.
+- API: Existing work-type and work-write endpoints use the reduced catalog.
+- Database: In one migration transaction, ensure Other exists, move affected works, then delete the retired types. Preserve work IDs and titles.
+- Permissions and scope: No changes to authorization. Existing media, metadata and associations are retained.
+- Frontend: Companion update removes the options and filters old cached catalogs.
+- Verification: 215 tests passed, 2 skipped. Mypy and diff check passed. Verified migration logic twice with local foreign key enforcement.
+- Deployment: Backend and migration before frontend. Production verification pending.
+- Git: main, commit containing this entry.
+- Notes: Audio streams in videos and historical audit snapshots are outside category reclassification.

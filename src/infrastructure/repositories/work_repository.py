@@ -36,6 +36,9 @@ from src.entities.exceptions.works import WorkVideoIndexUnavailableError
 from src.entities.work_video_rules import VIDEO_EXTENSIONS
 
 
+RETIRED_WORK_TYPE_CODES = ("audio", "games", "interactive", "vr-ar")
+
+
 class SqlAlchemyWorkRepository:
     def __init__(self, session: AsyncSession, storage: SupabaseWorkStorage) -> None:
         self._session, self._storage = session, storage
@@ -126,7 +129,7 @@ class SqlAlchemyWorkRepository:
         rows = (
             await self._session.execute(
                 select(WorkTypeModel)
-                .where(WorkTypeModel.is_active.is_(True))
+                .where(WorkTypeModel.is_active.is_(True), WorkTypeModel.code.not_in(RETIRED_WORK_TYPE_CODES))
                 .order_by(WorkTypeModel.name_en)
             )
         ).scalars()
@@ -147,7 +150,9 @@ class SqlAlchemyWorkRepository:
     ) -> None:
         exists = await self._session.scalar(
             select(WorkTypeModel.type_id).where(
-                WorkTypeModel.type_id == data.type_id, WorkTypeModel.is_active.is_(True)
+                WorkTypeModel.type_id == data.type_id,
+                WorkTypeModel.is_active.is_(True),
+                WorkTypeModel.code.not_in(RETIRED_WORK_TYPE_CODES),
             )
         )
         if exists is None:
@@ -440,6 +445,7 @@ class SqlAlchemyWorkRepository:
             select(WorkTypeModel.type_id).where(
                 WorkTypeModel.type_id == data.type_id,
                 WorkTypeModel.is_active.is_(True),
+                WorkTypeModel.code.not_in(RETIRED_WORK_TYPE_CODES),
             )
         )
         if model is None:
