@@ -31,12 +31,29 @@ from src.entities.exceptions.works import (
     WorkTypeNotFoundError,
 )
 from src.interface.dependencies.authentication import (
+    get_current_user,
     get_optional_user,
     require_permission,
 )
 from src.interface.dependencies.works import get_work_service
 
 router = APIRouter(prefix="/works", tags=["works"])
+
+
+@router.get("/{work_id}/original-download")
+async def original_download(
+    work_id: UUID,
+    response: Response,
+    service: Annotated[WorkService, Depends(get_work_service)],
+    owner: Annotated[UUID, Depends(get_current_user)],
+) -> dict[str, str]:
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        return {"download_url": await service.original_download(work_id, owner)}
+    except WorkNotFoundError as error:
+        raise HTTPException(404, "Work not found.") from error
+    except StorageUploadError as error:
+        raise HTTPException(503, "Original artwork download is temporarily unavailable.") from error
 
 
 @router.get("/{work_id}/related", response_model=RelatedArtworksResponse)

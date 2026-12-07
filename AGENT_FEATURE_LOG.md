@@ -5494,3 +5494,17 @@ The post-release check verified production render versions. The size measurement
 - Deployment: Backend and migration before frontend. Production verification pending.
 - Git: main, commit containing this entry.
 - Notes: Audio streams in videos and historical audit snapshots are outside category reclassification.
+
+## 2026-12-07 - Owner download of original artwork
+
+- Request: Let owners download the original saved image or video from the profile post menu.
+- Changes: Locate the published source by authenticated owner and work ID, then issue a 60-second storage download link. Supabase signs the uploaded source and R2 signs the published video object with attachment disposition. Exhibition derivatives are separate objects.
+- Repositories and files: Main-system works route, service, repository and storage adapters. Frontend adds the profile menu action.
+- API: GET /api/v1/works/{work_id}/original-download with a private, no-store response.
+- Database: No migration required.
+- Permissions and scope: Authentication and ownership required for the download endpoint, including administrator accounts. Existing public gallery delivery is unchanged.
+- Frontend: Deploy the main backend before the frontend.
+- Verification: 217 tests passed, 2 skipped. Mypy passed on 113 files. Storage signers exercised with test doubles.
+- Deployment: Standard main workflow. Live storage and browser download verification pending.
+- Git: main. Task INKFIG-ORIGINAL-DOWNLOAD-001.
+- Notes: Voyage JPEGs stay in memory. For video, the source is the published file saved after upload preparation.

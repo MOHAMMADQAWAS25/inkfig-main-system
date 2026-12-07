@@ -82,6 +82,24 @@ class R2VideoWorkStorage(SupabaseWorkStorage):
             return super().public_url(path)
         return f"{self._settings.r2_media_base_url.rstrip('/')}/{quote(path, safe='/')}"
 
+    async def create_original_download(self, path: str) -> str:
+        if not path.startswith(R2_VIDEO_PREFIX):
+            return await super().create_original_download(path)
+        try:
+            return await asyncio.to_thread(
+                lambda: str(self._client().generate_presigned_url(
+                    "get_object",
+                    Params={
+                        "Bucket": R2_PUBLISHED_BUCKET,
+                        "Key": path,
+                        "ResponseContentDisposition": "attachment",
+                    },
+                    ExpiresIn=60,
+                ))
+            )
+        except (BotoCoreError, ClientError) as error:
+            raise StorageUploadError from error
+
     async def create_video_upload(self, path: str, mime: str, size: int) -> str:
         try:
             url = self._client().generate_presigned_url(

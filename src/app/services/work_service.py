@@ -80,6 +80,12 @@ class WorkService:
     async def list_types(self) -> list[WorkTypeResponse]:
         return await self._repository.list_types()
 
+    async def original_download(self, work_id: UUID, owner_id: UUID) -> str:
+        path = await self._repository.published_original_path(work_id, owner_id)
+        if path is None:
+            raise WorkNotFoundError
+        return await self._storage.create_original_download(path)
+
     async def infinite_feed(
         self,
         viewer_id: UUID | None,

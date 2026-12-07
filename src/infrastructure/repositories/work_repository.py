@@ -472,6 +472,15 @@ class SqlAlchemyWorkRepository:
         await self._session.commit()
         return True
 
+    async def published_original_path(self, work_id: UUID, owner_id: UUID) -> str | None:
+        return await self._session.scalar(
+            select(WorkModel.storage_path).where(
+                WorkModel.work_id == work_id,
+                WorkModel.owner_user_id == owner_id,
+                WorkModel.status == "published",
+            )
+        )
+
     async def owned_storage_path(self, work_id: UUID, owner_id: UUID) -> str | None:
         path = await self._session.scalar(
             select(WorkModel.storage_path)

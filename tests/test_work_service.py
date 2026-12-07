@@ -140,6 +140,9 @@ class FakeWorkRepository:
         del work_id, owner_id
         return self.owned_path
 
+    async def published_original_path(self, work_id: UUID, owner_id: UUID) -> str | None:
+        return await self.owned_storage_path(work_id, owner_id)
+
     async def delete_owned(self, work_id: UUID, owner_id: UUID) -> bool:
         del work_id, owner_id
         self.deleted = True
@@ -188,6 +191,9 @@ class FakeWorkRepository:
 
 
 class FakeWorkStorage:
+    async def create_original_download(self, path: str) -> str:
+        return f"https://storage.test/{path}?download="
+
     async def download_image(self, path: str) -> bytes:
         return b""
 

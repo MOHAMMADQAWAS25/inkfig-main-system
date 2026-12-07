@@ -4,6 +4,8 @@ Start with [instructions](../../AGENTS.md) and [active handoff](../collaboration
 
 ## Latest operational checkpoint
 
+2026-12-07: [Owner original downloads](../collaboration/tasks/INKFIG-ORIGINAL-DOWNLOAD-001.md). The download endpoint verifies ownership and signs the saved source. Main backend rollout precedes the profile UI.
+
 2026-12-05: [Account push rollback](../collaboration/tasks/INKFIG-ACCOUNT-REVERT-20261205.md) supersedes the earlier gallery and exhibition preview releases in this repository. Implementation 62dc08a.
 
 2026-12-05: [Shared wallpaper and media reverts](../collaboration/tasks/INKFIG-SHARED-BACKGROUND-20261205.md). Production implementation 0ce785e verified.

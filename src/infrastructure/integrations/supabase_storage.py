@@ -3,12 +3,29 @@ from urllib.parse import quote
 import httpx
 
 from src.entities.exceptions.works import StorageDeleteError, StorageUploadError
-from src.entities.work_video_rules import is_video_path, poster_path
+from src.entities.work_video_rules import R2_VIDEO_PREFIX, is_video_path, poster_path
 
 
 class SupabaseWorkStorage:
     def __init__(self, url: str, secret: str, bucket: str) -> None:
         self._url, self._secret, self._bucket = url.rstrip("/"), secret, bucket
+
+    async def create_original_download(self, path: str) -> str:
+        if path.startswith(R2_VIDEO_PREFIX):
+            raise StorageUploadError
+        base = f"{self._url}/storage/v1"
+        endpoint = f"{base}/object/sign/{self._bucket}/{quote(path, safe='/')}"
+        headers = {"apikey": self._secret, "Authorization": f"Bearer {self._secret}"}
+        try:
+            async with httpx.AsyncClient(timeout=10) as client:
+                response = await client.post(endpoint, headers=headers, json={"expiresIn": 60})
+                response.raise_for_status()
+                signed = response.json().get("signedURL", "")
+        except (httpx.HTTPError, ValueError, AttributeError) as error:
+            raise StorageUploadError from error
+        if not isinstance(signed, str) or not signed.startswith("/object/sign/"):
+            raise StorageUploadError
+        return f"{base}{signed}&download="
 
     async def create_signed_upload(self, path: str) -> tuple[str, str]:
         endpoint = f"{self._url}/storage/v1/object/upload/sign/{self._bucket}/{quote(path, safe='/')}"
