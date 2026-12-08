@@ -5526,3 +5526,63 @@ The owner approved direct deployment after the GitHub workflow failed before its
 - Deployment: Deploy API before the companion frontend. Live verification pending.
 - Git: main, commit containing this entry.
 - Notes: Existing exhibitions can still be edited without adding a logo.
+
+
+## 2026-12-08 - Rank exhibition artworks by Bayesian average
+
+### Request
+
+Apply the selected Bayesian average to the InkFig exhibition leaderboard.
+
+### Changes
+
+- Rank eligible works by their unrounded Bayesian score using five baseline votes at 3.5 stars.
+- Share ranks for equal scores. Order ties by submission time and work ID for reliable pagination.
+- Preserve real averages, vote counts, category filters, and the exclusion of unrated works.
+
+### Repositories
+
+- `inkfig-main-system`: leaderboard query, regression coverage, and task handoff.
+
+### Files
+
+- `src/infrastructure/repositories/exhibition_leaderboard_sql.py`: calculate and sort by the weighted score before pagination.
+- `tests/test_exhibition_leaderboard.py`: verify ordering, shared ranks, raw values, category filters and vote eligibility.
+- `docs/collaboration/tasks/INKFIG-LEADERBOARD-BAYESIAN-001.md`: formula and release context.
+
+### API
+
+- `GET /api/v1/exhibitions/{exhibition_id}/leaderboard`: ranks by Bayesian score. Existing fields, filters, and validation remain in place.
+
+### Database
+
+No migration required. The score is calculated from eligible ratings at read time.
+
+### Permissions and scope
+
+The backend retains existing exhibition, participant, published-work and eligible-vote checks.
+
+### Frontend
+
+No frontend changes.
+
+### Verification
+
+- [passed] `python -m pytest -q --tb=short` — 219 passed, 2 skipped.
+- [passed] `python -m mypy src tests` — 113 source files.
+- [passed] `git diff --check`.
+- [not run] Production leaderboard verification — production publication pending.
+
+### Deployment
+
+The standard main backend workflow can deploy the change after production publication is approved.
+
+### Git
+
+- Branch: `feature/bayesian-exhibition-leaderboard`
+- Commit: the commit containing this entry.
+- Push: pending explicit production-publication authorization. Automatic approval review blocked the push to main because it triggers production deployment.
+
+### Notes
+
+Rating changes continue to update the leaderboard during voting.

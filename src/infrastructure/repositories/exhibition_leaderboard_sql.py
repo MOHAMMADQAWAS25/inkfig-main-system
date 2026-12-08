@@ -5,9 +5,11 @@ from src.infrastructure.repositories.exhibition_rating_sql import counted_vote_s
 def leaderboard_sql() -> str:
     # Rank the complete eligible set before limiting. Inner rating join excludes
     # unrated works, including works whose votes all stopped being eligible.
+    # The Bayesian average adds five baseline votes at 3.5 stars per artwork.
     return f"""
     with scores as (
-      select s.work_id, s.created_at, avg(r.score) average, count(*) vote_count
+      select s.work_id, s.created_at, avg(r.score) average, count(*) vote_count,
+             (sum(r.score) + 17.5) / (count(*) + 5) leaderboard_score
       from exhibition_submissions s
       join exhibitions event on event.exhibition_id=s.exhibition_id
       join works artwork on artwork.work_id=s.work_id
@@ -24,9 +26,9 @@ def leaderboard_sql() -> str:
         and {counted_vote_sql()}
       group by s.work_id,s.created_at
     ), ranked as (
-      select *,rank() over(order by average desc,vote_count desc) rank from scores
+      select *,rank() over(order by leaderboard_score desc) rank from scores
     ), page as (
-      select * from ranked order by average desc,vote_count desc,created_at,work_id
+      select * from ranked order by leaderboard_score desc,created_at,work_id
       limit :limit offset :cursor
     )
     select statement_timestamp() fetched_at,
@@ -42,5 +44,5 @@ def leaderboard_sql() -> str:
     left join user_profiles p on p.user_id=w.owner_user_id
     left join work_types t on t.type_id=w.type_id
     where e.exhibition_id=:id
-    order by page.average desc,page.vote_count desc,page.created_at,page.work_id
+    order by page.leaderboard_score desc,page.created_at,page.work_id
     """
