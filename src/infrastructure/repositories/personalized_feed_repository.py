@@ -55,12 +55,14 @@ class SqlAlchemyPersonalizedFeedRepository:
                 from matching_ids m join eligible w on w.work_id = m.work_id
                 join public.work_tags wt on wt.work_id = w.work_id
                 left join preferences p on p.tag_key = wt.tag_key
+                where w.owner_user_id <> :viewer
                 group by w.work_id, w.created_at
             )
             select array(
                 select w.work_id from eligible w
                 join public.user_follows f on f.followed_user_id = w.owner_user_id
                 join viewer v on v.user_id = f.follower_user_id
+                where w.owner_user_id <> :viewer
                 order by w.created_at desc, w.work_id desc limit :size
             ) as following, array(
                 select work_id from interest_scores

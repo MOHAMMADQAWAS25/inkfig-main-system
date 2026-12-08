@@ -8,7 +8,37 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.entities.dto.feed import FeedPosition
 from src.infrastructure.integrations.supabase_storage import SupabaseWorkStorage
+from src.infrastructure.repositories.personalized_feed_repository import SqlAlchemyPersonalizedFeedRepository
 from src.infrastructure.repositories.work_repository import SqlAlchemyWorkRepository
+
+
+@pytest.mark.asyncio
+async def test_personalized_feed_keeps_viewers_works_eligible_only_for_discovery() -> None:
+    session = MagicMock(spec=AsyncSession)
+    result = MagicMock()
+    result.one.return_value = MagicMock(following=[], interests=[], recent=[])
+    session.execute = AsyncMock(return_value=result)
+    works = SqlAlchemyWorkRepository(
+        cast(AsyncSession, session),
+        SupabaseWorkStorage("https://storage.test", "unused", "works"),
+    )
+    repository = SqlAlchemyPersonalizedFeedRepository(cast(AsyncSession, session), works)
+    viewer, now = UUID(int=100), datetime(2026, 12, 8, tzinfo=UTC)
+
+    await repository.candidates(viewer, "digital-art", now, 200)
+
+    statement, parameters = session.execute.call_args.args
+    eligible, ranked = str(statement).split("interest_scores as (", 1)
+    interests, selections = ranked.split("select array(", 1)
+    following, rest = selections.split(") as following,", 1)
+    _, discovery = rest.split(") as interests,", 1)
+    exclusion = "w.owner_user_id <> :viewer"
+    assert exclusion in interests
+    assert exclusion in following
+    assert exclusion not in eligible
+    assert exclusion not in discovery
+    assert "select work_id from eligible order by created_at desc" in discovery
+    assert parameters["viewer"] == viewer
 
 
 @pytest.mark.asyncio

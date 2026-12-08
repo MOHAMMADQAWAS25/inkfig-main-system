@@ -16,20 +16,29 @@ def ids(start: int, size: int) -> list[UUID]:
 
 
 def test_home_interleaves_in_order_and_reserves_followed_artists() -> None:
-    streams = {"following": ids(1, 8), "interests": ids(20, 20), "recent": ids(60, 12)}
+    streams = {"following": ids(1, 8), "interests": ids(20, 26), "recent": ids(60, 6)}
     wanted = {key: iter(values) for key, values in streams.items()}
+    assert [CARD_ORDER.count(group) for group in ("interests", "following", "recent")] == [13, 4, 3]
     assert mix_candidates(FeedCandidates(
-        streams["following"], streams["following"][:4] + streams["interests"][:10]
-        + streams["following"][4:] + streams["interests"][10:], streams["recent"],
+        streams["following"], streams["following"][:4] + streams["interests"][:13]
+        + streams["following"][4:] + streams["interests"][13:], streams["recent"],
     )) == [next(wanted[key]) for key in CARD_ORDER * 2]
 
 
 def test_short_following_list_fills_slots_in_interest_rank_order() -> None:
-    following, interests, recent = ids(1, 2), ids(20, 12), ids(60, 6)
+    following, interests, recent = ids(1, 2), ids(20, 15), ids(60, 3)
     actual = mix_candidates(FeedCandidates(following, interests, recent))
     assert actual[:3] == [interests[0], following[0], interests[1]]
     assert [work for work in actual if work in interests] == interests
     assert len(set(actual)) == len(actual) == 20
+
+
+def test_short_interest_list_fills_slots_with_recent_works() -> None:
+    following, interests, recent = ids(1, 4), ids(20, 10), ids(60, 6)
+    actual = mix_candidates(FeedCandidates(following, interests, recent))
+    assert len(set(actual)) == 20
+    for group in (following, interests, recent):
+        assert [work for work in actual if work in group] == group
 
 
 @pytest.mark.asyncio

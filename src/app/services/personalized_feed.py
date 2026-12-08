@@ -12,8 +12,14 @@ from src.entities.repositories.personalized_feed import (
 
 WINDOW_SIZE = 200
 CURSOR_PREFIX = "personal."
-CARD_ORDER = ("interests", "following", "interests", "recent", "interests",
-              "recent", "interests", "following", "interests", "recent") * 2
+CARD_ORDER = (
+    "interests", "following", "interests", "recent", "interests",
+    "interests", "interests", "following", "interests", "recent",
+    "interests", "following", "interests", "interests", "interests",
+    "recent", "interests", "following", "interests", "interests",
+)
+FOLLOWING_SLOTS = CARD_ORDER.count("following")
+PERSONALIZED_SLOTS = len(CARD_ORDER) - CARD_ORDER.count("recent")
 
 
 class FeedSessionExpiredError(InvalidFeedCursorError):
@@ -38,9 +44,9 @@ def mix_candidates(candidates: FeedCandidates) -> list[UUID]:
 
     ordered: list[UUID] = []
     while len(ordered) < WINDOW_SIZE:
-        followed = take("following", 4)
-        matched = take("interests", 14 - len(followed))
-        discovered = take("recent", 20 - len(followed) - len(matched))
+        followed = take("following", FOLLOWING_SLOTS)
+        matched = take("interests", PERSONALIZED_SLOTS - len(followed))
+        discovered = take("recent", len(CARD_ORDER) - len(followed) - len(matched))
         if not (followed or matched or discovered):
             break
         # Reserve groups first. Use surplus interest cards for unfilled following

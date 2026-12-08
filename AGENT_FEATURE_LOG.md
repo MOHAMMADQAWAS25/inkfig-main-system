@@ -5748,3 +5748,61 @@ The Flutter source was left unchanged, as requested.
 ### 2026-12-08 production checkpoint
 
 The owner authorized web deployment. The AWS main API received the three changed source files from 0962da3. The previous package remains available for rollback. The active Lambda package hash is TG09+abf1I/1sr4mVVtODb9qQNn6vmVlkKKjHdnrxZk=. Production health and seven artwork scores matched across leaderboard, gallery and rating state. An artwork detail exhibition tag returned the same score. No migration was required.
+
+## 2026-12-08 - Adjust the personalized home feed mix
+
+### Request
+
+Use 13 Interests, 4 Following, and 3 Discovery works per personalized home-feed page. Keep the viewer's own works eligible in Discovery only.
+
+### Changes
+
+- Interleaved the three groups in the new proportions and preserved the fallback and duplicate suppression.
+- Filtered out the viewer's works from Interest and Following candidates while keeping them in the recent candidate pool.
+- Kept interaction weights, tag-share scoring, chronological guest fallback, and cursor behavior.
+
+### Repositories
+
+- `inkfig-main-system`: personalized feed ranking and tests.
+
+### Files
+
+- `src/app/services/personalized_feed.py`: interleaving and group allocations.
+- `src/infrastructure/repositories/personalized_feed_repository.py`: ownership-aware candidate selection.
+- `tests/test_personalized_feed.py` and `tests/test_feed_repository.py`: quota, fallback and query coverage.
+
+### API
+
+- `GET /api/v1/feed`: new ordering for fresh personalized sessions. Existing filters, authorization, cursor, and response shape are preserved.
+
+### Database
+
+No migration required.
+
+### Permissions and scope
+
+Existing backend feed visibility checks apply. Group selection uses the authenticated viewer's backend identity.
+
+### Frontend
+
+No frontend changes.
+
+### Verification
+
+- [passed] python -m pytest -q --tb=short (221 passed, 2 skipped)
+- [passed] python -m mypy src tests (113 files)
+- [passed] git diff --check
+
+### Deployment
+
+Main API Lambda only. No configuration change or migration.
+
+### Git
+
+- Branch: main
+- Commit: the commit containing this entry
+- Push: requested production release.
+
+### Notes
+
+A fresh feed session uses the new mix. Existing snapshots can continue with the old order until they expire. See INKFIG-HOME-FEED-MIX-002.
