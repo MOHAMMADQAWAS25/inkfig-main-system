@@ -5586,3 +5586,18 @@ The standard main backend workflow can deploy the change after production public
 ### Notes
 
 Rating changes continue to update the leaderboard during voting.
+
+## 2026-12-08 - Add Photography and AI Art work categories
+
+- Request: Add Photography and AI Art as primary work categories.
+- Changes: Seed two active work types. Add homepage filters, localized labels and picker icons.
+- Repositories: inkfig-main-system and inkfig-user-FE.
+- Files: 20261208_028_add_photography_and_ai_art.sql and frontend work category, picker, i18n and related test files.
+- API: Existing work types endpoint and filters.
+- Database: Apply migration 20261208_028_add_photography_and_ai_art.sql through the normal workflow.
+- Permissions and scope: Existing upload and viewing permissions apply.
+- Frontend: New categories available in both languages. Existing media rules unchanged.
+- Verification: Backend pytest and mypy, in-memory seed smoke check, frontend tests and build passed.
+- Deployment: Main backend first, then frontend.
+- Git: feature/photography-ai-art in both repositories, targeting main.
+- Notes: Task INKFIG-PHOTOGRAPHY-AI-ART-001. Owner a7mad.ishaq.
