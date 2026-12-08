@@ -5806,3 +5806,59 @@ Main API Lambda only. No configuration change or migration.
 ### Notes
 
 A fresh feed session uses the new mix. Existing snapshots can continue with the old order until they expire. See INKFIG-HOME-FEED-MIX-002.
+
+## 2026-12-08 - Release the updated personalized feed mix
+
+### Request
+
+Deploy the new 13 Interests, 4 Following, and 3 Discovery mix to production.
+
+### Changes
+
+- Published the verified main API code package with the new feed mix and ownership eligibility.
+
+### Repositories
+
+- `inkfig-main-system`: AWS production release and release record.
+
+### Files
+
+- `AGENT_FEATURE_LOG.md`: append-only production checkpoint.
+
+### API
+
+- `GET /api/v1/feed`: new signed-in feed sessions use the updated selection rules.
+
+### Database
+
+No migration required.
+
+### Permissions and scope
+
+Existing viewer identity and feed visibility rules apply.
+
+### Frontend
+
+No frontend changes.
+
+### Verification
+
+- [passed] Isolated PostgreSQL fixture confirmed 13/4/3 selection and the viewer's own work appeared only in Discovery.
+- [passed] AWS Lambda returned the expected package hash and successful update status.
+- [passed] Production health and 20 unique newest-first guest feed works.
+- [failed] GitHub Actions run 48147922600 stopped before executing any steps.
+- [not run] Signed-in production feed verification.
+
+### Deployment
+
+Released directly to `inkfig-main-system-api` in eu-west-1. Verified active package SHA-256: `yrRASziIT9uDVLPoC3PnWmWQ4qTs5D06uJxuAmOjs2s=`.
+
+### Git
+
+- Branch: main
+- Commit: `82ae084`
+- Push: successful.
+
+### Notes
+
+Existing feed snapshots retain their saved order until refreshed or expired.
