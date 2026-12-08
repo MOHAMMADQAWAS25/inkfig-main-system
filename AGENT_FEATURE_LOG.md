@@ -5673,3 +5673,10 @@ Release the main API before the web frontend. No migration or configuration chan
 ### Notes
 
 Display rounding does not affect the rank.
+
+
+### 2026-12-08 production checkpoint
+
+The owner authorized the backend and frontend release and requested all pending migrations. Applied `20261207_027_remove_retired_work_types.sql` and `20261208_028_add_photography_and_ai_art.sql` in one transaction. The ledger and active categories were verified. There were no artwork rows in the retired categories at preflight.
+
+AWS runs `580e8de` on the main API and media worker after direct deployment. Both functions reported `neJAqsUnFGjULAc6CdBYoAZE/wsodWQW/rRnZQU3TbA=`. The production API returned the approved seven-category order, advertised the exhibition creation logo route and returned the expected numeric Bayesian scores for all 11 ranked entries across four exhibitions. The prior function packages were kept for rollback.
