@@ -5743,3 +5743,8 @@ Release the main API before the web frontend. No migration or environment change
 ### Notes
 
 The Flutter source was left unchanged, as requested.
+
+
+### 2026-12-08 production checkpoint
+
+The owner authorized web deployment. The AWS main API received the three changed source files from 0962da3. The previous package remains available for rollback. The active Lambda package hash is TG09+abf1I/1sr4mVVtODb9qQNn6vmVlkKKjHdnrxZk=. Production health and seven artwork scores matched across leaderboard, gallery and rating state. An artwork detail exhibition tag returned the same score. No migration was required.
