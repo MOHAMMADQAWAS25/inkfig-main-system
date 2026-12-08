@@ -1,15 +1,14 @@
 from src.infrastructure.repositories.exhibition_media import exhibition_media_sql
-from src.infrastructure.repositories.exhibition_rating_sql import counted_vote_sql
+from src.infrastructure.repositories.exhibition_rating_sql import bayesian_rating_sql, counted_vote_sql
 
 
 def leaderboard_sql() -> str:
     # Rank the complete eligible set before limiting. Inner rating join excludes
     # unrated works, including works whose votes all stopped being eligible.
-    # The Bayesian average adds five baseline votes at 3.5 stars per artwork.
     return f"""
     with scores as (
       select s.work_id, s.created_at, avg(r.score) average, count(*) vote_count,
-             (sum(r.score) + 17.5) / (count(*) + 5) leaderboard_score
+             {bayesian_rating_sql()} leaderboard_score
       from exhibition_submissions s
       join exhibitions event on event.exhibition_id=s.exhibition_id
       join works artwork on artwork.work_id=s.work_id

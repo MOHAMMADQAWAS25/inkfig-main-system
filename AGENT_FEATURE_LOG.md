@@ -5680,3 +5680,66 @@ Display rounding does not affect the rank.
 The owner authorized the backend and frontend release and requested all pending migrations. Applied `20261207_027_remove_retired_work_types.sql` and `20261208_028_add_photography_and_ai_art.sql` in one transaction. The ledger and active categories were verified. There were no artwork rows in the retired categories at preflight.
 
 AWS runs `580e8de` on the main API and media worker after direct deployment. Both functions reported `neJAqsUnFGjULAc6CdBYoAZE/wsodWQW/rRnZQU3TbA=`. The production API returned the approved seven-category order, advertised the exhibition creation logo route and returned the expected numeric Bayesian scores for all 11 ranked entries across four exhibitions. The prior function packages were kept for rollback.
+
+
+## 2026-12-08 - Use the Bayesian score in web exhibition rating displays
+
+### Request
+
+Replace displayed raw averages with Bayesian scores across the web app. Label the leaderboard column Rating and retain the corner score pill. The user narrowed the change to web.
+
+### Changes
+
+- Use one backend Bayesian calculation for the leaderboard and exhibition rating summaries.
+- Show the Bayesian score in the leaderboard stars and rating column, gallery summaries, artwork popup summaries, and artwork exhibition tags. Refresh matching cached summaries after rating changes.
+- Keep real vote counts and personal votes. Unrated artworks continue to show the existing unrated state.
+
+### Repositories
+
+- `inkfig-main-system`: shared rating expression and additive response field for the web release.
+- `inkfig-user-FE`: rating displays and cache reconciliation.
+
+### Files
+
+- `src/entities/dto/exhibition_ratings.py`: rating score implementation.
+- `src/infrastructure/repositories/exhibition_leaderboard_sql.py`: rating score implementation.
+- `src/infrastructure/repositories/exhibition_rating_sql.py`: rating score implementation.
+- `tests/test_exhibition_ratings.py`: regression coverage.
+
+### API
+
+- `GET /api/v1/exhibitions/{exhibition_id}/submissions`: public gallery rating summaries include `leaderboard_score`.
+- `GET /api/v1/exhibitions/{exhibition_id}/works/{work_id}/rating`, `PUT`, and `DELETE`: returned rating state includes the Bayesian score or null for no eligible votes.
+- Work responses containing exhibition rating summaries include the same score. The raw `average` field remains for existing clients. Leaderboard scores and ordering retain their existing semantics.
+
+### Database
+
+No migration required. The score is calculated from the existing eligible votes.
+
+### Permissions and scope
+
+Existing backend artwork and exhibition visibility, rating permissions, and eligible-vote checks remain in effect.
+
+### Frontend
+
+In English and Arabic, the leaderboard uses the existing star layout and shows the score to two decimal places. The corner pill remains. Web gallery and artwork rating summaries use the same score.
+
+### Verification
+
+- [passed] `python -m pytest -q --tb=short` — 219 passed, 2 skipped.
+- [passed] `python -m mypy src tests` — 113 source files.
+- [passed] `git diff --check`.
+
+### Deployment
+
+Release the main API before the web frontend. No migration or environment change is required.
+
+### Git
+
+- Branch: `feature/web-bayesian-ratings`
+- Commit: the commit containing this entry.
+- Push: feature branch publication. Production release pending.
+
+### Notes
+
+The Flutter source was left unchanged, as requested.

@@ -7,11 +7,17 @@ def counted_vote_sql() -> str:
                          where b.exhibition_id=r.exhibition_id and b.user_id=r.user_id)"""
 
 
+def bayesian_rating_sql() -> str:
+    # Five baseline votes at 3.5 stars. SUM is null when there are no eligible votes.
+    return "(sum(r.score) + 17.5) / (count(*) + 5)"
+
+
 def rating_totals_sql(exhibition_id: str, work_id: str) -> str:
     if (exhibition_id, work_id) not in {("e.exhibition_id", "es.work_id"), ("s.exhibition_id", "s.work_id"), (":exhibition", ":work")}:
         raise ValueError("Unsupported rating scope")
     return f"""(select jsonb_build_object(
-        'average', round(avg(r.score)::numeric,1), 'vote_count', count(*))
+        'average', round(avg(r.score)::numeric,1),
+        'leaderboard_score', {bayesian_rating_sql()}, 'vote_count', count(*))
         from exhibition_ratings r
         join user_accounts voter on voter.user_id=r.user_id
         join exhibitions event on event.exhibition_id=r.exhibition_id

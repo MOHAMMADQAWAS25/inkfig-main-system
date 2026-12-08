@@ -9,6 +9,7 @@ class RatingInput(BaseModel):
 
 class RatingTotals(BaseModel):
     average: float | None = None
+    leaderboard_score: float | None = None
     vote_count: int = 0
 
 

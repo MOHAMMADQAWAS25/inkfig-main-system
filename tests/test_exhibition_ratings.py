@@ -213,7 +213,7 @@ def test_relational_rating_uniqueness_counts_visibility_window_and_cascades() ->
             totals = rating_totals_sql(":exhibition",":work").replace("jsonb_build_object","json_object").replace("avg(r.score)::numeric","avg(r.score)")
             def summary() -> dict[str, object]:
                 return cast(dict[str, object],json.loads(db.scalar(text(f"select {totals}"),{"exhibition":"event","work":"art"}) or "{}"))
-            assert summary() == {"average":4.0,"vote_count":2}
+            assert summary() == {"average":4.0,"vote_count":2,"leaderboard_score":pytest.approx(25.5 / 7)}
             # The actual migration DDL, not just application validation, protects
             # score range, one-vote uniqueness and valid voter references.
             for statement in [
@@ -226,11 +226,11 @@ def test_relational_rating_uniqueness_counts_visibility_window_and_cascades() ->
             db.execute(text("insert into exhibitions values('other','organizer','2026-10-01T10:00:00','2026-10-01T12:00:00')"))
             db.execute(text("insert into exhibition_submissions values('other','art','owner','approved')"))
             db.execute(text("insert into exhibition_ratings(exhibition_id,work_id,user_id,score) values('other','art','one',1)"))
-            assert summary() == {"average":4.0,"vote_count":2}  # independent exhibition
+            assert summary() == {"average":4.0,"vote_count":2,"leaderboard_score":pytest.approx(25.5 / 7)}  # independent exhibition
             db.execute(text(upsert),{"user":"one","score":5}); db.execute(text(upsert),{"user":"one","score":5})
-            assert summary() == {"average":5.0,"vote_count":2}
+            assert summary() == {"average":5.0,"vote_count":2,"leaderboard_score":pytest.approx(27.5 / 7)}
             db.execute(text("update user_accounts set account_status='self_deactivated' where user_id='two'"))
-            assert summary()["vote_count"] == 1
+            assert summary() == {"average":5.0,"vote_count":1,"leaderboard_score":3.75}
             db.execute(text("update user_accounts set account_status='active' where user_id='two'"))
             assert summary()["vote_count"] == 2
             db.execute(text("insert into exhibition_blocks values('event','two')")); assert summary()["vote_count"] == 1
@@ -251,7 +251,7 @@ def test_relational_rating_uniqueness_counts_visibility_window_and_cascades() ->
             db.execute(text("update exhibition_submissions set status='pending'")); assert reason("one") == "restricted"
             db.execute(text("update exhibition_submissions set status='approved'"))
             db.execute(text("delete from exhibition_ratings where user_id='one'")); assert summary()["vote_count"] == 1
-            db.execute(text("delete from exhibition_submissions")); assert summary() == {"average":None,"vote_count":0}
+            db.execute(text("delete from exhibition_submissions")); assert summary() == {"average":None,"vote_count":0,"leaderboard_score":None}
     finally:
         engine.dispose()
 
