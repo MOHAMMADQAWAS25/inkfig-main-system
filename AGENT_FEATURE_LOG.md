@@ -5601,3 +5601,14 @@ Rating changes continue to update the leaderboard during voting.
 - Deployment: Main backend first, then frontend.
 - Git: feature/photography-ai-art in both repositories, targeting main.
 - Notes: Task INKFIG-PHOTOGRAPHY-AI-ART-001. Owner a7mad.ishaq.
+
+### 2026-12-08 - Apply approved category order
+
+- Request and changes: Photography, Digital Art, Hand Art, AI Art, Video, Animation, Other across both languages and all category selectors.
+- Repositories and files: Main-system work type query and frontend catalog, API cache handling, and tests.
+- API: Existing work types endpoint returns the approved order.
+- Database: Use the existing pending 028 category migration. Ordering requires no further migration.
+- Permissions and scope: Existing rules apply.
+- Frontend: Preserve the default All option where applicable.
+- Verification: Backend 219 passed, two skipped, mypy passed; frontend 126 Node checks, 477 Vitest checks and production build passed.
+- Deployment and Git: Approved main publication, backend first. Task INKFIG-PHOTOGRAPHY-AI-ART-001.

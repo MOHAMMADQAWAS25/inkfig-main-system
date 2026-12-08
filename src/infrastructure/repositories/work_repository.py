@@ -3,7 +3,7 @@ import math
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import delete, select, text
+from sqlalchemy import case, delete, select, text
 from src.infrastructure.repositories.work_exhibition_sql import work_exhibitions_sql, has_work_exhibition_sql
 from src.infrastructure.repositories.exhibition_rating_sql import work_rating_sql
 from sqlalchemy.exc import IntegrityError
@@ -37,6 +37,7 @@ from src.entities.work_video_rules import VIDEO_EXTENSIONS
 
 
 RETIRED_WORK_TYPE_CODES = ("audio", "games", "interactive", "vr-ar")
+WORK_TYPE_ORDER = ("photography", "digital-art", "hand-art", "ai-art", "video", "animation", "other")
 
 
 class SqlAlchemyWorkRepository:
@@ -130,7 +131,15 @@ class SqlAlchemyWorkRepository:
             await self._session.execute(
                 select(WorkTypeModel)
                 .where(WorkTypeModel.is_active.is_(True), WorkTypeModel.code.not_in(RETIRED_WORK_TYPE_CODES))
-                .order_by(WorkTypeModel.name_en)
+                .order_by(
+                    case(
+                        {code: index for index, code in enumerate(WORK_TYPE_ORDER)},
+                        value=WorkTypeModel.code,
+                        else_=len(WORK_TYPE_ORDER),
+                    ),
+                    WorkTypeModel.name_en,
+                    WorkTypeModel.code,
+                )
             )
         ).scalars()
         return [

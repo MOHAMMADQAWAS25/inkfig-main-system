@@ -12,3 +12,7 @@
 - Main backend: 219 tests passed, two skipped, and mypy passed. The seed passed an in-memory SQL insert and repeat-run smoke check.
 - Frontend: npm test and production build passed. Canonical list, bilingual keys and upload skeleton assertions cover both new types.
 - Next: Publish through the normal workflows, apply the backend migration before releasing the frontend, then verify the live work-types response.
+
+## Approved category order
+
+Photography, Digital Art, Hand Art, AI Art, Video, Animation, Other. Keep the reference API and cached frontend results in this order. Applies to homepage filters, upload, work editing, and the exhibition leaderboard filter in both languages. Backend smoke check verified exact order and retired-category exclusion. Full suites and frontend build passed. User explicitly approved the migration and frontend release after verification.
