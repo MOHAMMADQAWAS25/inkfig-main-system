@@ -35,7 +35,7 @@ def leaderboard_sql() -> str:
       e.event_at<=statement_timestamp() started,
       e.event_at<=statement_timestamp() and statement_timestamp()<e.event_ends_at voting_open,
       (select count(*) from ranked) total,
-      page.rank,page.work_id,page.average,page.vote_count,w.title,w.storage_path,
+      page.rank,page.work_id,page.average,page.vote_count,page.leaderboard_score,w.title,w.storage_path,
       {exhibition_media_sql("w.work_id", "e.exhibition_id")} watermark_prefix,
       p.full_name artist_name,p.avatar_object_path,
       t.name_en type_name_en,t.name_ar type_name_ar

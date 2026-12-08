@@ -18,6 +18,7 @@ class LeaderboardItem(BaseModel):
     type_name_ar: str
     average: float
     vote_count: int
+    leaderboard_score: float
 
 
 class ExhibitionLeaderboard(BaseModel):

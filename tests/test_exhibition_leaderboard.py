@@ -49,6 +49,7 @@ def test_leaderboard_ranks_before_pagination_and_excludes_invalid_votes() -> Non
         assert [(r["work_id"], r["rank"], r["average"], r["vote_count"]) for r in rows] == [
             ("b", 1, 4.5, 2), ("a", 2, 5.0, 1),
         ]
+        assert [r["leaderboard_score"] for r in rows] == [26.5 / 7, 22.5 / 6]
         assert rows[0]["total"] == 5
         second = db.execute(sql, {"id": "e", "limit": 2, "cursor": 2}).mappings().all()
         assert [(r["work_id"], r["rank"], r["vote_count"]) for r in second] == [("c", 3, 2), ("d", 3, 4)]

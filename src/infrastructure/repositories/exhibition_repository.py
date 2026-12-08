@@ -38,7 +38,7 @@ class SqlAlchemyExhibitionRepository:
                 continue
             media = delivery_media(self.works, row["storage_path"], row.get("watermark_prefix"))
             items.append({key: row[key] for key in (
-                "rank", "work_id", "average", "vote_count", "title", "artist_name",
+                "rank", "work_id", "average", "vote_count", "leaderboard_score", "title", "artist_name",
                 "type_name_en", "type_name_ar",
             )} | {
                 "image_url": media["image_url"],

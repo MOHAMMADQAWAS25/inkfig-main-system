@@ -5612,3 +5612,64 @@ Rating changes continue to update the leaderboard during voting.
 - Frontend: Preserve the default All option where applicable.
 - Verification: Backend 219 passed, two skipped, mypy passed; frontend 126 Node checks, 477 Vitest checks and production build passed.
 - Deployment and Git: Approved main publication, backend first. Task INKFIG-PHOTOGRAPHY-AI-ART-001.
+
+
+## 2026-12-08 - Apply the approved exhibition leaderboard score pill
+
+### Request
+
+Apply the approved pill design to show the Bayesian score on each leaderboard row.
+
+### Changes
+
+- Select and return the score computed by PostgreSQL for ranking.
+- Preserve the existing leaderboard order, raw average, vote count, and gold, silver, and bronze rank styling.
+
+### Repositories
+
+- `inkfig-main-system`: exposes the numeric score used to rank entries.
+- `inkfig-user-FE`: displays the pill and outlines regular rows.
+
+### Files
+
+- `src/entities/dto/exhibition_leaderboard.py`: leaderboard score implementation.
+- `src/infrastructure/repositories/exhibition_leaderboard_sql.py`: leaderboard score implementation.
+- `src/infrastructure/repositories/exhibition_repository.py`: leaderboard score implementation.
+- `tests/test_exhibition_leaderboard.py`: regression coverage.
+- `docs/collaboration/tasks/INKFIG-LEADERBOARD-BAYESIAN-001.md`: release handoff.
+
+### API
+
+- `GET /api/v1/exhibitions/{exhibition_id}/leaderboard`: adds numeric `leaderboard_score` to each ranked entry. Existing fields and filters retain their meaning.
+
+### Database
+
+No migration required. The result comes from the existing ranking calculation.
+
+### Permissions and scope
+
+Existing backend eligibility and authorization checks still govern leaderboard entries and votes.
+
+### Frontend
+
+The companion frontend displays the score when it is available.
+
+### Verification
+
+- [passed] `python -m pytest -q --tb=short` — 219 passed, 2 skipped.
+- [passed] `python -m mypy src tests` — 113 files.
+- [passed] `git diff --check`.
+
+### Deployment
+
+Release the main API before the web frontend. No migration or configuration change is required.
+
+### Git
+
+- Branch: `feature/leaderboard-score-badge`
+- Commit: the commit containing this entry.
+- Push: feature branch publication. Production release pending.
+
+### Notes
+
+Display rounding does not affect the rank.
