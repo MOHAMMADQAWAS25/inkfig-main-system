@@ -44,6 +44,12 @@ class ExhibitionService:
             )
         return user_id
 
+    async def authorize_administrator(self, actor: UUID | None, action: str) -> UUID:
+        user = await self.authorize(actor, "exhibitions.manage")
+        if not await self.repository.is_administrator(user):
+            raise ExhibitionError(403, f"Only administrators may {action} exhibitions.")
+        return user
+
     async def list(
         self, limit: int, cursor: int, period: str = "all"
     ) -> ExhibitionPage:
@@ -87,14 +93,14 @@ class ExhibitionService:
     async def prepare_creation_logo(
         self, actor: UUID | None, data: LogoUploadInput
     ) -> dict[str, str]:
-        user = await self.authorize(actor, "exhibitions.manage")
+        user = await self.authorize_administrator(actor, "create")
         extension = "png" if data.mime_type == "image/png" else "webp"
         path = f"{uuid4()}/logo/{user}.{extension}"
         url, token = await self.storage.create_signed_upload(path)
         return {"object_path": path, "upload_url": url, "upload_token": token}
 
     async def create(self, actor: UUID | None, data: ExhibitionCreateInput) -> Exhibition:
-        user = await self.authorize(actor, "exhibitions.manage")
+        user = await self.authorize_administrator(actor, "create")
         path = data.logo_object_path
         identifier, _, _ = path.partition("/")
         try:
@@ -112,7 +118,7 @@ class ExhibitionService:
         data: ExhibitionInput,
         exhibition_id: UUID | None = None,
     ) -> Exhibition:
-        user = await self.authorize(actor, "exhibitions.manage")
+        user = await self.authorize_administrator(actor, "edit")
         return await self.repository.save(user, data, exhibition_id)
 
     async def submit(
@@ -122,9 +128,7 @@ class ExhibitionService:
         await self.repository.submit(exhibition_id, user, work_id)
 
     async def delete(self, actor: UUID | None, exhibition_id: UUID) -> None:
-        user = await self.authorize(actor, "exhibitions.manage")
-        if not await self.repository.is_administrator(user):
-            raise ExhibitionError(403, "Only administrators may delete exhibitions.")
+        await self.authorize_administrator(actor, "delete")
         await self.repository.delete(exhibition_id)
 
     async def submissions(
@@ -194,7 +198,7 @@ class ExhibitionService:
     async def prepare_banner(
         self, actor: UUID | None, exhibition_id: UUID, data: BannerUploadInput | LogoUploadInput
     ) -> dict[str, str]:
-        await self.authorize(actor, "exhibitions.manage")
+        await self.authorize_administrator(actor, "edit")
         await self.repository.get(exhibition_id)
         extension = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}[
             data.mime_type
@@ -207,7 +211,7 @@ class ExhibitionService:
     async def complete_banner(
         self, actor: UUID | None, exhibition_id: UUID, path: str, *, logo: bool = False
     ) -> None:
-        await self.authorize(actor, "exhibitions.manage")
+        await self.authorize_administrator(actor, "edit")
         await self.repository.get(exhibition_id)
         prefix = f"{exhibition_id}/logo/" if logo else f"{exhibition_id}/"
         if (

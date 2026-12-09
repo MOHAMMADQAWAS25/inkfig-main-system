@@ -20,6 +20,7 @@ from src.entities.repositories.works import WorkMediaProcessor, WorkStorage
 
 def service() -> tuple[ExhibitionService, AsyncMock]:
     repository = AsyncMock()
+    repository.is_administrator.return_value = True
     return ExhibitionService(
         cast(ExhibitionRepository, repository),
         cast(WorkStorage, AsyncMock()),
@@ -114,7 +115,7 @@ async def test_unauthenticated_or_unprivileged_users_cannot_create() -> None:
 
 
 @pytest.mark.asyncio
-async def test_managers_may_edit_exhibitions_created_by_someone_else() -> None:
+async def test_administrators_may_edit_exhibitions_created_by_someone_else() -> None:
     app, repo = service()
     actor, exhibition = uuid4(), uuid4()
     repo.allowed.return_value = True
@@ -249,3 +250,30 @@ async def test_create_exhibition_checks_logo_owner_and_validates_before_saving()
     edit = data()
     await app.save(user, edit, exhibition_id)
     repo.save.assert_awaited_once_with(user, edit, exhibition_id)
+
+
+@pytest.mark.asyncio
+async def test_supervisor_can_review_but_cannot_modify_exhibitions() -> None:
+    app, repo = service()
+    repo.allowed.return_value = True
+    repo.is_administrator.return_value = False
+    actor, exhibition, submission = uuid4(), uuid4(), uuid4()
+    request = ExhibitionCreateInput(
+        **data().model_dump(), logo_object_path=f"{exhibition}/logo/{actor}.png"
+    )
+
+    for operation in (
+        lambda: app.create(actor, request),
+        lambda: app.save(actor, data(), exhibition),
+        lambda: app.delete(actor, exhibition),
+        lambda: app.complete_banner(actor, exhibition, f"{exhibition}/banner.png"),
+    ):
+        with pytest.raises(ExhibitionError) as caught:
+            await operation()
+        assert caught.value.status == 403
+    repo.save.assert_not_awaited()
+    repo.delete.assert_not_awaited()
+    repo.banner.assert_not_awaited()
+
+    await app.review(actor, exhibition, submission, ReviewInput(status="approved"))
+    repo.review.assert_awaited_once_with(exhibition, submission, actor, "approved", None)

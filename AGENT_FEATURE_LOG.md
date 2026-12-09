@@ -5862,3 +5862,25 @@ Released directly to `inkfig-main-system-api` in eu-west-1. Verified active pack
 ### Notes
 
 Existing feed snapshots retain their saved order until refreshed or expired.
+
+## 2026-12-09 - Restrict exhibition administration to administrator roles
+
+### Request and changes
+
+Supervisors retain submission review access. Only Admins and System Administrators can create, edit or delete exhibitions. The backend applies the same role check to banner and logo changes.
+
+### Repositories and files
+
+inkfig-main-system exhibition service and authorization tests. inkfig-user-FE exhibition page and regression tests.
+
+### API, database and permissions
+
+Uses the existing administrator role check and exhibitions.manage. No migration required.
+
+### Verification
+
+Added backend authorization regression coverage. Pytest and mypy are blocked by the missing local Python 3.12 interpreter.
+
+### Deployment and Git
+
+Branch fix/restrict-exhibition-editing. Task INKFIG-SUPERVISOR-EXHIBITION-EDITING-001. Production publication pending.
