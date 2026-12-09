@@ -5942,6 +5942,36 @@ Main API Lambda updated directly. No migration or configuration changes.
 
 Prior verified Lambda artifact remains available for rollback.
 
+## 2026-12-09 - Retain approved removals in My submissions
+
+### Request
+
+Keep approved exhibition removals in the participant's submissions history with their reasons.
+
+### Changes
+
+The owner-only submissions query includes approved withdrawal audit records as deleted entries. The audit decision time supplies the archived row date. Current submissions and archived records share pagination.
+
+### Repositories and files
+
+inkfig-main-system exhibition repository and exhibition database workflow test. inkfig-user-FE consumes the existing submissions endpoint.
+
+### API, database, permissions and scope
+
+Existing submissions endpoint and audit table. No migration required. Archived rows are limited to the authenticated participant and excluded from public and manager lists.
+
+### Frontend
+
+Deploy the main backend before verifying the frontend's Deleted state with real data.
+
+### Verification
+
+222 pytest tests passed, 2 optional integration tests skipped, and mypy and git diff checks passed.
+
+### Deployment and Git
+
+Standard main backend workflow. Branch main, commit containing this entry. Production verification pending.
+
 ## 2026-12-09 - Require new uploads for exhibition participation
 
 ### Request

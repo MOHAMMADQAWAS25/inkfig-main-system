@@ -311,15 +311,30 @@ class SqlAlchemyExhibitionRepository:
             if scope == "mine"
             else "true"
         )
+        source = "exhibition_submissions"
+        if scope == "mine":
+            source = """(
+                select submission_id, exhibition_id, work_id, user_id, status,
+                       rejection_reason, created_at, withdrawal_status,
+                       withdrawal_reason, withdrawal_requested_at, withdrawal_review_reason
+                from exhibition_submissions
+                where exhibition_id=:id and user_id=cast(:viewer as uuid)
+                union all
+                select submission_id, exhibition_id, work_id, user_id, 'deleted',
+                       null, reviewed_at, null, reason, null, review_reason
+                from exhibition_withdrawal_audits
+                where exhibition_id=:id and user_id=cast(:viewer as uuid) and decision='approved'
+            )"""
         rows = (
             (
                 await self.session.execute(
                     text(f"""
             select s.*,w.title,w.description,w.storage_path,t.name_en type_name_en,t.name_ar type_name_ar,p.full_name artist_name,
-                   {rating_state_sql()} as rating,
+                   case when s.status='deleted' then '{{}}'::jsonb
+                        else {rating_state_sql()} end as rating,
                    coalesce({exhibition_media_sql("s.work_id", "s.exhibition_id")},
                             {exhibition_media_sql("s.work_id")}) as watermark_prefix,
-                   p.avatar_object_path as artist_avatar_path from exhibition_submissions s
+                   p.avatar_object_path as artist_avatar_path from {source} s
             join works w on w.work_id=s.work_id join user_profiles p on p.user_id=s.user_id
             join work_types t on t.type_id=w.type_id
             join user_accounts a on a.user_id=s.user_id
