@@ -5941,3 +5941,73 @@ Main API Lambda updated directly. No migration or configuration changes.
 ### Notes
 
 Prior verified Lambda artifact remains available for rollback.
+
+## 2026-12-09 - Require new uploads for exhibition participation
+
+### Request
+
+Remove assignment of existing profile artwork and keep participation through a new upload from the exhibition.
+
+### Changes
+
+- Replace the web assignment actions with the existing exhibition Participate entry point.
+- Bind the exhibition at draft creation and create one pending submission during publication for images and videos.
+- Validate participation and make repeat publication safe for the same exhibition draft.
+- Preserve normal uploads, previous submissions, review decisions and gallery timing.
+
+### Repositories
+
+- `inkfig-main-system`: Add the migration and enforce upload-only submissions.
+- `inkfig-user-FE`: Remove assignment and send exhibition context in image and video uploads.
+
+### Files
+
+- `migrations/20261209_029_exhibition_upload_target.sql`: Persist the original exhibition target.
+- `src/infrastructure/repositories/work_repository.py` and `exhibition_repository.py`: Check participation, lock the relevant rows and publish with a pending submission.
+- `src/interface/api/routes/exhibitions.py`: Remove standalone assignment.
+- `tests/test_exhibition_database.py` and `tests/test_exhibitions.py`: Verify participation and reject the retired action.
+- `docs/collaboration/tasks/INKFIG-EXHIBITION-UPLOAD-ONLY-001.md`: Record contracts and release order.
+
+### API
+
+- `POST /api/v1/works/uploads` accepts optional `exhibition_id`.
+- `POST /api/v1/works/{work_id}/publish` uses the stored draft target and atomically creates the pending submission. It returns 204 when that same draft was already published.
+- `GET /api/v1/exhibitions/eligible` supports exhibition eligibility without a published work filter.
+- Standalone `POST /api/v1/exhibitions/{exhibition_id}/submissions` is removed. The existing GET, review and withdrawal routes still apply.
+- Database-backed checks reject missing exhibitions, closed participation, blocked or unauthorized users and full capacity.
+
+### Database
+
+- Migration: `20261209_029_exhibition_upload_target.sql` in `inkfig-main-system`.
+- Adds nullable `works.upload_exhibition_id` without a backfill or new index. The original ID remains on an abandoned draft after exhibition deletion so the draft cannot publish as ordinary artwork.
+- The existing unique exhibition/work submission constraint is retained. To roll back schema, restore compatible code before removing the column and account for drafts created on the new version.
+
+### Permissions and scope
+
+- `works.upload` plus the current database-backed `exhibitions.participate` permission is required for exhibition uploads.
+- Each user finalizes only their own draft. The API verifies the window, block and 10-work limit. Review permissions are preserved.
+
+### Frontend
+
+- English and Arabic web artwork menus omit assignment. Participate opens the upload page, which submits one file and shows pending confirmation. Retries use the original draft.
+
+### Verification
+
+- [passed] python -m pytest -q (222 passed, 2 skipped)
+- [passed] python -m mypy src tests
+- [passed] Local PostgreSQL workflow and migration verification
+- [passed] git diff --check
+
+### Deployment
+
+Apply the main SQL migration, then deploy the main API and web frontend. No production rollout in this ticket.
+
+### Git
+
+- Branch: `feature/exhibition-upload-only`
+- Commit: `35490df`
+- Push: successful
+
+### Notes
+
+The Flutter app still contains the retired assignment action. Coordinate older-client behavior before production rollout.
