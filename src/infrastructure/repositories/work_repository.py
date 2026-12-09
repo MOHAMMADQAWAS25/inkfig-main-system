@@ -1,4 +1,5 @@
 from src.infrastructure.repositories.exhibition_media import delivery_media, exhibition_media_sql
+import logging
 import math
 from datetime import UTC, datetime
 from uuid import UUID
@@ -37,6 +38,9 @@ from src.infrastructure.repositories.exhibition_repository import SqlAlchemyExhi
 from src.infrastructure.repositories.work_tag_repository import SqlAlchemyWorkTagRepository
 from src.entities.exceptions.works import WorkVideoIndexUnavailableError
 from src.entities.work_video_rules import VIDEO_EXTENSIONS
+
+
+logger = logging.getLogger(__name__)
 
 
 RETIRED_WORK_TYPE_CODES = ("audio", "games", "interactive", "vr-ar")
@@ -610,7 +614,33 @@ class SqlAlchemyWorkRepository:
         if deleted_id is None:
             await self._session.rollback()
             return False
+        notify_owner = target.owner_user_id != moderator_id
+        if notify_owner:
+            # A foreign key to the artwork would make the notification disappear on deletion.
+            await self._session.execute(
+                text("""
+                    insert into notifications (
+                        recipient_user_id, actor_user_id, event_type,
+                        work_title_snapshot, decision_reason, decision_key
+                    )
+                    values (:owner, :moderator, 'work_deleted', :title, :reason, :key)
+                """),
+                {
+                    "owner": target.owner_user_id,
+                    "moderator": moderator_id,
+                    "title": target.title,
+                    "reason": reason,
+                    "key": f"work_deleted:{target.work_id}",
+                },
+            )
         await self._session.commit()
+        if not notify_owner:
+            return True
+        try:
+            await publish_notifications_changed(self._session, target.owner_user_id)
+        except Exception:
+            await self._session.rollback()
+            logger.exception("Live moderated artwork notification delivery failed")
         return True
 
     async def save_embedding(
