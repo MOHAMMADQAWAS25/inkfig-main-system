@@ -46,6 +46,8 @@ class FakeWorkRepository:
         self.created: tuple[UUID, UUID, str] | None = None
         self.path: str | None = None
         self.published = False
+        self.photo_keys: dict[tuple[UUID, UUID], UUID] = {}
+        self.photo_states: dict[UUID, WorkUploadState] = {}
         self.listed_type_code: str | None = None
         self.listed_viewer_id: UUID | None = None
         self.listed_owner_id: UUID | None = None
@@ -78,13 +80,23 @@ class FakeWorkRepository:
         data: CreateWorkUploadRequest,
         bucket: str,
         path: str,
-    ) -> None:
-        del data, bucket
+    ) -> bool:
+        if data.photo_upload_key is not None:
+            key = (owner_id, data.photo_upload_key)
+            if key in self.photo_keys:
+                return False
+            self.photo_keys[key] = work_id
+            self.photo_states[work_id] = WorkUploadState(path)
         self.created = (work_id, owner_id, path)
         self.path = path
+        return True
+
+    async def find_photo_upload(self, owner_id: UUID, key: UUID) -> UUID | None:
+        return self.photo_keys.get((owner_id, key))
 
     async def publish(self, work_id: UUID, owner_id: UUID) -> bool:
-        del work_id, owner_id
+        if state := self.photo_states.get(work_id):
+            self.photo_states[work_id] = WorkUploadState(state.path, published=True)
         self.published = True
         return True
 
@@ -97,7 +109,10 @@ class FakeWorkRepository:
         return await self.publish(work_id, owner_id)
 
     async def upload_state(self, work_id: UUID, owner_id: UUID) -> WorkUploadState | None:
-        del work_id, owner_id
+        if work_id in self.photo_states:
+            return self.photo_states[work_id] if work_id in {
+                value for (owner, _), value in self.photo_keys.items() if owner == owner_id
+            } else None
         return WorkUploadState(self.path) if self.path is not None else None
 
     async def list_published(
@@ -811,3 +826,41 @@ def test_requested_artwork_input_limits() -> None:
         ):
             with pytest.raises(ValidationError):
                 model.model_validate({**payload, **invalid})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("for_exhibition", [False, True])
+async def test_photo_retry_reuses_owner_draft_and_reconciles_storage(for_exhibition: bool) -> None:
+    repository = FakeWorkRepository()
+    storage = FakeWorkStorage(exists=False)
+    service = WorkService(repository, storage, "works")
+    owner = uuid4()
+    request = upload_request().model_copy(update={
+        "photo_upload_key": uuid4(), "exhibition_id": uuid4() if for_exhibition else None,
+    })
+    first = await service.prepare_upload(owner, request)
+    retry = await service.prepare_upload(owner, request)
+    assert retry.work_id == first.work_id
+    assert retry.upload_url == first.upload_url
+    assert retry.photo_state is None
+    assert len(repository.photo_keys) == 1
+
+    recovery = request.model_copy(update={"photo_draft_id": first.work_id})
+    with pytest.raises(WorkNotFoundError):
+        await service.prepare_upload(uuid4(), recovery)
+    with pytest.raises(WorkNotFoundError):
+        await service.prepare_upload(owner, request.model_copy(update={"photo_draft_id": uuid4()}))
+
+    storage.exists = True
+    retry = await service.prepare_upload(owner, recovery)
+    assert retry.work_id == first.work_id
+    assert retry.photo_state == "uploaded"
+    assert retry.upload_url == ""
+    await service.publish(first.work_id, owner)
+    storage.exists = False
+    await service.publish(first.work_id, owner)
+    assert (await service.prepare_upload(owner, request)).photo_state == "published"
+
+    other_owner = await service.prepare_upload(uuid4(), request)
+    assert other_owner.work_id != first.work_id
+    assert other_owner.photo_state is None

@@ -6219,3 +6219,14 @@ See INKFIG-INPUT-LIMITS-001 for local checks and rollout status.
 ### Deployment and Git
 
 Branch fix/requested-input-limits. Production publication pending explicit approval for the database migration.
+
+
+## 2026-12-09 - Reconcile interrupted photo uploads
+
+### Request and changes
+
+Enforce a unique owner and photo upload key in PostgreSQL. Reconcile the existing draft and storage object on retry, renew its signed URL when needed, and acknowledge an already-published keyed photo. Keep existing upload and exhibition authorization checks.
+
+### Verification and deployment
+
+See INKFIG-BACKGROUND-PHOTO-UPLOAD-001 for backend verification. Local branch feat/background-photo-uploads. Release order after separate approval: apply Main System migration 20261209_033_add_photo_upload_key.sql, deploy and verify Main System, then deploy the frontend. No production action taken.

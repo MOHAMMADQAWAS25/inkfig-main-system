@@ -2,7 +2,7 @@ import asyncio
 import logging
 from collections.abc import Callable
 from datetime import datetime
-from typing import ClassVar
+from typing import ClassVar, Literal
 from uuid import UUID, uuid4
 
 from src.app.services.feed_cursor import (
@@ -134,11 +134,15 @@ class WorkService:
         self, user_id: UUID, data: CreateWorkUploadRequest
     ) -> WorkUploadResponse:
         video_extension = VIDEO_EXTENSIONS.get(data.mime_type)
+        if video_extension and data.photo_upload_key is not None:
+            raise UnsupportedWorkFileError
         if video_extension and data.file_size > MAX_VIDEO_BYTES:
             raise InvalidWorkVideoError
         extension = video_extension or self.ALLOWED.get(data.mime_type)
         if extension is None:
             raise UnsupportedWorkFileError
+        if data.photo_draft_id is not None and data.photo_upload_key is not None:
+            return await self._recover_photo_upload(user_id, data.photo_upload_key, data.photo_draft_id)
         work_id = uuid4()
         path = f"{user_id}/{work_id}{extension}"
         staged_videos = self._staged_videos if video_extension else None
@@ -147,9 +151,11 @@ class WorkService:
             if data.poster_size is None:
                 raise WorkVideoPosterRequiredError
             path = f"{R2_VIDEO_PREFIX}{path}"
-        await self._repository.create_draft(
+        created = await self._repository.create_draft(
             work_id, user_id, data, R2_PUBLISHED_BUCKET if r2_upload else self._bucket, path,
         )
+        if created is False and data.photo_upload_key is not None:
+            return await self._recover_photo_upload(user_id, data.photo_upload_key)
         poster_upload_url = None
         if staged_videos is not None and data.poster_size is not None:
             upload_url = await staged_videos.create_video_upload(path, data.mime_type, data.file_size)
@@ -165,6 +171,24 @@ class WorkService:
             work_id=work_id, object_path=path, upload_url=upload_url,
             upload_token=token, poster_upload_url=poster_upload_url,
             upload_format="raw" if r2_upload else "multipart",
+        )
+
+    async def _recover_photo_upload(
+        self, user_id: UUID, key: UUID, expected_id: UUID | None = None,
+    ) -> WorkUploadResponse:
+        work_id = await self._repository.find_photo_upload(user_id, key)
+        if work_id is None or (expected_id is not None and work_id != expected_id):
+            raise WorkNotFoundError
+        upload = await self._repository.upload_state(work_id, user_id)
+        if upload is None:
+            raise WorkNotFoundError
+        state: Literal["uploaded", "published"] | None = "published" if upload.published else None
+        if state is None and await self._storage.object_exists(upload.path):
+            state = "uploaded"
+        url, token = ("", "") if state else await self._storage.create_signed_upload(upload.path)
+        return WorkUploadResponse(
+            work_id=work_id, object_path=upload.path, upload_url=url, upload_token=token,
+            photo_state=state,
         )
 
     async def publish(self, work_id: UUID, user_id: UUID) -> None:

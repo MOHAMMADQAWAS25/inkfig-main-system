@@ -43,6 +43,8 @@ class CreateWorkUploadRequest(BaseModel):
     file_name: str = Field(min_length=1, max_length=255)
     mime_type: str
     file_size: int = Field(gt=0, le=10_485_760)
+    photo_upload_key: UUID | None = None
+    photo_draft_id: UUID | None = None
     poster_size: int | None = Field(default=None, gt=0, le=MAX_VIDEO_POSTER_BYTES)
 
     @field_validator("title")
@@ -55,6 +57,8 @@ class CreateWorkUploadRequest(BaseModel):
 
     @model_validator(mode="after")
     def links_must_be_unique(self) -> "CreateWorkUploadRequest":
+        if self.photo_draft_id is not None and self.photo_upload_key is None:
+            raise ValueError("A photo upload key is required to recover a draft.")
         urls = [str(link.url) for link in self.links]
         if len(urls) != len(set(urls)):
             raise ValueError("Work links must be unique.")
@@ -115,6 +119,7 @@ class WorkUploadResponse(BaseModel):
     upload_token: str
     poster_upload_url: str | None = None
     upload_format: Literal["multipart", "raw"] = "multipart"
+    photo_state: Literal["uploaded", "published"] | None = None
 
 
 class WorkResponse(BaseModel):

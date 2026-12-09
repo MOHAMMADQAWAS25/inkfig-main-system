@@ -7,6 +7,7 @@ from uuid import UUID
 from sqlalchemy import and_, case, delete, or_, select, text
 from src.infrastructure.repositories.work_exhibition_sql import work_exhibitions_sql, has_work_exhibition_sql
 from src.infrastructure.repositories.exhibition_rating_sql import work_rating_sql
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -164,7 +165,7 @@ class SqlAlchemyWorkRepository:
         data: CreateWorkUploadRequest,
         bucket: str,
         path: str,
-    ) -> None:
+    ) -> bool:
         exists = await self._session.scalar(
             select(WorkTypeModel.type_id).where(
                 WorkTypeModel.type_id == data.type_id,
@@ -176,24 +177,35 @@ class SqlAlchemyWorkRepository:
             from src.entities.exceptions.works import WorkTypeNotFoundError
 
             raise WorkTypeNotFoundError
+        values = dict(
+            work_id=work_id,
+            owner_user_id=owner_id,
+            type_id=data.type_id,
+            title=data.title.strip(),
+            description=data.description.strip(),
+            storage_bucket=bucket,
+            storage_path=path,
+            mime_type=data.mime_type,
+            file_size=data.file_size,
+            status="draft",
+            upload_exhibition_id=data.exhibition_id,
+            photo_upload_key=data.photo_upload_key,
+        )
+        if data.photo_upload_key is not None:
+            inserted = await self._session.scalar(
+                insert(WorkModel).values(**values).on_conflict_do_nothing(
+                    index_elements=[WorkModel.owner_user_id, WorkModel.photo_upload_key],
+                    index_where=WorkModel.photo_upload_key.is_not(None),
+                ).returning(WorkModel.work_id)
+            )
+            if inserted is None:
+                await self._session.rollback()
+                return False
         if data.exhibition_id is not None:
             await self._exhibitions.validate_upload(data.exhibition_id, owner_id)
-        self._session.add(
-            WorkModel(
-                work_id=work_id,
-                owner_user_id=owner_id,
-                type_id=data.type_id,
-                title=data.title.strip(),
-                description=data.description.strip(),
-                storage_bucket=bucket,
-                storage_path=path,
-                mime_type=data.mime_type,
-                file_size=data.file_size,
-                status="draft",
-                upload_exhibition_id=data.exhibition_id,
-            )
-        )
-        await self._session.flush()
+        if data.photo_upload_key is None:
+            self._session.add(WorkModel(**values))
+            await self._session.flush()
         self._session.add_all(
             WorkLinkModel(
                 work_id=work_id,
@@ -204,6 +216,13 @@ class SqlAlchemyWorkRepository:
             for position, link in enumerate(data.links)
         )
         await self._session.commit()
+        return True
+
+    async def find_photo_upload(self, owner_id: UUID, key: UUID) -> UUID | None:
+        async with self._session.begin():
+            return await self._session.scalar(select(WorkModel.work_id).where(
+                WorkModel.owner_user_id == owner_id, WorkModel.photo_upload_key == key,
+            ))
 
     async def publish(self, work_id: UUID, owner_id: UUID) -> bool:
         model = await self._lock_upload(work_id, owner_id)
@@ -260,7 +279,10 @@ class SqlAlchemyWorkRepository:
                     WorkModel.work_id == work_id,
                     WorkModel.owner_user_id == owner_id,
                     or_(WorkModel.status == "draft", and_(
-                        WorkModel.status == "published", WorkModel.upload_exhibition_id.is_not(None),
+                        WorkModel.status == "published", or_(
+                            WorkModel.upload_exhibition_id.is_not(None),
+                            WorkModel.photo_upload_key.is_not(None),
+                        ),
                     )),
                 )
             )).one_or_none()

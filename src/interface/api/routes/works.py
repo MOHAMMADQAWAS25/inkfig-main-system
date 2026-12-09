@@ -184,6 +184,8 @@ async def prepare_upload(
 ) -> WorkUploadResponse:
     try:
         return await service.prepare_upload(user, request)
+    except WorkNotFoundError as e:
+        raise HTTPException(404, "Work not found.") from e
     except WorkTypeNotFoundError as e:
         raise HTTPException(422, "The selected work type is unavailable.") from e
     except InvalidWorkVideoError as e:
