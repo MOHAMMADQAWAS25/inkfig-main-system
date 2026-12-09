@@ -263,12 +263,13 @@ async def test_real_database_exhibition_workflow() -> None:
                     await repository.review_withdrawal(
                         exhibition_id, submission, manager, "approved", None
                     )
-                    assert (
-                        await repository.submissions(
-                            exhibition_id, student, "mine", 20, 0
-                        )
-                        == []
-                    )
+                    history = await repository.submissions(exhibition_id, student, "mine", 20, 0)
+                    assert [(item.submission_id, item.status, item.withdrawal_reason) for item in history] == [
+                        (submission, "deleted", "A new reason")
+                    ]
+                    assert await repository.submissions(exhibition_id, manager, "manage", 20, 0) == []
+                    assert await repository.submissions(exhibition_id, manager, "mine", 20, 0) == []
+                    assert await repository.submissions(exhibition_id, None, "public", 20, 0) == []
                     assert (
                         await session.scalar(
                             text("select count(*) from works where work_id=:work"),
@@ -290,11 +291,11 @@ async def test_real_database_exhibition_workflow() -> None:
                         is not None
                     )
                     await repository.submit(exhibition_id, student, work)
-                    temporary = (
-                        await repository.submissions(
-                            exhibition_id, student, "mine", 20, 0
-                        )
-                    )[0]
+                    temporary, archived = await repository.submissions(
+                        exhibition_id, student, "mine", 20, 0
+                    )
+                    assert temporary.status == "pending"
+                    assert archived.submission_id == submission
                     await repository.withdraw(
                         exhibition_id, temporary.submission_id, student, None
                     )
@@ -302,7 +303,7 @@ async def test_real_database_exhibition_workflow() -> None:
                         await repository.submissions(
                             exhibition_id, student, "mine", 20, 0
                         )
-                        == []
+                        == history
                     )
                     await repository.submit(exhibition_id, student, work)
                     submission = (
