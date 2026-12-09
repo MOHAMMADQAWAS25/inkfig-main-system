@@ -6219,3 +6219,65 @@ See INKFIG-INPUT-LIMITS-001 for local checks and rollout status.
 ### Deployment and Git
 
 Branch fix/requested-input-limits. Production publication pending explicit approval for the database migration.
+
+
+## 2026-12-09 - Restrict WebSocket updates to counters and notification toasts
+
+### Request
+
+Keep live counters and notification toasts and remove WebSocket-triggered list reloads, including duplicate exhibition artwork requests.
+
+### Changes
+
+- Separate newly received notifications from read-state updates.
+- Refresh only badges and toasts on WebSocket signals.
+- Preserve normal page loads, explicit actions, pagination, and the scheduled exhibition-start refresh.
+
+### Repositories
+
+- `inkfig-user-FE` limits the WebSocket-triggered reads.
+- `inkfig-main-system` scopes exhibition count events.
+- `inkfig-user-system` scopes reporting and notification read events.
+
+### Files
+
+- `src/infrastructure/integrations/notification_realtime.py` targets the exhibition badge signal to active verified exhibition managers and publishes decision notifications independently.
+- `src/infrastructure/repositories/exhibition_repository.py` suppresses badge events for changes that do not affect counts, and checks for affected rows before deleting an exhibition.
+- `tests/test_exhibition_live.py`, `tests/test_exhibition_delete.py` cover delivery and deletion.
+
+### API
+
+No API changes. The `exhibitions.changed` payload retains its existing shape.
+
+### Database
+
+No migration required
+
+### Permissions and scope
+
+- The backend authorizes notification access with `profile.read_own`, report badges with `reports.manage`, and exhibition badges with `exhibitions.manage`.
+- Notifications are recipient-scoped. Administrative events are sent to eligible managers.
+
+### Frontend
+
+Badges and toasts update across the web app. The exhibition gallery and queues, reports queue, and inbox load through their normal controls.
+
+### Verification
+
+- [passed] `python -m pytest -q --tb=short` ? 228 passed, 2 skipped.
+- [passed] `python -m mypy src tests` ? 114 files.
+- [not run] Production smoke test ? local testing only.
+
+### Deployment
+
+Deploy the web frontend before the User backend so it recognizes the new read-state signal. Deploy the Main backend in the same release. This ticket adds no migrations or configuration changes. Production rollout is pending.
+
+### Git
+
+- Branch: `fix/websocket-counters-only`
+- Commit: `80fa909`
+- Push: blocked by automatic approval review on private-source publication to the existing GitHub remote
+
+### Notes
+
+See `docs/collaboration/tasks/INKFIG-WEBSOCKET-COUNTERS-001.md` for the exact request contract and release status.

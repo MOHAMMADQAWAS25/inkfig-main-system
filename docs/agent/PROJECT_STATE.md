@@ -87,3 +87,5 @@ Do not run manual migrations/deployments or production fixtures without explicit
 3. Confirm human -> checkout/session mappings and integration owner for shared changes.
 4. On next implementation, inspect current source and relevant memory; update its handoff.
 5. Request explicit approval for manual migration/deploy/production mutation if needed.
+
+- WebSocket messages are restricted to counters and notification toasts on `fix/websocket-counters-only`. See the [task handoff](../collaboration/tasks/INKFIG-WEBSOCKET-COUNTERS-001.md). Production rollout is pending.
