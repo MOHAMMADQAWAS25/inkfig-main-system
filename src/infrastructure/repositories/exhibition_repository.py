@@ -128,6 +128,16 @@ class SqlAlchemyExhibitionRepository:
                 text("select logo_path from exhibitions where exhibition_id=:id"),
                 {"id": exhibition_id},
             )
+            counts_changed = await self.session.scalar(text("""
+                select exists (
+                    select 1 from exhibition_submissions s
+                    join works w on w.work_id=s.work_id
+                    join user_accounts a on a.user_id=s.user_id
+                    where s.exhibition_id=:id and w.status='published'
+                      and a.account_status='active'
+                      and (s.status='pending' or s.withdrawal_status='pending')
+                )
+            """), {"id": exhibition_id})
             for asset in (path, logo_path):
                 if asset:
                     await self.banners.delete_object(str(asset))
@@ -144,7 +154,8 @@ class SqlAlchemyExhibitionRepository:
         except Exception:
             await self.session.rollback()
             raise
-        await publish_exhibition_updates(self.session, exhibition_id)
+        if counts_changed:
+            await publish_exhibition_updates(self.session, exhibition_id)
 
     async def list_exhibitions(
         self, limit: int, cursor: int, period: str = "all"
@@ -396,7 +407,7 @@ class SqlAlchemyExhibitionRepository:
     ) -> None:
         await self.lock(exhibition_id)
         previous = (await self.session.execute(text(
-            "select user_id,status,rejection_reason from exhibition_submissions where exhibition_id=:id and submission_id=:submission"
+            "select user_id,status,rejection_reason,withdrawal_status from exhibition_submissions where exhibition_id=:id and submission_id=:submission"
         ), {"id": exhibition_id, "submission": submission_id})).mappings().first()
         if previous is None:
             raise ExhibitionError(404, "Submission not found.")
@@ -434,7 +445,13 @@ class SqlAlchemyExhibitionRepository:
         if changed:
             await self.decision_notification(exhibition_id, submission_id, actor, f"submission_{status}", reason, f"submission:{submission_id}:{status}:{found}")
         await self.session.commit()
-        await publish_exhibition_updates(self.session, exhibition_id, previous["user_id"], notification=changed)
+        counts_changed = previous["status"] == "pending" or (
+            status == "rejected" and previous["withdrawal_status"] == "pending"
+        )
+        await publish_exhibition_updates(
+            self.session, exhibition_id, previous["user_id"],
+            notification=changed, counts_changed=counts_changed,
+        )
 
     async def withdraw(
         self, exhibition_id: UUID, submission_id: UUID, actor: UUID, reason: str | None
@@ -565,7 +582,6 @@ class SqlAlchemyExhibitionRepository:
                 params,
             )
         await self.session.commit()
-        await publish_exhibition_updates(self.session, exhibition_id, user_id)
 
     async def blocks(
         self, exhibition_id: UUID, limit: int, cursor: int

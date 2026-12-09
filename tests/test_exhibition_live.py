@@ -22,7 +22,7 @@ def fixture(status: str = "pending") -> tuple[SqlAlchemyExhibitionRepository, As
     session = AsyncMock(spec=AsyncSession)
     result = MagicMock()
     owner = uuid4()
-    result.mappings.return_value.first.return_value = {"user_id": owner, "status": status, "rejection_reason": None, "withdrawal_requested_at": datetime.now(UTC)}
+    result.mappings.return_value.first.return_value = {"user_id": owner, "status": status, "rejection_reason": None, "withdrawal_status": None, "withdrawal_requested_at": datetime.now(UTC)}
     session.execute.return_value = result
     session.scalar.return_value = datetime.now(UTC)
     repo = SqlAlchemyExhibitionRepository(cast(AsyncSession, session), MagicMock(), MagicMock())
@@ -114,7 +114,7 @@ async def test_count_totals_and_scope_match_visible_review_queue() -> None:
 
 
 @pytest.mark.asyncio
-async def test_exhibition_signal_targets_only_verified_managers_or_owner() -> None:
+async def test_exhibition_signal_targets_only_verified_managers() -> None:
     from src.infrastructure.integrations.notification_realtime import (
         publish_exhibitions_changed,
     )
@@ -122,7 +122,17 @@ async def test_exhibition_signal_targets_only_verified_managers_or_owner() -> No
     session.execute.return_value = MagicMock()
     session.execute.return_value.scalars.return_value.all.return_value = []
     with patch("src.infrastructure.integrations.notification_realtime.get_settings", return_value=MagicMock(websocket_management_endpoint="https://example.test")):
-        await publish_exhibitions_changed(session, uuid4(), uuid4())
+        await publish_exhibitions_changed(session, uuid4())
     sql = str(session.execute.call_args.args[0])
     assert "exhibitions.manage" in sql
-    assert "email_verified_at is not null" in sql and "c.user_id=cast(:user as uuid)" in sql
+    assert "email_verified_at is not null" in sql and "c.user_id=cast(:user as uuid)" not in sql
+
+
+@pytest.mark.asyncio
+async def test_saved_decision_can_notify_without_refreshing_review_badge() -> None:
+    session = AsyncMock(spec=AsyncSession)
+    owner = uuid4()
+    with patch("src.infrastructure.integrations.notification_realtime.publish_exhibitions_changed", new_callable=AsyncMock) as counts, patch("src.infrastructure.integrations.notification_realtime.publish_notifications_changed", new_callable=AsyncMock) as notifications:
+        await publish_exhibition_updates(session, uuid4(), owner, notification=True, counts_changed=False)
+    counts.assert_not_awaited()
+    notifications.assert_awaited_once_with(session, owner)
