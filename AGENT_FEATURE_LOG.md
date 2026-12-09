@@ -6106,3 +6106,64 @@ Apply main migrations 029 and 030, deploy both Lambda APIs, then deploy the Clou
 ### Notes
 
 Older work origin is retained as-is. This change governs application reads and does not revoke direct storage URLs.
+
+## 2026-12-09 - Deploy exhibition upload and visibility changes
+
+### Request
+
+Synchronize all InkFig repositories, deploy the pending exhibition changes and apply pending migrations.
+
+### Changes
+
+- Activated upload-only exhibition participation and approved-and-started public visibility.
+- Released private history and previews for owners and authorized reviewers.
+- Deployed both AWS APIs and activated the web build directly in Cloudflare.
+
+### Repositories
+
+- `inkfig-main-system`: Main API source `464227a` and both SQL migrations.
+- `inkfig-user-system`: User API source `766cecf` for profile counts, reports and like notifications.
+- `inkfig-user-FE`: Web source `026e0ba` and Cloudflare version `f2da508d-4b86-44d5-a80b-31cb620c5399`.
+
+### Files
+
+- `docs/collaboration/tasks/INKFIG-EXHIBITION-VISIBILITY-RELEASE-001.md`: Record live versions and verification.
+- `docs/agent/PROJECT_STATE.md`: Record production completion.
+
+### API
+
+Existing public artwork routes apply the visibility rule. The private exhibition artwork preview requires submission access. The old assignment POST is retired.
+
+### Database
+
+- Applied `20261209_029_exhibition_upload_target.sql` and `20261209_030_gate_exhibition_artwork_visibility.sql`.
+- Main ledger 31/31 and user ledger 25/25. No pending migrations.
+
+### Permissions and scope
+
+Backend enforces owner and review scope. Public artwork requires approval and an exhibition that has started when the work has a recorded upload exhibition.
+
+### Frontend
+
+Exhibition participation uses a new upload. Public views and private previews use their corresponding APIs and preserve the submission history.
+
+### Verification
+
+- [passed] Frontend build and 635 checks
+- [passed] Main backend tests, 222 passed and two skipped, and user backend tests, 151 passed
+- [passed] Production API route and database ledger checks
+- [passed] Production Chromium first-paint, scroll and reload checks
+
+### Deployment
+
+Both Lambda APIs and the Cloudflare web application are active. Migrations ran before API deployment.
+
+### Git
+
+- Branch: `main`
+- Commit: `464227a`
+- Push: direct production release checkpoint
+
+### Notes
+
+Database-backed visibility applies to works with a recorded origin. Older works without a recorded origin retain their previous behavior.

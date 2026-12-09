@@ -4,6 +4,8 @@ Start with [instructions](../../AGENTS.md) and [active handoff](../collaboration
 
 ## Latest operational checkpoint
 
+2026-12-09: [Exhibition upload-only and public visibility release](../collaboration/tasks/INKFIG-EXHIBITION-VISIBILITY-RELEASE-001.md) verified live. Main migrations 029 and 030 applied.
+
 2026-12-09: Exhibition administration role checks in `217ce5b` are live on the main API. Supervisors retain review access. No migration required.
 
 2026-12-08: [Photography and AI Art](../collaboration/tasks/INKFIG-PHOTOGRAPHY-AI-ART-001.md) add two main work categories. Apply the main-system seed before releasing the filter UI.
