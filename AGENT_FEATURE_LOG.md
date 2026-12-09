@@ -6167,3 +6167,11 @@ Both Lambda APIs and the Cloudflare web application are active. Migrations ran b
 ### Notes
 
 Database-backed visibility applies to works with a recorded origin. Older works without a recorded origin retain their previous behavior.
+
+## 2026-12-09 - Revoke exhibition participation from elevated roles
+
+- Request: Remove exhibitions.participate from Supervisor, Admin and System Administrator.
+- Change: Migration 20261209_031_restrict_exhibition_participation.sql removes those grants. Existing upload-only submission, history and withdrawal endpoints use the grant. Existing submissions and review permissions stay intact.
+- Scope: inkfig-main-system and dependent inkfig-user-FE controls. Database migration approved by a7mad.ishaq.
+- Verification: isolated PostgreSQL grant and repeat-application checks, 222 pytest tests and mypy passed. Two integration tests skipped.
+- Git and deployment: fix/restrict-exhibition-participation-rollout. Publish backend first. See INKFIG-EXHIBITION-PARTICIPATION-ROLE-001.
