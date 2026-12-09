@@ -65,10 +65,6 @@ class ExhibitionPage(BaseModel):
     next_cursor: int | None = None
 
 
-class SubmissionInput(BaseModel):
-    work_id: UUID
-
-
 class WithdrawalInput(BaseModel):
     reason: str | None = Field(default=None, max_length=2000)
 

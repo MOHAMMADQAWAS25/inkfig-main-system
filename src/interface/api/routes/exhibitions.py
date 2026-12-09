@@ -18,7 +18,6 @@ from src.entities.dto.exhibitions import (
     ExhibitionCreateInput,
     ExhibitionPage,
     ReviewInput,
-    SubmissionInput,
     SubmissionPage,
     WithdrawalInput,
 )
@@ -56,11 +55,9 @@ async def eligible_exhibitions(
     service: Service,
     actor: Actor,
     limit: int = Query(20, ge=1, le=50),
-    cursor: int = Query(0, ge=0, le=100000),
-    work_id: UUID | None = None,
-    exhibition_id: UUID | None = None,
+    cursor: int = Query(0, ge=0, le=100000),    exhibition_id: UUID | None = None,
 ) -> ExhibitionPage:
-    return await service.eligible(actor, limit, cursor, work_id, exhibition_id)
+    return await service.eligible(actor, limit, cursor, exhibition_id)
 
 
 @router.post("/logo-uploads")
@@ -92,13 +89,6 @@ async def edit_exhibition(
     exhibition_id: UUID, data: ExhibitionInput, service: Service, actor: Actor
 ) -> Exhibition:
     return await service.save(actor, data, exhibition_id)
-
-
-@router.post("/{exhibition_id}/submissions", status_code=204)
-async def submit(
-    exhibition_id: UUID, data: SubmissionInput, service: Service, actor: Actor
-) -> None:
-    await service.submit(actor, exhibition_id, data.work_id)
 
 
 @router.delete("/{exhibition_id}", status_code=204)

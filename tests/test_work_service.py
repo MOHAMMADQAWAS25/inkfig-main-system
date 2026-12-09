@@ -10,6 +10,7 @@ from src.entities.dto.feed import FeedCardResponse, FeedPosition
 from src.entities.dto.media import ImageMedia
 from src.entities.dto.works import (
     CreateWorkUploadRequest,
+    WorkUploadState,
     ModeratedWorkTarget,
     ModerateWorkDeletionRequest,
     UpdateWorkRequest,
@@ -95,9 +96,9 @@ class FakeWorkRepository:
         await self.save_embedding(work_id, embedding, model_name)
         return await self.publish(work_id, owner_id)
 
-    async def draft_path(self, work_id: UUID, owner_id: UUID) -> str | None:
+    async def upload_state(self, work_id: UUID, owner_id: UUID) -> WorkUploadState | None:
         del work_id, owner_id
-        return self.path
+        return WorkUploadState(self.path) if self.path is not None else None
 
     async def list_published(
         self,

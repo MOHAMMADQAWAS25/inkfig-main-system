@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 from uuid import UUID
@@ -27,8 +28,15 @@ class WorkLinkResponse(BaseModel):
     label: str | None = None
 
 
+@dataclass(frozen=True)
+class WorkUploadState:
+    path: str
+    published: bool = False
+
+
 class CreateWorkUploadRequest(BaseModel):
     type_id: UUID
+    exhibition_id: UUID | None = None
     title: str = Field(min_length=1, max_length=160)
     description: str = Field(default="", max_length=2000)
     links: list[WorkLinkRequest] = Field(default_factory=list, max_length=10)

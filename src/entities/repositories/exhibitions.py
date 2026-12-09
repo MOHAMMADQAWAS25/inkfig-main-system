@@ -25,7 +25,6 @@ class ExhibitionRepository(Protocol):
         user_id: UUID,
         limit: int,
         cursor: int,
-        work_id: UUID | None = None,
         exhibition_id: UUID | None = None,
     ) -> list[Exhibition]: ...
     async def allowed(self, user_id: UUID, permission: str) -> bool: ...
@@ -37,9 +36,6 @@ class ExhibitionRepository(Protocol):
         self, user_id: UUID, data: ExhibitionInput, exhibition_id: UUID | None,
         *, new_id: UUID | None = None, logo_path: str | None = None,
     ) -> Exhibition: ...
-    async def submit(
-        self, exhibition_id: UUID, user_id: UUID, work_id: UUID
-    ) -> None: ...
     async def submissions(
         self,
         exhibition_id: UUID,

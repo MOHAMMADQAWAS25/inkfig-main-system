@@ -6,7 +6,6 @@ from uuid import UUID
 import httpx
 from sqlalchemy import text
 from sqlalchemy.engine import RowMapping
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from src.infrastructure.repositories.exhibition_rating_sql import rating_state_sql
 
@@ -189,25 +188,14 @@ class SqlAlchemyExhibitionRepository:
         user_id: UUID,
         limit: int,
         cursor: int,
-        work_id: UUID | None = None,
         exhibition_id: UUID | None = None,
     ) -> list[Exhibition]:
         params = {
             "user": user_id,
-            "work": work_id,
             "id": exhibition_id,
             "limit": limit,
             "cursor": cursor,
         }
-        if work_id is not None:
-            owned = await self.session.scalar(
-                text(
-                    "select exists(select 1 from works where work_id=:work and owner_user_id=:user and status='published')"
-                ),
-                params,
-            )
-            if not owned:
-                raise ExhibitionError(404, "Select one of your published works.")
         rows = (
             (
                 await self.session.execute(
@@ -217,7 +205,6 @@ class SqlAlchemyExhibitionRepository:
             and e.event_at > now() and (cast(:id as uuid) is null or e.exhibition_id=:id)
             and not exists(select 1 from exhibition_blocks b where b.exhibition_id=e.exhibition_id and b.user_id=:user)
             and (select count(*) from exhibition_submissions s where s.exhibition_id=e.exhibition_id and s.user_id=:user and s.status in ('pending','approved')) < 10
-            and (cast(:work as uuid) is null or not exists(select 1 from exhibition_submissions s where s.exhibition_id=e.exhibition_id and s.work_id=:work))
             order by e.event_at,e.exhibition_id limit :limit offset :cursor
         """),
                     params,
@@ -270,12 +257,14 @@ class SqlAlchemyExhibitionRepository:
         if found is None:
             raise ExhibitionError(404, "Exhibition not found.")
 
-    async def submit(self, exhibition_id: UUID, user_id: UUID, work_id: UUID) -> None:
+    async def validate_upload(self, exhibition_id: UUID, user_id: UUID) -> None:
+        if not await self.allowed(user_id, "exhibitions.participate"):
+            raise ExhibitionError(403, "You do not have permission to perform this action.")
         await self.lock(exhibition_id)
-        params = {"id": exhibition_id, "user": user_id, "work": work_id}
+        params = {"id": exhibition_id, "user": user_id}
         opened = await self.session.scalar(
             text(
-                "select participation_opens_at <= now() and now() < participation_closes_at from exhibitions where exhibition_id=:id"
+                "select participation_opens_at <= clock_timestamp() and clock_timestamp() < least(participation_closes_at, event_at) from exhibitions where exhibition_id=:id"
             ),
             params,
         )
@@ -291,37 +280,20 @@ class SqlAlchemyExhibitionRepository:
             raise ExhibitionError(
                 403, "You are blocked from participating in this exhibition."
             )
-        owned = await self.session.scalar(
-            text(
-                "select work_id from works where work_id=:work and owner_user_id=:user and status='published' for share"
-            ),
-            params,
-        )
-        if not owned:
-            raise ExhibitionError(404, "Select one of your published works.")
-        duplicate = await self.session.scalar(
-            text(
-                "select exists(select 1 from exhibition_submissions where exhibition_id=:id and work_id=:work)"
-            ),
-            params,
-        )
-        if duplicate:
-            raise ExhibitionError(409, "This work has already been submitted.")
         await self.check_capacity(exhibition_id, user_id)
-        try:
-            await self.session.execute(
-                text(
-                    "insert into exhibition_submissions(exhibition_id,work_id,user_id) values(:id,:work,:user)"
-                ),
-                params,
-            )
-            await self.session.commit()
-        except IntegrityError as error:
-            await self.session.rollback()
-            raise ExhibitionError(
-                409, "This work has already been submitted."
-            ) from error
-        await publish_exhibition_updates(self.session, exhibition_id, user_id)
+
+    async def stage_upload_submission(self, exhibition_id: UUID, user_id: UUID, work_id: UUID) -> None:
+        await self.validate_upload(exhibition_id, user_id)
+        submission = await self.session.scalar(
+            text("""insert into exhibition_submissions(exhibition_id, work_id, user_id)
+                select upload_exhibition_id, work_id, owner_user_id from works
+                where work_id=:work and owner_user_id=:user
+                and upload_exhibition_id=:id and status='draft'
+                returning submission_id"""),
+            {"id": exhibition_id, "work": work_id, "user": user_id},
+        )
+        if submission is None:
+            raise ExhibitionError(409, "Start a new upload from the exhibition to participate.")
 
     async def submissions(
         self,

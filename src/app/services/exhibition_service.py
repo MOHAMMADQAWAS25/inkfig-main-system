@@ -67,12 +67,11 @@ class ExhibitionService:
         actor: UUID | None,
         limit: int,
         cursor: int,
-        work_id: UUID | None = None,
         exhibition_id: UUID | None = None,
     ) -> ExhibitionPage:
         user = await self.authorize(actor, "exhibitions.participate")
         rows = await self.repository.eligible(
-            user, limit + 1, cursor, work_id, exhibition_id
+            user, limit + 1, cursor, exhibition_id
         )
         return ExhibitionPage(
             items=rows[:limit],
@@ -120,12 +119,6 @@ class ExhibitionService:
     ) -> Exhibition:
         user = await self.authorize_administrator(actor, "edit")
         return await self.repository.save(user, data, exhibition_id)
-
-    async def submit(
-        self, actor: UUID | None, exhibition_id: UUID, work_id: UUID
-    ) -> None:
-        user = await self.authorize(actor, "exhibitions.participate")
-        await self.repository.submit(exhibition_id, user, work_id)
 
     async def delete(self, actor: UUID | None, exhibition_id: UUID) -> None:
         await self.authorize_administrator(actor, "delete")

@@ -2,13 +2,14 @@
 
 import os
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from src.entities.dto.exhibitions import ExhibitionError, ExhibitionInput
+from src.entities.dto.works import CreateWorkUploadRequest
 from src.infrastructure.config.settings import get_settings
 from src.infrastructure.integrations.supabase_storage import SupabaseWorkStorage
 from src.infrastructure.repositories.exhibition_repository import (
@@ -103,19 +104,17 @@ async def test_real_database_exhibition_workflow() -> None:
                     )
                     exhibition_id = exhibition.exhibition_id
                     assert exhibition.participation_open
-                    eligible = await repository.eligible(student, 20, 0, work)
+                    eligible = await repository.eligible(student, 20, 0)
                     assert exhibition_id in [item.exhibition_id for item in eligible]
                     assert await repository.eligible(
-                        student, 20, 0, None, exhibition_id
+                        student, 20, 0, exhibition_id
                     )
-                    with pytest.raises(ExhibitionError, match="published works"):
-                        await repository.eligible(manager, 20, 0, work)
                     historical = await repository.save(
                         manager,
                         ExhibitionInput(
                             name="Rollback-only past exhibition",
                             description="Never committed",
-                            event_at=now - timedelta(days=1),
+                            event_at=now - timedelta(days=2),
                             participation_opens_at=now - timedelta(days=3),
                             participation_closes_at=now - timedelta(days=2),
                         ),
@@ -131,13 +130,25 @@ async def test_real_database_exhibition_workflow() -> None:
                         item.exhibition_id for item in past
                     ]
                     assert exhibition_id not in [item.exhibition_id for item in past]
-                    await repository.submit(exhibition_id, student, work)
-                    assert (
-                        await repository.eligible(student, 20, 0, work, exhibition_id)
-                        == []
-                    )
-                    with pytest.raises(ExhibitionError, match="already been submitted"):
-                        await repository.submit(exhibition_id, student, work)
+                    work_repository = SqlAlchemyWorkRepository(session, works)
+
+                    async def new_upload() -> UUID:
+                        draft_id = uuid4()
+                        await work_repository.create_draft(
+                            draft_id, student,
+                            CreateWorkUploadRequest(
+                                type_id=type_id, exhibition_id=exhibition_id, title="Transaction-only art",
+                                file_name="art.jpg", mime_type="image/jpeg", file_size=100,
+                            ),
+                            settings.works_bucket, f"{student}/{draft_id}.jpg",
+                        )
+                        return draft_id
+
+                    with pytest.raises(ExhibitionError, match="Start a new upload"):
+                        await repository.stage_upload_submission(exhibition_id, student, work)
+                    work = await new_upload()
+                    assert await work_repository.publish(work, student)
+                    assert await work_repository.publish(work, student)
                     assert (
                         await repository.submissions(
                             exhibition_id, None, "public", 20, 0
@@ -189,19 +200,9 @@ async def test_real_database_exhibition_workflow() -> None:
                         exhibition_id, student, manager, "Exhibition rule violation"
                     )
                     assert (
-                        await repository.eligible(student, 20, 0, None, exhibition_id)
+                        await repository.eligible(student, 20, 0, exhibition_id)
                         == []
                     )
-                    # No banner is assigned to this rollback-only fixture, so
-                    # deletion exercises cascades without touching real storage.
-                    await repository.block(exhibition_id, student, manager, "Deletion cascade check")
-                    await repository.delete(exhibition_id)
-                    for table in ("exhibitions", "exhibition_submissions", "exhibition_blocks", "exhibition_withdrawal_audits"):
-                        assert await session.scalar(
-                            text(f"select count(*) from {table} where exhibition_id=:id"),
-                            {"id": exhibition_id},
-                        ) == 0
-                    assert await session.scalar(text("select count(*) from works where work_id=:id"), {"id": work}) == 1
                     assert (
                         await repository.submissions(
                             exhibition_id, None, "public", 20, 0
@@ -209,7 +210,7 @@ async def test_real_database_exhibition_workflow() -> None:
                         == []
                     )
                     with pytest.raises(ExhibitionError, match="blocked"):
-                        await repository.submit(exhibition_id, student, work)
+                        await repository.validate_upload(exhibition_id, student)
                     assert len(await repository.blocks(exhibition_id, 20, 0)) == 1
                     await repository.block(exhibition_id, student, manager, None)
                     assert (
@@ -229,7 +230,6 @@ async def test_real_database_exhibition_workflow() -> None:
                         await repository.withdraw(
                             exhibition_id, submission, student, None
                         )
-                    work_repository = SqlAlchemyWorkRepository(session, works)
                     with pytest.raises(ExhibitionError, match="Request removal"):
                         await work_repository.owned_storage_path(work, student)
                     await repository.withdraw(
@@ -289,7 +289,8 @@ async def test_real_database_exhibition_workflow() -> None:
                         await work_repository.owned_storage_path(work, student)
                         is not None
                     )
-                    await repository.submit(exhibition_id, student, work)
+                    work = await new_upload()
+                    assert await work_repository.publish(work, student)
                     temporary = (
                         await repository.submissions(
                             exhibition_id, student, "mine", 20, 0
@@ -304,7 +305,8 @@ async def test_real_database_exhibition_workflow() -> None:
                         )
                         == []
                     )
-                    await repository.submit(exhibition_id, student, work)
+                    work = await new_upload()
+                    assert await work_repository.publish(work, student)
                     submission = (
                         await repository.submissions(
                             exhibition_id, student, "mine", 20, 0
@@ -313,43 +315,23 @@ async def test_real_database_exhibition_workflow() -> None:
                     await repository.review(
                         exhibition_id, submission, manager, "approved", None
                     )
+                    overflow = await new_upload()
                     for _ in range(9):
-                        extra = uuid4()
-                        await session.execute(
-                            text("""insert into works(work_id,owner_user_id,type_id,title,storage_path,mime_type,file_size,status)
-                            values(:work,:user,:type,'Quota test',:path,'image/jpeg',100,'published')"""),
-                            {
-                                "work": extra,
-                                "user": student,
-                                "type": type_id,
-                                "path": f"{student}/{extra}.jpg",
-                            },
-                        )
-                        await repository.submit(exhibition_id, student, extra)
-                    assert (
-                        await repository.eligible(student, 20, 0, None, exhibition_id)
-                        == []
-                    )
-                    overflow = uuid4()
-                    await session.execute(
-                        text("""insert into works(work_id,owner_user_id,type_id,title,storage_path,mime_type,file_size,status)
-                        values(:work,:user,:type,'Overflow test',:path,'image/jpeg',100,'published')"""),
-                        {
-                            "work": overflow,
-                            "user": student,
-                            "type": type_id,
-                            "path": f"{student}/{overflow}.jpg",
-                        },
-                    )
+                        extra = await new_upload()
+                        assert await work_repository.publish(extra, student)
+                    assert await repository.eligible(student, 20, 0, exhibition_id) == []
                     with pytest.raises(ExhibitionError, match="at most 10"):
-                        await repository.submit(exhibition_id, student, overflow)
+                        await work_repository.publish(overflow, student)
+                    assert await session.scalar(
+                        text("select status from works where work_id=:work"), {"work": overflow},
+                    ) == "draft"
                     await repository.review(
                         exhibition_id, submission, manager, "rejected", "Theme mismatch"
                     )
                     assert await repository.eligible(
-                        student, 20, 0, overflow, exhibition_id
+                        student, 20, 0, exhibition_id
                     )
-                    await repository.submit(exhibition_id, student, overflow)
+                    assert await work_repository.publish(overflow, student)
                     with pytest.raises(ExhibitionError, match="at most 10"):
                         await repository.review(
                             exhibition_id, submission, manager, "approved", None
@@ -427,11 +409,21 @@ async def test_real_database_exhibition_workflow() -> None:
                         {"id": exhibition_id},
                     )
                     with pytest.raises(ExhibitionError, match="not open"):
-                        await repository.submit(exhibition_id, student, work)
+                        await repository.validate_upload(exhibition_id, student)
                     assert (
-                        await repository.eligible(student, 20, 0, None, exhibition_id)
+                        await repository.eligible(student, 20, 0, exhibition_id)
                         == []
                     )
+                    # No banner is assigned to this rollback-only fixture, so
+                    # deletion exercises cascades without touching real storage.
+                    await repository.block(exhibition_id, student, manager, "Deletion cascade check")
+                    await repository.delete(exhibition_id)
+                    for table in ("exhibitions", "exhibition_submissions", "exhibition_blocks", "exhibition_withdrawal_audits"):
+                        assert await session.scalar(
+                            text(f"select count(*) from {table} where exhibition_id=:id"),
+                            {"id": exhibition_id},
+                        ) == 0
+                    assert await session.scalar(text("select count(*) from works where work_id=:id"), {"id": work}) == 1
             finally:
                 await transaction.rollback()
     finally:

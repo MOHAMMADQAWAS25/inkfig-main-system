@@ -6,6 +6,7 @@ from src.entities.dto.feed import FeedCardResponse, FeedPosition
 from src.entities.dto.media import ImageMedia
 from src.entities.dto.works import (
     CreateWorkUploadRequest,
+    WorkUploadState,
     ModeratedWorkTarget,
     UpdateWorkRequest,
     WorkResponse,
@@ -38,7 +39,7 @@ class WorkRepository(Protocol):
         self, work_id: UUID, owner_id: UUID, media: ImageMedia,
         embedding: list[float], model_name: str,
     ) -> bool: ...
-    async def draft_path(self, work_id: UUID, owner_id: UUID) -> str | None: ...
+    async def upload_state(self, work_id: UUID, owner_id: UUID) -> WorkUploadState | None: ...
     async def list_published(
         self,
         viewer_id: UUID | None,

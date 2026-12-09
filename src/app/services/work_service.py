@@ -157,8 +157,13 @@ class WorkService:
         )
 
     async def publish(self, work_id: UUID, user_id: UUID) -> None:
-        path = await self._repository.draft_path(work_id, user_id)
-        if path is None or (
+        upload = await self._repository.upload_state(work_id, user_id)
+        if upload is None:
+            raise WorkNotFoundError
+        if upload.published:
+            return
+        path = upload.path
+        if (
             not path.startswith(R2_VIDEO_PREFIX) and not await self._storage.object_exists(path)
         ):
             raise WorkNotFoundError

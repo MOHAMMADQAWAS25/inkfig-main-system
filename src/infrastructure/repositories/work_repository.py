@@ -3,7 +3,7 @@ import math
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import case, delete, select, text
+from sqlalchemy import and_, case, delete, or_, select, text
 from src.infrastructure.repositories.work_exhibition_sql import work_exhibitions_sql, has_work_exhibition_sql
 from src.infrastructure.repositories.exhibition_rating_sql import work_rating_sql
 from sqlalchemy.exc import IntegrityError
@@ -17,6 +17,7 @@ from src.entities.dto.works import (
     UpdateWorkRequest,
     WorkResponse,
     WorkSearchResponse,
+    WorkUploadState,
     WorkTypeResponse,
 )
 from src.infrastructure.db.postgres.models.work import (
@@ -28,9 +29,11 @@ from src.infrastructure.db.postgres.models.work import (
     WorkTypeModel,
 )
 from src.infrastructure.integrations.notification_realtime import (
+    publish_exhibition_updates,
     publish_notifications_changed,
 )
 from src.infrastructure.integrations.supabase_storage import SupabaseWorkStorage
+from src.infrastructure.repositories.exhibition_repository import SqlAlchemyExhibitionRepository
 from src.infrastructure.repositories.work_tag_repository import SqlAlchemyWorkTagRepository
 from src.entities.exceptions.works import WorkVideoIndexUnavailableError
 from src.entities.work_video_rules import VIDEO_EXTENSIONS
@@ -43,6 +46,7 @@ WORK_TYPE_ORDER = ("photography", "digital-art", "hand-art", "ai-art", "video", 
 class SqlAlchemyWorkRepository:
     def __init__(self, session: AsyncSession, storage: SupabaseWorkStorage) -> None:
         self._session, self._storage = session, storage
+        self._exhibitions = SqlAlchemyExhibitionRepository(session, storage, storage)
 
     async def save_media(self, work_id: UUID, media: ImageMedia) -> None:
         await self._session.execute(
@@ -168,6 +172,8 @@ class SqlAlchemyWorkRepository:
             from src.entities.exceptions.works import WorkTypeNotFoundError
 
             raise WorkTypeNotFoundError
+        if data.exhibition_id is not None:
+            await self._exhibitions.validate_upload(data.exhibition_id, owner_id)
         self._session.add(
             WorkModel(
                 work_id=work_id,
@@ -180,6 +186,7 @@ class SqlAlchemyWorkRepository:
                 mime_type=data.mime_type,
                 file_size=data.file_size,
                 status="draft",
+                upload_exhibition_id=data.exhibition_id,
             )
         )
         await self._session.flush()
@@ -195,17 +202,18 @@ class SqlAlchemyWorkRepository:
         await self._session.commit()
 
     async def publish(self, work_id: UUID, owner_id: UUID) -> bool:
-        model = await self._session.scalar(
-            select(WorkModel).where(
-                WorkModel.work_id == work_id,
-                WorkModel.owner_user_id == owner_id,
-                WorkModel.status == "draft",
-            )
-        )
+        model = await self._lock_upload(work_id, owner_id)
         if model is None:
             return False
+        exhibition_id = model.upload_exhibition_id
+        if model.status == "published":
+            return exhibition_id is not None
+        if exhibition_id is not None:
+            await self._exhibitions.stage_upload_submission(exhibition_id, owner_id, work_id)
         model.status, model.published_at = "published", datetime.now(UTC)
         await self._session.commit()
+        if exhibition_id is not None:
+            await publish_exhibition_updates(self._session, exhibition_id, owner_id)
         return True
 
     async def publish_video(
@@ -213,18 +221,14 @@ class SqlAlchemyWorkRepository:
         embedding: list[float], model_name: str,
     ) -> bool:
         async with self._session.begin():
-            model = await self._session.scalar(
-                select(WorkModel).where(
-                    WorkModel.work_id == work_id,
-                    WorkModel.owner_user_id == owner_id,
-                    WorkModel.mime_type.in_(list(VIDEO_EXTENSIONS)),
-                    WorkModel.status.in_(["draft", "published"]),
-                ).with_for_update()
-            )
-            if model is None:
+            model = await self._lock_upload(work_id, owner_id)
+            if model is None or model.mime_type not in VIDEO_EXTENSIONS:
                 return False
             if model.status == "published":
                 return True
+            exhibition_id = model.upload_exhibition_id
+            if exhibition_id is not None:
+                await self._exhibitions.stage_upload_submission(exhibition_id, owner_id, work_id)
             model.media = media.model_dump(mode="json")
             model.status, model.published_at = "published", datetime.now(UTC)
             await self._session.flush()
@@ -232,17 +236,35 @@ class SqlAlchemyWorkRepository:
             tags = SqlAlchemyWorkTagRepository(self._session)
             if not await tags.classify_in_transaction(work_id, model_name):
                 raise WorkVideoIndexUnavailableError
+        if exhibition_id is not None:
+            await publish_exhibition_updates(self._session, exhibition_id, owner_id)
         return True
 
-    async def draft_path(self, work_id: UUID, owner_id: UUID) -> str | None:
+    async def _lock_upload(self, work_id: UUID, owner_id: UUID) -> WorkModel | None:
+        return await self._session.scalar(
+            select(WorkModel).where(
+                WorkModel.work_id == work_id,
+                WorkModel.owner_user_id == owner_id,
+                WorkModel.status.in_(["draft", "published"]),
+            ).with_for_update()
+        )
+
+    async def upload_state(self, work_id: UUID, owner_id: UUID) -> WorkUploadState | None:
         async with self._session.begin():
-            return await self._session.scalar(
-                select(WorkModel.storage_path).where(
+            row = (await self._session.execute(
+                select(WorkModel.storage_path, WorkModel.status, WorkModel.upload_exhibition_id).where(
                     WorkModel.work_id == work_id,
                     WorkModel.owner_user_id == owner_id,
-                    WorkModel.status == "draft",
+                    or_(WorkModel.status == "draft", and_(
+                        WorkModel.status == "published", WorkModel.upload_exhibition_id.is_not(None),
+                    )),
                 )
-            )
+            )).one_or_none()
+            if row is None:
+                return None
+            if row.status == "draft" and row.upload_exhibition_id is not None:
+                await self._exhibitions.validate_upload(row.upload_exhibition_id, owner_id)
+            return WorkUploadState(row.storage_path, row.status == "published")
 
     async def list_published(
         self,

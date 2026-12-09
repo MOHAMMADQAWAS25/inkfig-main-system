@@ -152,12 +152,12 @@ async def test_eligible_requires_current_participation_permission_and_paginates(
 ):
     app, repo = service()
     repo.allowed.return_value = True
-    actor, work, exhibition = uuid4(), uuid4(), uuid4()
+    actor, exhibition = uuid4(), uuid4()
     repo.eligible.return_value = []
-    page = await app.eligible(actor, 20, 40, work, exhibition)
+    page = await app.eligible(actor, 20, 40, exhibition)
     assert page.items == []
     repo.allowed.assert_awaited_once_with(actor, "exhibitions.participate")
-    repo.eligible.assert_awaited_once_with(actor, 21, 40, work, exhibition)
+    repo.eligible.assert_awaited_once_with(actor, 21, 40, exhibition)
 
 
 @pytest.mark.asyncio
@@ -188,14 +188,15 @@ async def test_private_status_sections_keep_owner_scope_and_independent_cursor()
     )
 
 
-@pytest.mark.asyncio
-async def test_submit_checks_permission_and_passes_authenticated_owner() -> None:
-    app, repo = service()
-    repo.allowed.return_value = True
-    actor, exhibition, work = uuid4(), uuid4(), uuid4()
-    await app.submit(actor, exhibition, work)
-    repo.allowed.assert_awaited_once_with(actor, "exhibitions.participate")
-    repo.submit.assert_awaited_once_with(exhibition, actor, work)
+def test_published_work_assignment_endpoint_is_removed() -> None:
+    from fastapi.testclient import TestClient
+
+    from src.main import create_app
+
+    response = TestClient(create_app()).post(
+        f"/api/v1/exhibitions/{uuid4()}/submissions", json={"work_id": str(uuid4())},
+    )
+    assert response.status_code == 405
 
 
 @pytest.mark.asyncio

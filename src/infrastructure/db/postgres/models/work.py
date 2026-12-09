@@ -43,6 +43,7 @@ class WorkModel(Base):
     mime_type: Mapped[str] = mapped_column(String(80), nullable=False)
     file_size: Mapped[int] = mapped_column(BigInteger, nullable=False)
     media: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    upload_exhibition_id: Mapped[UUID | None] = mapped_column(PostgresUUID(as_uuid=True))
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="draft")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
