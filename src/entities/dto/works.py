@@ -20,7 +20,7 @@ class WorkTypeResponse(BaseModel):
 
 class WorkLinkRequest(BaseModel):
     url: HttpUrl
-    label: str | None = Field(default=None, max_length=120)
+    label: str | None = Field(default=None, max_length=20)
 
 
 class WorkLinkResponse(BaseModel):
@@ -37,13 +37,21 @@ class WorkUploadState:
 class CreateWorkUploadRequest(BaseModel):
     type_id: UUID
     exhibition_id: UUID | None = None
-    title: str = Field(min_length=1, max_length=160)
-    description: str = Field(default="", max_length=2000)
-    links: list[WorkLinkRequest] = Field(default_factory=list, max_length=10)
+    title: str = Field(min_length=3, max_length=60)
+    description: str = Field(default="", max_length=1000)
+    links: list[WorkLinkRequest] = Field(default_factory=list, max_length=5)
     file_name: str = Field(min_length=1, max_length=255)
     mime_type: str
     file_size: int = Field(gt=0, le=10_485_760)
     poster_size: int | None = Field(default=None, gt=0, le=MAX_VIDEO_POSTER_BYTES)
+
+    @field_validator("title")
+    @classmethod
+    def normalize_title(cls, value: str) -> str:
+        title = value.strip()
+        if len(title) < 3:
+            raise ValueError("Work title must contain 3 to 60 characters.")
+        return title
 
     @model_validator(mode="after")
     def links_must_be_unique(self) -> "CreateWorkUploadRequest":
@@ -55,17 +63,14 @@ class CreateWorkUploadRequest(BaseModel):
 
 class UpdateWorkRequest(BaseModel):
     type_id: UUID
-    title: str = Field(min_length=1, max_length=160)
-    description: str = Field(default="", max_length=2000)
-    links: list[WorkLinkRequest] = Field(default_factory=list, max_length=10)
+    title: str = Field(min_length=3, max_length=60)
+    description: str = Field(default="", max_length=1000)
+    links: list[WorkLinkRequest] = Field(default_factory=list, max_length=5)
 
     @field_validator("title")
     @classmethod
     def title_must_have_content(cls, value: str) -> str:
-        normalized = value.strip()
-        if not normalized:
-            raise ValueError("Work title must not be blank.")
-        return normalized
+        return CreateWorkUploadRequest.normalize_title(value)
 
     @field_validator("description")
     @classmethod
@@ -81,14 +86,14 @@ class UpdateWorkRequest(BaseModel):
 
 
 class ModerateWorkDeletionRequest(BaseModel):
-    reason: str = Field(min_length=10, max_length=1000)
+    reason: str = Field(min_length=3, max_length=255)
 
     @field_validator("reason")
     @classmethod
     def normalize_reason(cls, value: str) -> str:
         normalized = " ".join(value.split())
-        if len(normalized) < 10:
-            raise ValueError("Deletion reason must contain at least 10 characters.")
+        if len(normalized) < 3:
+            raise ValueError("Deletion reason must contain 3 to 255 characters.")
         return normalized
 
 

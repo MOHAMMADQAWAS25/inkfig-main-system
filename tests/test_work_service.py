@@ -516,9 +516,11 @@ async def test_moderator_delete_requires_reason_and_records_actor_before_databas
 
 def test_moderator_deletion_reason_is_required_and_bounded() -> None:
     with pytest.raises(ValidationError):
-        ModerateWorkDeletionRequest(reason="too short")
+        ModerateWorkDeletionRequest(reason=" x ")
     with pytest.raises(ValidationError):
-        ModerateWorkDeletionRequest(reason="x" * 1001)
+        ModerateWorkDeletionRequest(reason="x" * 256)
+    assert ModerateWorkDeletionRequest(reason="abc").reason == "abc"
+    assert ModerateWorkDeletionRequest(reason="x" * 255).reason == "x" * 255
 
 
 @pytest.mark.asyncio
@@ -788,3 +790,24 @@ def test_infinite_feed_http_contract_and_invalid_requests() -> None:
     invalid_limits: list[int | str] = [0, 51, -1, "abc"]
     for limit in invalid_limits:
         assert client.get("/api/v1/feed", params={"limit": limit}).status_code == 422
+
+def test_requested_artwork_input_limits() -> None:
+    payload = {
+        "type_id": uuid4(),
+        "title": "abc",
+        "description": "x" * 1000,
+        "links": [{"label": "x" * 20, "url": f"https://example.com/{i}"} for i in range(5)],
+        "file_name": "art.png",
+        "file_size": 100,
+        "mime_type": "image/png",
+    }
+    for model in (CreateWorkUploadRequest, UpdateWorkRequest):
+        model.model_validate(payload)
+        for invalid in (
+            {"title": "ab"}, {"title": " a "}, {"title": "t" * 61},
+            {"description": "x" * 1001},
+            {"links": [{"label": "x" * 21, "url": "https://example.com"}]},
+            {"links": [{"url": f"https://example.com/{i}"} for i in range(6)]},
+        ):
+            with pytest.raises(ValidationError):
+                model.model_validate({**payload, **invalid})

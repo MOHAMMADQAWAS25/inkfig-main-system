@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from src.entities.dto.exhibition_ratings import RatingState
 
 
-class ExhibitionInput(BaseModel):
+class ExhibitionFields(BaseModel):
     name: str = Field(min_length=1, max_length=160)
     description: str = Field(min_length=1, max_length=5000)
     event_at: datetime
@@ -23,7 +23,7 @@ class ExhibitionInput(BaseModel):
         return value
 
     @model_validator(mode="after")
-    def dates(self) -> "ExhibitionInput":
+    def dates(self) -> "ExhibitionFields":
         if self.event_ends_at is None:
             self.event_ends_at = self.event_at + timedelta(hours=24)
         values = (
@@ -47,11 +47,23 @@ class ExhibitionInput(BaseModel):
         return self
 
 
+class ExhibitionInput(ExhibitionFields):
+    name: str = Field(min_length=3, max_length=80)
+    description: str = Field(min_length=3, max_length=1000)
+
+    @field_validator("name", "description")
+    @classmethod
+    def text_minimum(cls, value: str) -> str:
+        if len(value) < 3:
+            raise ValueError("This field must contain at least 3 characters.")
+        return value
+
+
 class ExhibitionCreateInput(ExhibitionInput):
     logo_object_path: str = Field(min_length=1, max_length=512)
 
 
-class Exhibition(ExhibitionInput):
+class Exhibition(ExhibitionFields):
     exhibition_id: UUID
     creator_user_id: UUID
     banner_url: str | None = None
@@ -83,17 +95,19 @@ class ReviewInput(BaseModel):
         self.reason = self.reason.strip() if self.reason else None
         if self.status == "rejected" and not self.reason:
             raise ValueError("A rejection reason is required.")
+        if self.status == "rejected" and self.reason and not 3 <= len(self.reason) <= 255:
+            raise ValueError("A rejection reason must contain 3 to 255 characters.")
         return self
 
 
 class BlockInput(BaseModel):
-    reason: str = Field(min_length=1, max_length=2000)
+    reason: str = Field(min_length=3, max_length=255)
 
     @field_validator("reason")
     @classmethod
     def nonblank(cls, value: str) -> str:
-        if not value.strip():
-            raise ValueError("A blocking reason is required.")
+        if len(value.strip()) < 3:
+            raise ValueError("A blocking reason must contain at least 3 characters.")
         return value.strip()
 
 

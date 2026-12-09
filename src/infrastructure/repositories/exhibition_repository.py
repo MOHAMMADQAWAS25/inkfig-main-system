@@ -468,9 +468,9 @@ class SqlAlchemyExhibitionRepository:
                 params,
             )
         elif row["status"] == "approved":
-            if not reason:
+            if not reason or not 3 <= len(reason) <= 255:
                 raise ExhibitionError(
-                    422, "A deletion reason is required for approved works."
+                    422, "A deletion reason of 3 to 255 characters is required for approved works."
                 )
             if row["withdrawal_status"] == "pending":
                 raise ExhibitionError(409, "A deletion request is already pending.")

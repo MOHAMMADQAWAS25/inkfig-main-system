@@ -30,3 +30,19 @@ def test_video_normalization(mime: str, container: str, codec: str) -> None:
         assert len(list(normalized.decode(video=0))) == 4
     with pytest.raises(InvalidWorkVideoError):
         prepare_video_embedding_clip(original.getvalue(), "video/webm" if mime == "video/mp4" else "video/mp4")
+
+def test_video_under_one_second_is_rejected() -> None:
+    original = BytesIO()
+    with av.open(original, mode="w", format="mp4") as output:
+        stream = output.add_stream("libx264", rate=4)
+        assert isinstance(stream, av.VideoStream)
+        stream.width, stream.height, stream.pix_fmt = 320, 240, "yuv420p"
+        for index in range(3):
+            frame = av.VideoFrame(320, 240, "yuv420p")
+            for plane in frame.planes:
+                plane.update(bytes(plane.buffer_size))
+            frame.pts = index
+            output.mux(stream.encode(frame))
+        output.mux(stream.encode())
+    with pytest.raises(InvalidWorkVideoError):
+        prepare_video_embedding_clip(original.getvalue(), "video/mp4")

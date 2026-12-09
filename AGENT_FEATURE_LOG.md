@@ -6197,3 +6197,25 @@ Pytest 224 passed and 2 skipped. Mypy passed for 114 files. Regression verifies 
 ### Deployment and Git
 
 Branch fix/moderated-artwork-notification. Release order: user-system migration and API, frontend, then main-system writer. Push and production rollout pending explicit migration approval.
+
+## 2026-12-09 - Align requested InkFig input limits
+
+### Request and changes
+
+Apply the requested name, artwork, exhibition, moderation, search and video range constraints, and require a past date of birth in the browser. Report additional details retain their existing range because no replacement was specified.
+
+### Repositories and files
+
+inkfig-user-FE form, search and trim validation. inkfig-user-system profile and search request validation. inkfig-main-system artwork and exhibition request and video validation.
+
+### API, database and permissions
+
+The main-system audit migration changes the allowed length for new moderation reasons and preserves historical audit rows. Existing long exhibition records remain readable. No permission changes.
+
+### Verification
+
+See INKFIG-INPUT-LIMITS-001 for local checks and rollout status.
+
+### Deployment and Git
+
+Branch fix/requested-input-limits. Production publication pending explicit approval for the database migration.

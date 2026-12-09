@@ -98,12 +98,15 @@ async def feed(
 async def search(
     service: Annotated[WorkService, Depends(get_work_service)],
     viewer: Annotated[UUID | None, Depends(get_optional_user)],
-    query: str = Query(min_length=2, max_length=500),
+    query: str = Query(min_length=3, max_length=60),
     limit: int = Query(20, ge=1, le=50),
     type_code: str | None = Query(default=None, min_length=1, max_length=64),
     cursor: int = Query(0, ge=0, le=10_000),
     owner_user_id: UUID | None = None,
 ) -> WorkSearchFeedResponse:
+    query = query.strip()
+    if len(query) < 3:
+        raise HTTPException(422, "Search query must contain 3 to 60 characters.")
     try:
         return await service.search(
             query, viewer, limit, type_code, cursor, owner_user_id
@@ -206,7 +209,7 @@ async def publish(
     except WorkNotFoundError as e:
         raise HTTPException(404, "Work not found.") from e
     except InvalidWorkVideoError as e:
-        raise HTTPException(422, "Invalid video. Use a supported MP4 or WebM clip up to 20 seconds and 6 MiB.") from e
+        raise HTTPException(422, "Invalid video. Use a supported MP4 or WebM clip of 1 to 20 seconds and up to 6 MiB.") from e
     except WorkVideoIndexUnavailableError as e:
         raise HTTPException(503, "Video indexing is temporarily unavailable. Please retry publishing.") from e
     except WorkImageTooSmallError as e:

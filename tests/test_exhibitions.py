@@ -278,3 +278,22 @@ async def test_supervisor_can_review_but_cannot_modify_exhibitions() -> None:
 
     await app.review(actor, exhibition, submission, ReviewInput(status="approved"))
     repo.review.assert_awaited_once_with(exhibition, submission, actor, "approved", None)
+
+def test_exhibition_limits_preserve_reading_existing_long_content() -> None:
+    values = data().model_dump()
+    for field, maximum in (("name", 80), ("description", 1000)):
+        ExhibitionInput.model_validate({**values, field: "a" * maximum})
+        for invalid in ("ab", " a ", "a" * (maximum + 1)):
+            with pytest.raises(ValidationError):
+                ExhibitionInput.model_validate({**values, field: invalid})
+
+    legacy = {**values, "name": "a" * 120, "description": "a" * 2000}
+    assert Exhibition.model_validate({
+        **legacy, "exhibition_id": uuid4(), "creator_user_id": uuid4(),
+        "created_at": datetime.now(UTC),
+    }).description == legacy["description"]
+    for reason in ("ab", " a ", "x" * 256):
+        with pytest.raises(ValidationError):
+            ReviewInput(status="rejected", reason=reason)
+    assert ReviewInput(status="rejected", reason="abc").reason == "abc"
+    assert ReviewInput(status="approved", reason="a").reason == "a"

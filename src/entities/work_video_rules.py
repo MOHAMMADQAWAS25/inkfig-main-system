@@ -1,6 +1,7 @@
 VIDEO_EXTENSIONS = {"video/mp4": ".mp4", "video/webm": ".webm"}
 MAX_VIDEO_BYTES = 6 * 1024 * 1024
 MAX_VIDEO_POSTER_BYTES = 512 * 1024
+MIN_VIDEO_SECONDS = 1
 MAX_VIDEO_SECONDS = 20
 R2_VIDEO_PREFIX = "r2-video/"
 R2_PUBLISHED_BUCKET = "inkfig-video-published"

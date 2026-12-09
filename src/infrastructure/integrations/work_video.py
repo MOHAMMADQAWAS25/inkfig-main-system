@@ -3,7 +3,7 @@ from io import BytesIO
 from time import monotonic
 
 from src.entities.exceptions.works import InvalidWorkVideoError
-from src.entities.work_video_rules import MAX_VIDEO_BYTES, MAX_VIDEO_SECONDS
+from src.entities.work_video_rules import MAX_VIDEO_BYTES, MAX_VIDEO_SECONDS, MIN_VIDEO_SECONDS
 
 
 def prepare_video_embedding_clip(data: bytes, mime_type: str) -> bytes:
@@ -22,7 +22,11 @@ def prepare_video_embedding_clip(data: bytes, mime_type: str) -> bytes:
         with av.open(BytesIO(data), mode="r", format=format_name, options={"enable_drefs": "0"}) as source:
             streams = source.streams.video
             duration = source.duration
-            if not streams or not duration or not 0 < duration <= (MAX_VIDEO_SECONDS + 0.05) * av.time_base:
+            if (
+                not streams
+                or duration is None
+                or not MIN_VIDEO_SECONDS <= duration / av.time_base <= MAX_VIDEO_SECONDS
+            ):
                 raise InvalidWorkVideoError
             stream = streams[0]
             if stream.codec_context.name not in ({"h264"} if is_mp4 else {"vp8", "vp9", "av1"}):
