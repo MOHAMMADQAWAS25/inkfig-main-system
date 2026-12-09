@@ -4,6 +4,8 @@ Start with [instructions](../../AGENTS.md) and [active handoff](../collaboration
 
 ## Latest operational checkpoint
 
+2026-12-09: Exhibition administration role checks in `217ce5b` are live on the main API. Supervisors retain review access. No migration required.
+
 2026-12-08: [Photography and AI Art](../collaboration/tasks/INKFIG-PHOTOGRAPHY-AI-ART-001.md) add two main work categories. Apply the main-system seed before releasing the filter UI.
 
 2026-12-08: [Bayesian exhibition leaderboard](../collaboration/tasks/INKFIG-LEADERBOARD-BAYESIAN-001.md) ranks eligible works using five baseline votes at 3.5 stars. The API retains the raw average and vote count. No migration required.

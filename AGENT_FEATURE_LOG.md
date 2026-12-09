@@ -5884,3 +5884,60 @@ Added backend authorization regression coverage. Pytest and mypy are blocked by 
 ### Deployment and Git
 
 Branch fix/restrict-exhibition-editing. Task INKFIG-SUPERVISOR-EXHIBITION-EDITING-001. Production publication pending.
+
+## 2026-12-09 - Activate exhibition administration permissions
+
+### Request
+
+Deploy the synchronized main API before the web reliability release.
+
+### Changes
+
+- Activate the existing backend role checks for exhibition creation, editing, deletion and media management.
+- Preserve supervisor submission review and the deployed feed scoring and worker.
+
+### Repositories
+
+- `inkfig-main-system`: Deploy `217ce5b` to the production API Lambda.
+- `inkfig-user-FE`: Release the corresponding web UI and reliability changes.
+
+### Files
+
+- `src/app/services/exhibition_service.py`: Enforce the administrator role ceiling.
+- `tests/test_exhibitions.py`: Cover role restrictions and supervisor review access.
+
+### API
+
+Exhibition management operations require administrator access. Existing request and response contracts apply.
+
+### Database
+
+No migration required
+
+### Permissions and scope
+
+Admin and System Administrator can manage exhibitions. Supervisors can review submissions. The AWS API enforces the role checks.
+
+### Frontend
+
+No frontend changes in this repository.
+
+### Verification
+
+- [passed] python -m pytest -q (222 passed, 2 skipped)
+- [passed] python -m mypy src tests
+- [passed] Verify Lambda artifact SHA, both API health endpoints and the public exhibitions list
+
+### Deployment
+
+Main API Lambda updated directly. No migration or configuration changes.
+
+### Git
+
+- Branch: `main`
+- Commit: `217ce5b`
+- Push: source already on main
+
+### Notes
+
+Prior verified Lambda artifact remains available for rollback.
