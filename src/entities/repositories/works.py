@@ -51,6 +51,9 @@ class WorkRepository(Protocol):
         saved_by_id: UUID | None = None,
         work_id: UUID | None = None,
         exhibition_id: UUID | None = None,
+        *,
+        submission_id: UUID | None = None,
+        submission_owner: UUID | None = None,
     ) -> list[WorkResponse]: ...
     async def set_like(self, work_id: UUID, user_id: UUID, liked: bool) -> bool: ...
     async def set_save(self, work_id: UUID, user_id: UUID, saved: bool) -> bool: ...

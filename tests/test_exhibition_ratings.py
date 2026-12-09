@@ -153,7 +153,7 @@ async def test_rating_read_limits_visibility_and_never_writes() -> None:
     query, params = session.scalar.call_args.args
     assert params == {"exhibition": exhibition, "work": work, "viewer": actor}
     sql = str(query)
-    for predicate in ["s.status='approved'", "e.event_at<=now()", "w.status='published'", "owner.account_status='active'", "owner.is_active=true", "b.user_id=s.user_id"]:
+    for predicate in ["s.status='approved'", "e.event_at<=now()", "inkfig_internal.visible_works", "owner.account_status='active'", "owner.is_active=true", "b.user_id=s.user_id"]:
         assert predicate in sql
     assert rating_denial_sql() in sql
     session.execute.assert_not_awaited()

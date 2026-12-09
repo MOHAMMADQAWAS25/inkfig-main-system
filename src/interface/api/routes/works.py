@@ -158,10 +158,13 @@ async def user_works(
 @router.get("/{work_id}", response_model=WorkResponse)
 async def get_work(
     work_id: UUID,
+    response: Response,
     service: Annotated[WorkService, Depends(get_work_service)],
     viewer: Annotated[UUID | None, Depends(get_optional_user)],
     exhibition_id: UUID | None = None,
 ) -> WorkResponse:
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["Vary"] = "Cookie, Authorization"
     try:
         if exhibition_id is not None:
             return await service.get_published(work_id, viewer, exhibition_id)

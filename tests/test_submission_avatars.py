@@ -23,7 +23,7 @@ async def test_submission_avatar_uses_existing_join_and_public_storage_url(
         "submission_id": UUID(int=1), "work_id": UUID(int=2),
         "user_id": UUID(int=3), "artist_name": "Artist", "title": "Art",
         "description": "A landscape", "type_name_en": "Digital Art", "type_name_ar": "فن رقمي",
-        "storage_path": "art.png", "artist_avatar_path": path,
+        "storage_path": "art.png", "upload_exhibition_id": None, "artist_avatar_path": path,
         "status": "pending", "rejection_reason": None,
         "created_at": datetime(2026, 10, 18, tzinfo=UTC),
     }]

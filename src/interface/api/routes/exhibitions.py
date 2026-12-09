@@ -1,7 +1,7 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from src.entities.dto.exhibition_leaderboard import ExhibitionLeaderboard
 from src.app.services.exhibition_rating_service import ExhibitionRatingService
 from src.entities.dto.exhibition_ratings import RatingInput, RatingState
@@ -23,6 +23,11 @@ from src.entities.dto.exhibitions import (
 )
 from src.interface.dependencies.authentication import get_optional_user
 from src.interface.dependencies.exhibitions import get_exhibition_service
+
+from src.app.services.work_service import WorkService
+from src.entities.dto.works import WorkResponse
+from src.entities.exceptions.works import WorkNotFoundError
+from src.interface.dependencies.works import get_work_service
 
 router = APIRouter(prefix="/exhibitions", tags=["exhibitions"])
 Service = Annotated[ExhibitionService, Depends(get_exhibition_service)]
@@ -112,6 +117,26 @@ async def submissions(
     response.headers["Cache-Control"] = "private, no-store"
     response.headers["Vary"] = "Cookie, Authorization"
     return await service.submissions(actor, exhibition_id, scope, limit, cursor, status)
+
+
+@router.get("/{exhibition_id}/submissions/{submission_id}/artwork", response_model=WorkResponse)
+async def submission_artwork(
+    exhibition_id: UUID,
+    submission_id: UUID,
+    response: Response,
+    service: Service,
+    works: Annotated[WorkService, Depends(get_work_service)],
+    actor: Actor,
+    scope: Literal["mine", "manage"] = "mine",
+) -> WorkResponse:
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["Vary"] = "Cookie, Authorization"
+    owner_only = scope == "mine"
+    viewer = await service.authorize(actor, "exhibitions.participate" if owner_only else "exhibitions.manage")
+    try:
+        return await works.submission_preview(exhibition_id, submission_id, viewer, owner_only=owner_only)
+    except WorkNotFoundError as error:
+        raise HTTPException(404, "Submission not found.") from error
 
 
 @router.get("/{exhibition_id}/works/{work_id}/rating", response_model=RatingState)

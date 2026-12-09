@@ -15,7 +15,7 @@ class SqlAlchemyRelatedArtworksRepository:
 
     async def available(self, work_id: UUID) -> bool:
         return bool(await self._session.scalar(text("""
-            select exists(select 1 from works w join user_accounts a on a.user_id=w.owner_user_id
+            select exists(select 1 from inkfig_internal.visible_works w join user_accounts a on a.user_id=w.owner_user_id
                 where w.work_id=:id and w.status='published' and a.account_status='active')
         """), {"id": work_id}))
 
@@ -24,7 +24,7 @@ class SqlAlchemyRelatedArtworksRepository:
         # Compare stored, model-compatible vectors only. No provider/network call.
         rows = (await self._session.execute(text(f"""
             with source as (
-                select e.embedding, e.model_name from works w
+                select e.embedding, e.model_name from inkfig_internal.visible_works w
                 join user_accounts a on a.user_id=w.owner_user_id and a.account_status='active'
                 left join work_embeddings e on e.work_id=w.work_id
                 where w.work_id=:id and w.status='published'
@@ -32,7 +32,7 @@ class SqlAlchemyRelatedArtworksRepository:
                 select w.*,
                     case when e.model_name=source.model_name then
                         1 - (e.embedding <=> source.embedding) else null end as similarity
-                from source cross join works w
+                from source cross join inkfig_internal.visible_works w
                 join user_accounts a on a.user_id=w.owner_user_id and a.account_status='active'
                 left join work_embeddings e on e.work_id=w.work_id
                 where w.work_id<>:id and w.status='published' and w.created_at<=:snapshot

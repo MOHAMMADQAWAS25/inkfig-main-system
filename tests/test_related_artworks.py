@@ -149,8 +149,10 @@ async def test_query_filters_weak_missing_and_incompatible_vectors_without_categ
                 if distance is not None and (work_id != source_id or source_embedding):
                     connection.execute(text("insert into work_embeddings values (:id,:distance,:model)"), {"id": str(work_id), "distance": distance, "model": model})
 
+            connection.execute(text("create view visible_works as select * from works where status = 'published'"))
+
             async def execute(statement: Any, parameters: dict[str, Any]) -> Any:
-                sql = str(statement).replace("e.embedding <=> source.embedding", "cosine_distance(e.embedding, source.embedding)")
+                sql = str(statement).replace("inkfig_internal.visible_works", "visible_works").replace("e.embedding <=> source.embedding", "cosine_distance(e.embedding, source.embedding)")
                 # This fixture tests vector eligibility; badge SQL has independent
                 # relational coverage in test_work_exhibition_badges.py.
                 sql = sql.replace(has_work_exhibition_sql("page.work_id") + " as has_exhibition,", "")

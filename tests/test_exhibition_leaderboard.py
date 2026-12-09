@@ -44,7 +44,8 @@ def test_leaderboard_ranks_before_pagination_and_excludes_invalid_votes() -> Non
             ("rejected", "v1", 5), ("private", "v1", 5),
         ):
             db.execute(text("insert into exhibition_ratings values ('e',:w,:v,:score)"), {"w": work, "v": voter, "score": score})
-        sql = text(leaderboard_sql().replace("cast(:type_id as uuid)", ":type_id")).bindparams(type_id=None)
+        db.execute(text("create view visible_works as select * from works where status = 'published'"))
+        sql = text(leaderboard_sql().replace("inkfig_internal.visible_works", "visible_works").replace("cast(:type_id as uuid)", ":type_id")).bindparams(type_id=None)
         rows = db.execute(sql, {"id": "e", "limit": 2, "cursor": 0}).mappings().all()
         assert [(r["work_id"], r["rank"], r["average"], r["vote_count"]) for r in rows] == [
             ("b", 1, 4.5, 2), ("a", 2, 5.0, 1),

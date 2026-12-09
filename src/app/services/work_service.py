@@ -80,6 +80,17 @@ class WorkService:
     async def list_types(self) -> list[WorkTypeResponse]:
         return await self._repository.list_types()
 
+    async def submission_preview(
+        self, exhibition_id: UUID, submission_id: UUID, viewer: UUID, *, owner_only: bool
+    ) -> WorkResponse:
+        items = await self._repository.list_published(
+            viewer, 1, None, None, exhibition_id=exhibition_id, submission_id=submission_id,
+            submission_owner=viewer if owner_only else None,
+        )
+        if not items:
+            raise WorkNotFoundError
+        return items[0]
+
     async def original_download(self, work_id: UUID, owner_id: UUID) -> str:
         path = await self._repository.published_original_path(work_id, owner_id)
         if path is None:

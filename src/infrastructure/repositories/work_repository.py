@@ -97,7 +97,7 @@ class SqlAlchemyWorkRepository:
                 select w.work_id, w.owner_user_id, w.type_id, w.title,
                        w.storage_path, w.mime_type, w.created_at, w.media,
                        t.name_en as type_name_en, t.name_ar as type_name_ar
-                from works w
+                from inkfig_internal.visible_works w
                 join work_types t on t.type_id = w.type_id
                 join user_accounts a on a.user_id = w.owner_user_id
                 where {" and ".join(filters)}
@@ -277,10 +277,23 @@ class SqlAlchemyWorkRepository:
         saved_by_id: UUID | None = None,
         work_id: UUID | None = None,
         exhibition_id: UUID | None = None,
+        *,
+        submission_id: UUID | None = None,
+        submission_owner: UUID | None = None,
     ) -> list[WorkResponse]:
         profile_joins: list[str] = []
         filters = ["w.status = 'published'"]
         parameters: dict[str, object] = {"viewer": viewer_id, "limit": limit}
+
+        if submission_id is not None:
+            profile_joins.append("join exhibition_submissions s on s.work_id = w.work_id")
+            filters.extend(["s.exhibition_id = :exhibition_id", "s.submission_id = :submission_id"])
+            parameters.update(exhibition_id=exhibition_id, submission_id=submission_id)
+            if submission_owner is not None:
+                filters.append("s.user_id = :submission_owner")
+                parameters["submission_owner"] = submission_owner
+        else:
+            filters.append("exists(select 1 from inkfig_internal.visible_works v where v.work_id = w.work_id)")
 
         if type_code is not None:
             filters.append("t.code = :type_code")
@@ -323,7 +336,7 @@ class SqlAlchemyWorkRepository:
             select
                 w.work_id,
                 {work_rating_sql("w.work_id")} as exhibition_rating,
-                {work_exhibitions_sql("w.work_id") if work_id is not None else "'[]'::jsonb"} as exhibitions,
+                {work_exhibitions_sql("w.work_id") if work_id is not None or submission_id is not None else "'[]'::jsonb"} as exhibitions,
                 {has_work_exhibition_sql("w.work_id")} as has_exhibition,
                 {watermark} as watermark_prefix,
                 w.owner_user_id,
@@ -353,7 +366,7 @@ class SqlAlchemyWorkRepository:
                     where viewer_save.work_id = w.work_id
                       and viewer_save.user_id = cast(:viewer as uuid)
                 ) as saved
-            from works w
+            from public.works w
             join work_types t on t.type_id = w.type_id
             join user_accounts owner_account on owner_account.user_id = w.owner_user_id and owner_account.account_status = 'active'
             {" ".join(profile_joins)}
@@ -395,7 +408,8 @@ class SqlAlchemyWorkRepository:
     async def set_like(self, work_id: UUID, user_id: UUID, liked: bool) -> bool:
         owner_id = await self._session.scalar(
             select(WorkModel.owner_user_id).where(
-                WorkModel.work_id == work_id, WorkModel.status == "published"
+                WorkModel.work_id == work_id,
+                text("exists(select 1 from inkfig_internal.visible_works v where v.work_id = works.work_id)"),
             )
         )
         if owner_id is None:
@@ -420,7 +434,8 @@ class SqlAlchemyWorkRepository:
     async def set_save(self, work_id: UUID, user_id: UUID, saved: bool) -> bool:
         owner_id = await self._session.scalar(
             select(WorkModel.owner_user_id).where(
-                WorkModel.work_id == work_id, WorkModel.status == "published"
+                WorkModel.work_id == work_id,
+                text("exists(select 1 from inkfig_internal.visible_works v where v.work_id = works.work_id)"),
             )
         )
         if owner_id is None:
@@ -508,7 +523,7 @@ class SqlAlchemyWorkRepository:
             select(WorkModel.storage_path).where(
                 WorkModel.work_id == work_id,
                 WorkModel.owner_user_id == owner_id,
-                WorkModel.status == "published",
+                text("exists(select 1 from inkfig_internal.visible_works v where v.work_id = works.work_id)"),
             )
         )
 
@@ -666,7 +681,7 @@ class SqlAlchemyWorkRepository:
                            exists(select 1 from work_saves s where s.work_id = w.work_id
                                   and s.user_id = cast(:viewer as uuid)) as saved
                     from work_embeddings e
-                    join works w on w.work_id = e.work_id
+                    join inkfig_internal.visible_works w on w.work_id = e.work_id
                     join work_types t on t.type_id = w.type_id
                     join user_accounts a on a.user_id = w.owner_user_id and a.account_status = 'active'
                     left join user_profiles p on p.user_id = w.owner_user_id

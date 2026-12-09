@@ -24,6 +24,7 @@ class SqlAlchemyExhibitionRatingRepository:
                 join works w on w.work_id=s.work_id join user_accounts owner on owner.user_id=w.owner_user_id
                 join user_accounts voter on voter.user_id=cast(:viewer as uuid)
                 where s.exhibition_id=:exhibition and s.work_id=:work
+                and exists(select 1 from inkfig_internal.visible_works v where v.work_id=w.work_id)
                 for share of s,w,owner,voter"""), params)
             if found is None:
                 raise ExhibitionError(404, "Exhibition artwork not found.")
@@ -53,7 +54,8 @@ class SqlAlchemyExhibitionRatingRepository:
             from exhibition_submissions s join exhibitions e on e.exhibition_id=s.exhibition_id
             join works w on w.work_id=s.work_id join user_accounts owner on owner.user_id=w.owner_user_id
             where s.exhibition_id=:exhibition and s.work_id=:work
-              and s.status='approved' and e.event_at<=now() and w.status='published'
+              and s.status='approved' and e.event_at<=now()
+              and exists(select 1 from inkfig_internal.visible_works v where v.work_id=w.work_id)
               and owner.account_status='active' and owner.is_active=true
               and not exists(select 1 from exhibition_blocks b
                              where b.exhibition_id=s.exhibition_id and b.user_id=s.user_id)"""),

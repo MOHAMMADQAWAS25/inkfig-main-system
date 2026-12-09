@@ -11,7 +11,7 @@ def leaderboard_sql() -> str:
              {bayesian_rating_sql()} leaderboard_score
       from exhibition_submissions s
       join exhibitions event on event.exhibition_id=s.exhibition_id
-      join works artwork on artwork.work_id=s.work_id
+      join inkfig_internal.visible_works artwork on artwork.work_id=s.work_id
       join user_accounts owner on owner.user_id=artwork.owner_user_id
       join user_accounts participant on participant.user_id=s.user_id
       join exhibition_ratings r on r.exhibition_id=s.exhibition_id and r.work_id=s.work_id
@@ -39,7 +39,7 @@ def leaderboard_sql() -> str:
       p.full_name artist_name,p.avatar_object_path,
       t.name_en type_name_en,t.name_ar type_name_ar
     from exhibitions e left join page on true
-    left join works w on w.work_id=page.work_id
+    left join inkfig_internal.visible_works w on w.work_id=page.work_id
     left join user_profiles p on p.user_id=w.owner_user_id
     left join work_types t on t.type_id=w.type_id
     where e.exhibition_id=:id

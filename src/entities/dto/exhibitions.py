@@ -98,6 +98,8 @@ class BlockInput(BaseModel):
 
 
 class Submission(BaseModel):
+    artwork_available: bool = True
+    exhibition_upload: bool = False
     rating: RatingState = Field(default_factory=RatingState)
     submission_id: UUID
     work_id: UUID

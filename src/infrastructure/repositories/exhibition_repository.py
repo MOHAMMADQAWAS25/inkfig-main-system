@@ -312,6 +312,7 @@ class SqlAlchemyExhibitionRepository:
             else "true"
         )
         source = "exhibition_submissions"
+        works = "inkfig_internal.visible_works" if scope == "public" else "public.works"
         if scope == "mine":
             source = """(
                 select submission_id, exhibition_id, work_id, user_id, status,
@@ -329,13 +330,13 @@ class SqlAlchemyExhibitionRepository:
             (
                 await self.session.execute(
                     text(f"""
-            select s.*,w.title,w.description,w.storage_path,t.name_en type_name_en,t.name_ar type_name_ar,p.full_name artist_name,
+            select s.*,w.title,w.description,w.storage_path,w.upload_exhibition_id,t.name_en type_name_en,t.name_ar type_name_ar,p.full_name artist_name,
                    case when s.status='deleted' then '{{}}'::jsonb
                         else {rating_state_sql()} end as rating,
                    coalesce({exhibition_media_sql("s.work_id", "s.exhibition_id")},
                             {exhibition_media_sql("s.work_id")}) as watermark_prefix,
                    p.avatar_object_path as artist_avatar_path from {source} s
-            join works w on w.work_id=s.work_id join user_profiles p on p.user_id=s.user_id
+            join {works} w on w.work_id=s.work_id join user_profiles p on p.user_id=s.user_id
             join work_types t on t.type_id=w.type_id
             join user_accounts a on a.user_id=s.user_id
             join user_accounts owner on owner.user_id=w.owner_user_id
@@ -370,11 +371,16 @@ class SqlAlchemyExhibitionRepository:
                 ):
                     data[key] = None
             media = delivery_media(self.works, row["storage_path"], row.get("watermark_prefix"))
+            artwork_available = not (row["status"] == "deleted" and row["upload_exhibition_id"] is not None)
+            if not artwork_available:
+                data["description"] = ""
             result.append(
                 Submission(
+                    artwork_available=artwork_available,
+                    exhibition_upload=row["upload_exhibition_id"] is not None,
                     **data,
-                    image_url=media["image_url"],
-                    video_url=media["video_url"],
+                    image_url=media["image_url"] if artwork_available else "",
+                    video_url=media["video_url"] if artwork_available else None,
                     artist_avatar_url=self.works.profile_avatar_url(avatar_path),
                 )
             )

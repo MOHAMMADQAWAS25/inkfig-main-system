@@ -36,7 +36,7 @@ class SqlAlchemyPersonalizedFeedRepository:
             ), preferences as (
                 select wt.tag_key, sum(i.points * {TAG_SHARE}) as points
                 from interacted_works i
-                join public.works w on w.work_id = i.work_id and w.status = 'published'
+                join inkfig_internal.visible_works w on w.work_id = i.work_id and w.status = 'published'
                 join public.user_accounts a on a.user_id = w.owner_user_id and a.account_status = 'active'
                 join public.work_tags wt on wt.work_id = i.work_id
                 group by wt.tag_key
@@ -45,7 +45,7 @@ class SqlAlchemyPersonalizedFeedRepository:
                 join public.work_tags wt on wt.tag_key = p.tag_key
             ), eligible as not materialized (
                 select w.work_id, w.owner_user_id, w.created_at
-                from public.works w
+                from inkfig_internal.visible_works w
                 join public.user_accounts a on a.user_id = w.owner_user_id
                 join public.work_types t on t.type_id = w.type_id
                 where w.status = 'published' and a.account_status = 'active'

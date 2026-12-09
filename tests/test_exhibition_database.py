@@ -149,6 +149,19 @@ async def test_real_database_exhibition_workflow() -> None:
                     work = await new_upload()
                     assert await work_repository.publish(work, student)
                     assert await work_repository.publish(work, student)
+                    assert await work_repository.list_published(student, 10, None, None, work_id=work) == []
+                    hidden = (await repository.submissions(exhibition_id, student, "mine", 20, 0))[0]
+                    private = await work_repository.list_published(
+                        student, 1, None, None, exhibition_id=exhibition_id,
+                        submission_id=hidden.submission_id, submission_owner=student,
+                    )
+                    assert [item.work_id for item in private] == [work]
+                    assert await work_repository.list_published(
+                        manager, 1, None, None, exhibition_id=exhibition_id,
+                        submission_id=hidden.submission_id, submission_owner=manager,
+                    ) == []
+                    assert await work_repository.list_feed_cards(student, 10, None, None, None, ordered_ids=[work]) == []
+                    assert not await work_repository.set_save(work, student, True)
                     assert (
                         await repository.submissions(
                             exhibition_id, None, "public", 20, 0
@@ -185,6 +198,15 @@ async def test_real_database_exhibition_workflow() -> None:
                         exhibition_id, student, "mine", 20, 0
                     )
                     assert rejected[0].rejection_reason == "Please follow the theme."
+                    async with session.begin_nested() as after_start:
+                        await session.execute(
+                            text("update exhibitions set event_at=now()-interval '1 second', "
+                                 "participation_closes_at=now()-interval '2 seconds' where exhibition_id=:id"),
+                            {"id": exhibition_id},
+                        )
+                        assert await work_repository.list_published(None, 10, None, None, work_id=work) == []
+                        assert await repository.submissions(exhibition_id, None, "public", 20, 0) == []
+                        await after_start.rollback()
                     await repository.review(
                         exhibition_id, submission, manager, "approved", None
                     )
@@ -373,12 +395,17 @@ async def test_real_database_exhibition_workflow() -> None:
                         exhibition_id, None, "public", 20, 0
                     )
                     assert len(visible) == 1 and visible[0].withdrawal_reason is None
+                    public_id = visible[0].work_id
+                    assert [item.work_id for item in await work_repository.list_published(
+                        None, 10, None, None, work_id=public_id,
+                    )] == [public_id]
                     await repository.withdraw(
                         exhibition_id,
                         remaining[0].submission_id,
                         student,
                         "Private withdrawal reason",
                     )
+                    assert await work_repository.list_published(None, 10, None, None, work_id=public_id)
                     visible = await repository.submissions(
                         exhibition_id, None, "public", 20, 0
                     )
@@ -417,6 +444,13 @@ async def test_real_database_exhibition_workflow() -> None:
                         await repository.eligible(student, 20, 0, exhibition_id)
                         == []
                     )
+                    await repository.review_withdrawal(
+                        exhibition_id, remaining[0].submission_id, manager, "approved", None,
+                    )
+                    assert await work_repository.list_published(None, 10, None, None, work_id=public_id) == []
+                    archive = await repository.submissions(exhibition_id, student, "mine", 50, 0)
+                    removed = next(item for item in archive if item.work_id == public_id)
+                    assert removed.status == "deleted" and not removed.artwork_available and not removed.image_url
                     # No banner is assigned to this rollback-only fixture, so
                     # deletion exercises cascades without touching real storage.
                     await repository.block(exhibition_id, student, manager, "Deletion cascade check")
