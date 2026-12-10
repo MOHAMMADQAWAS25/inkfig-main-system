@@ -26,6 +26,7 @@ from src.entities.exceptions.works import (
     StorageUploadError,
     UnsupportedWorkFileError,
     WorkImageTooSmallError,
+    PhotoPublicationInProgressError,
     WorkNotFoundError,
     WorkSearchUnavailableError,
     WorkTypeNotFoundError,
@@ -208,6 +209,8 @@ async def publish(
 ) -> None:
     try:
         await service.publish(work_id, user)
+    except PhotoPublicationInProgressError as e:
+        raise HTTPException(409, "Photo publication is in progress.") from e
     except WorkNotFoundError as e:
         raise HTTPException(404, "Work not found.") from e
     except InvalidWorkVideoError as e:

@@ -36,3 +36,7 @@ class StorageUploadError(Exception):
 
 class StorageDeleteError(Exception):
     pass
+
+
+class PhotoPublicationInProgressError(Exception):
+    pass

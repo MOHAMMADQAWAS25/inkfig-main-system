@@ -32,6 +32,7 @@ class WorkLinkResponse(BaseModel):
 class WorkUploadState:
     path: str
     published: bool = False
+    keyed_photo: bool = False
 
 
 class CreateWorkUploadRequest(BaseModel):

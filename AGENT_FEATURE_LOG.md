@@ -6230,3 +6230,10 @@ Enforce a unique owner and photo upload key in PostgreSQL. Reconcile the existin
 ### Verification and deployment
 
 See INKFIG-BACKGROUND-PHOTO-UPLOAD-001 for backend verification. Local branch feat/background-photo-uploads. Release order after separate approval: apply Main System migration 20261209_033_add_photo_upload_key.sql, deploy and verify Main System, then deploy the frontend. No production action taken.
+
+
+## 2026-12-10 - Harden photo processing and same-tab retry
+
+Keyed photos claim publication before image processing. Publication and semantic-search backfill share an expiring index claim with fenced completion. A saved vector is reused when tagging fails. Storage object metadata distinguishes a missing photo from a storage error. No storage object or draft cleanup was implemented. Isolated PostgreSQL exercised claim acquisition, contention, expiry, token fencing and restricted grants. Local tests cover controlled indexing and storage, and generated media matched the baseline byte for byte. Live Voyage and Supabase were not used.
+
+See INKFIG-BACKGROUND-PHOTO-UPLOAD-001 for verification and release order. Branch feat/background-photo-uploads. Local only.

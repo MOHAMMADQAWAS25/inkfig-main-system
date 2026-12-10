@@ -1,7 +1,10 @@
+import asyncio
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock
+from typing import Literal
 from uuid import UUID, uuid4
 
+import httpx
 import pytest
 from pydantic import HttpUrl, ValidationError
 
@@ -20,12 +23,15 @@ from src.entities.dto.works import (
     WorkTypeResponse,
 )
 from src.entities.exceptions.works import (
+    PhotoPublicationInProgressError,
+    StorageUploadError,
     UnsupportedWorkFileError,
     WorkNotFoundError,
     WorkSearchUnavailableError,
     WorkVideoPosterRequiredError,
 )
 from src.entities.repositories.works import StagedVideoStorage
+from src.infrastructure.integrations.supabase_storage import SupabaseWorkStorage
 
 
 class FakeWorkRepository:
@@ -47,6 +53,8 @@ class FakeWorkRepository:
         self.path: str | None = None
         self.published = False
         self.photo_keys: dict[tuple[UUID, UUID], UUID] = {}
+        self.claims: dict[tuple[UUID, str], UUID] = {}
+        self.tag_attempts = 0
         self.photo_states: dict[UUID, WorkUploadState] = {}
         self.listed_type_code: str | None = None
         self.listed_viewer_id: UUID | None = None
@@ -86,7 +94,7 @@ class FakeWorkRepository:
             if key in self.photo_keys:
                 return False
             self.photo_keys[key] = work_id
-            self.photo_states[work_id] = WorkUploadState(path)
+            self.photo_states[work_id] = WorkUploadState(path, keyed_photo=True)
         self.created = (work_id, owner_id, path)
         self.path = path
         return True
@@ -96,9 +104,42 @@ class FakeWorkRepository:
 
     async def publish(self, work_id: UUID, owner_id: UUID) -> bool:
         if state := self.photo_states.get(work_id):
-            self.photo_states[work_id] = WorkUploadState(state.path, published=True)
+            self.photo_states[work_id] = WorkUploadState(state.path, published=True, keyed_photo=True)
         self.published = True
         return True
+
+    async def claim_photo(self, work_id: UUID, stage: Literal["publish", "index"]) -> UUID | None:
+        if (work_id, stage) in self.claims:
+            return None
+        token = uuid4()
+        self.claims[work_id, stage] = token
+        return token
+
+    async def release_photo(self, work_id: UUID, stage: Literal["publish", "index"], token: UUID) -> None:
+        if self.claims.get((work_id, stage)) == token:
+            del self.claims[work_id, stage]
+
+    async def finish_photo_publication(
+        self, work_id: UUID, owner_id: UUID, token: UUID, media: ImageMedia | None,
+    ) -> bool:
+        return await self.publish(work_id, owner_id)
+
+    async def photo_index_has_embedding(self, work_id: UUID) -> bool:
+        return self.embedding is not None
+
+    async def save_claimed_photo_embedding(
+        self, work_id: UUID, token: UUID, embedding: list[float], model: str,
+    ) -> bool:
+        await self.save_embedding(work_id, embedding, model)
+        return True
+
+    async def tag_claimed_photo(self, work_id: UUID, token: UUID, model: str) -> bool:
+        self.tag_attempts += 1
+        return True
+
+    async def pending_photo_indexes(self, limit: int) -> list[tuple[UUID, str]]:
+        return [(key, state.path) for key, state in self.photo_states.items()
+                if state.published and (key, "index") not in self.claims][:limit]
 
     async def publish_video(
         self, work_id: UUID, owner_id: UUID, media: ImageMedia,
@@ -229,6 +270,9 @@ class FakeWorkStorage:
     async def object_exists(self, path: str) -> bool:
         del path
         return self.exists
+
+    async def photo_object_exists(self, path: str) -> bool:
+        return await self.object_exists(path)
 
     async def delete_object(self, path: str) -> None:
         self.deleted_path = path
@@ -864,3 +908,102 @@ async def test_photo_retry_reuses_owner_draft_and_reconciles_storage(for_exhibit
     other_owner = await service.prepare_upload(uuid4(), request)
     assert other_owner.work_id != first.work_id
     assert other_owner.photo_state is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("exhibition", [False, True])
+async def test_keyed_photo_claim_prevents_overlapping_processing(exhibition: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    repository = FakeWorkRepository()
+    storage = FakeWorkStorage()
+    media = AsyncMock()
+    entered, finish = asyncio.Event(), asyncio.Event()
+
+    async def prepare(path: str) -> ImageMedia:
+        entered.set()
+        await finish.wait()
+        return ImageMedia(url="https://storage.test/photo", width=400, height=500,
+                          dominantColor="#ffffff", sizes=[])
+
+    media.prepare.side_effect = prepare
+    provider = FakeEmbeddingProvider()
+    embed = AsyncMock(return_value=[0.2])
+    monkeypatch.setattr(provider, "embed_image", embed)
+    service = WorkService(repository, storage, "works", embedding_provider=provider, media_processor=media)
+    owner = uuid4()
+    draft = await service.prepare_upload(owner, upload_request().model_copy(update={
+        "photo_upload_key": uuid4(), "exhibition_id": uuid4() if exhibition else None,
+    }))
+    first = asyncio.create_task(service.publish(draft.work_id, owner))
+    await entered.wait()
+    try:
+        with pytest.raises(PhotoPublicationInProgressError):
+            await service.publish(draft.work_id, owner)
+        with pytest.raises(WorkNotFoundError):
+            await service.publish(draft.work_id, uuid4())
+    finally:
+        finish.set()
+        await first
+    await service.publish(draft.work_id, owner)
+    media.prepare.assert_awaited_once()
+    embed.assert_awaited_once()
+    assert repository.tag_attempts == 1
+
+
+@pytest.mark.asyncio
+async def test_photo_backfill_waits_for_existing_claim_and_reuses_saved_vector(monkeypatch: pytest.MonkeyPatch) -> None:
+    repository = FakeWorkRepository()
+    provider = FakeEmbeddingProvider()
+    entered, finish = asyncio.Event(), asyncio.Event()
+    async def embed(path: str) -> list[float]:
+        entered.set()
+        await finish.wait()
+        return [0.2]
+
+    embed_call = AsyncMock(side_effect=embed)
+    monkeypatch.setattr(provider, "embed_image", embed_call)
+    tags = AsyncMock(side_effect=[RuntimeError("Temporary tagging failure"), True])
+    monkeypatch.setattr(repository, "tag_claimed_photo", tags)
+    service = WorkService(repository, FakeWorkStorage(), "works", embedding_provider=provider)
+    owner = uuid4()
+    draft = await service.prepare_upload(owner, upload_request().model_copy(update={"photo_upload_key": uuid4()}))
+    first = asyncio.create_task(service.publish(draft.work_id, owner))
+    await entered.wait()
+    try:
+        await service.search("painting", owner, 5)
+        embed_call.assert_awaited_once()
+        tags.assert_not_awaited()
+    finally:
+        finish.set()
+        await first
+    # Simulate eligibility after the failed indexing lease expires.
+    del repository.claims[draft.work_id, "index"]
+    await service.search("painting", owner, 5)
+    embed_call.assert_awaited_once()
+    assert tags.await_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("status", "body", "exists"), [
+    (200, {"id": "fixture"}, True),
+    (404, {"code": "NoSuchKey"}, False),
+    (400, {"message": "Object not found"}, False),
+    (404, {"code": "NoSuchBucket"}, None),
+    (403, {"code": "AccessDenied"}, None),
+    (503, {}, None),
+])
+async def test_photo_storage_distinguishes_missing_from_unavailable(
+    status: int, body: dict[str, str], exists: bool | None, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        assert request.method == "GET"
+        assert request.url.path == "/storage/v1/object/info/works/owner/photo.png"
+        return httpx.Response(status, json=body)
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handle))
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **_: client)
+    storage = SupabaseWorkStorage("https://storage.test", "fixture-secret", "works")
+    if exists is None:
+        with pytest.raises(StorageUploadError):
+            await storage.photo_object_exists("owner/photo.png")
+    else:
+        assert await storage.photo_object_exists("owner/photo.png") is exists

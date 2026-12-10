@@ -24,6 +24,7 @@ from src.entities.dto.works import (
     WorkUploadResponse,
 )
 from src.entities.exceptions.works import (
+    PhotoPublicationInProgressError,
     StorageUploadError,
     UnsupportedWorkFileError,
     WorkNotFoundError,
@@ -183,7 +184,7 @@ class WorkService:
         if upload is None:
             raise WorkNotFoundError
         state: Literal["uploaded", "published"] | None = "published" if upload.published else None
-        if state is None and await self._storage.object_exists(upload.path):
+        if state is None and await self._storage.photo_object_exists(upload.path):
             state = "uploaded"
         url, token = ("", "") if state else await self._storage.create_signed_upload(upload.path)
         return WorkUploadResponse(
@@ -195,6 +196,10 @@ class WorkService:
         upload = await self._repository.upload_state(work_id, user_id)
         if upload is None:
             raise WorkNotFoundError
+        if upload.keyed_photo:
+            if not upload.published:
+                await self._publish_keyed_photo(work_id, user_id, upload.path)
+            return
         if upload.published:
             return
         path = upload.path
@@ -228,6 +233,65 @@ class WorkService:
                 )
                 return
             await self._assign_tags(work_id)
+
+    async def _publish_keyed_photo(self, work_id: UUID, user_id: UUID, path: str) -> None:
+        token = await self._repository.claim_photo(work_id, "publish")
+        if token is None:
+            latest = await self._repository.upload_state(work_id, user_id)
+            if latest is None:
+                raise WorkNotFoundError
+            if latest.published:
+                return
+            raise PhotoPublicationInProgressError
+        release = True
+        try:
+            if not await self._storage.photo_object_exists(path):
+                raise WorkNotFoundError
+            media = await self._media_processor.prepare(path) if self._media_processor else None
+            if media is not None:
+                validate_work_image_dimensions(media.width, media.height)
+            if not await self._repository.finish_photo_publication(work_id, user_id, token, media):
+                raise PhotoPublicationInProgressError
+        except asyncio.CancelledError:
+            # Cancellation does not necessarily stop Pillow work already running in a thread.
+            release = False
+            raise
+        finally:
+            if release:
+                await self._release_photo_claim(work_id, "publish", token)
+        await self._index_keyed_photo(work_id, path)
+
+    async def _release_photo_claim(
+        self, work_id: UUID, stage: Literal["publish", "index"], token: UUID,
+    ) -> None:
+        try:
+            await self._repository.release_photo(work_id, stage, token)
+        except Exception:
+            logging.getLogger(__name__).exception("Photo claim release failed", extra={"work_id": str(work_id)})
+
+    async def _index_keyed_photo(self, work_id: UUID, path: str) -> None:
+        provider = self._embedding_provider
+        if provider is None:
+            return
+        token = None
+        indexed = False
+        try:
+            token = await self._repository.claim_photo(work_id, "index")
+            if token is None:
+                return
+            if not await self._repository.photo_index_has_embedding(work_id):
+                vector = await provider.embed_image(self._storage.public_url(path))
+                if not await self._repository.save_claimed_photo_embedding(
+                    work_id, token, vector, provider.model_name,
+                ):
+                    return
+            indexed = await self._repository.tag_claimed_photo(work_id, token, provider.model_name)
+        except Exception:
+            logging.getLogger(__name__).exception("Photo indexing failed", extra={"work_id": str(work_id)})
+        finally:
+            # Leave a failed claim to expire before the next search retries it.
+            if token is not None and indexed:
+                await self._release_photo_claim(work_id, "index", token)
 
     async def _publish_video(self, work_id: UUID, user_id: UUID, path: str) -> None:
         provider, processor, poster = self._embedding_provider, self._video_processor, self._poster_processor
@@ -295,7 +359,11 @@ class WorkService:
         if self._embedding_provider is None:
             return
         provider = self._embedding_provider
-        pending = await self._repository.list_unembedded_paths(5)
+        # Bound the synchronous recovery work in a search request.
+        keyed = await self._repository.pending_photo_indexes(1)
+        for work_id, path in keyed:
+            await self._index_keyed_photo(work_id, path)
+        pending = await self._repository.list_unembedded_paths(5 - len(keyed))
 
         async def embed(work_id: UUID, path: str) -> tuple[UUID, list[float]] | None:
             try:

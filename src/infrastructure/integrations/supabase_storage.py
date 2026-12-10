@@ -111,6 +111,26 @@ class SupabaseWorkStorage:
             response = await client.head(endpoint, headers=headers)
         return response.status_code == 200
 
+    async def photo_object_exists(self, path: str) -> bool:
+        endpoint = f"{self._url}/storage/v1/object/info/{self._bucket}/{quote(path, safe='/')}"
+        headers = {"apikey": self._secret, "Authorization": f"Bearer {self._secret}"}
+        try:
+            async with httpx.AsyncClient(timeout=10) as client:
+                response = await client.get(endpoint, headers=headers)
+            if response.status_code == 200:
+                return True
+            if response.status_code in (400, 404):
+                error_body = response.json()
+                if isinstance(error_body, dict) and (
+                    error_body.get("code") == "NoSuchKey"
+                    or error_body.get("message") == "Object not found"
+                ):
+                    return False
+            response.raise_for_status()
+        except (httpx.HTTPError, ValueError) as error:
+            raise StorageUploadError from error
+        raise StorageUploadError
+
     async def delete_object(self, path: str) -> None:
         # Widths may include a nonstandard original width for small images.
         # List only this artwork's derived prefix; never remove another artwork.
