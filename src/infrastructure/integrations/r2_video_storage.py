@@ -14,7 +14,7 @@ from botocore.exceptions import BotoCoreError, ClientError  # type: ignore[impor
 from PIL import Image
 
 from src.entities.dto.media import ImageMedia
-from src.entities.exceptions.works import StorageDeleteError, StorageUploadError, UnsupportedWorkFileError
+from src.entities.exceptions.works import StorageDeleteError, StorageUploadError, UnsupportedWorkFileError, WorkNotFoundError
 from src.entities.work_video_rules import (
     MAX_VIDEO_BYTES, MAX_VIDEO_POSTER_BYTES, R2_PUBLISHED_BUCKET, R2_VIDEO_PREFIX, poster_path,
 )
@@ -112,6 +112,20 @@ class R2VideoWorkStorage(SupabaseWorkStorage):
             raise StorageUploadError from error
         return str(url)
 
+    async def video_object_exists(self, path: str) -> bool:
+        def exists() -> bool:
+            try:
+                self._client().head_object(Bucket=STAGING_BUCKET, Key=self._staging_key(path))
+                return True
+            except ClientError as error:
+                if error.response.get("Error", {}).get("Code") in {"404", "NoSuchKey", "NotFound"}:
+                    return False
+                raise StorageUploadError from error
+            except BotoCoreError as error:
+                raise StorageUploadError from error
+
+        return await asyncio.to_thread(exists)
+
     def _read(self, path: str, limit: int) -> bytes:
         try:
             response = self._client().get_object(Bucket=STAGING_BUCKET, Key=self._staging_key(path))
@@ -122,7 +136,11 @@ class R2VideoWorkStorage(SupabaseWorkStorage):
                 if not 0 < len(data) <= limit:
                     raise UnsupportedWorkFileError
                 return bytes(data)
-        except (BotoCoreError, ClientError) as error:
+        except ClientError as error:
+            if error.response.get("Error", {}).get("Code") in {"404", "NoSuchKey", "NotFound"}:
+                raise WorkNotFoundError from error
+            raise StorageUploadError from error
+        except BotoCoreError as error:
             raise StorageUploadError from error
 
     async def download_image(self, path: str) -> bytes:

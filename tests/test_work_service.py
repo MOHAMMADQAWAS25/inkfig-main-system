@@ -24,6 +24,7 @@ from src.entities.dto.works import (
 )
 from src.entities.exceptions.works import (
     PhotoPublicationInProgressError,
+    VideoPublicationInProgressError,
     StorageUploadError,
     UnsupportedWorkFileError,
     WorkNotFoundError,
@@ -55,6 +56,8 @@ class FakeWorkRepository:
         self.photo_keys: dict[tuple[UUID, UUID], UUID] = {}
         self.claims: dict[tuple[UUID, str], UUID] = {}
         self.tag_attempts = 0
+        self.video_uploads: dict[UUID, tuple[UUID, WorkUploadState]] = {}
+        self.video_embeddings: dict[tuple[UUID, str, str], list[float]] = {}
         self.photo_states: dict[UUID, WorkUploadState] = {}
         self.listed_type_code: str | None = None
         self.listed_viewer_id: UUID | None = None
@@ -89,6 +92,10 @@ class FakeWorkRepository:
         bucket: str,
         path: str,
     ) -> bool:
+        if data.video_upload_key is not None:
+            if work_id in self.video_uploads:
+                return False
+            self.video_uploads[work_id] = owner_id, WorkUploadState(path, file_size=data.file_size)
         if data.photo_upload_key is not None:
             key = (owner_id, data.photo_upload_key)
             if key in self.photo_keys:
@@ -141,15 +148,33 @@ class FakeWorkRepository:
         return [(key, state.path) for key, state in self.photo_states.items()
                 if state.published and (key, "index") not in self.claims][:limit]
 
+    async def claim_video(self, work_id: UUID, owner_id: UUID) -> UUID | None:
+        return await self.claim_photo(work_id, "publish")
+
+    async def release_video(self, work_id: UUID, token: UUID) -> None:
+        await self.release_photo(work_id, "publish", token)
+
+    async def video_checkpoint(self, work_id: UUID, token: UUID, digest: str, model: str) -> list[float] | None:
+        return self.video_embeddings.get((work_id, digest, model))
+
+    async def checkpoint_video(
+        self, work_id: UUID, token: UUID, digest: str, model: str, embedding: list[float],
+    ) -> bool:
+        self.video_embeddings[work_id, digest, model] = embedding
+        return True
+
     async def publish_video(
         self, work_id: UUID, owner_id: UUID, media: ImageMedia,
-        embedding: list[float], model_name: str,
+        embedding: list[float], model_name: str, token: UUID,
     ) -> bool:
         await self.save_media(work_id, media)
         await self.save_embedding(work_id, embedding, model_name)
         return await self.publish(work_id, owner_id)
 
     async def upload_state(self, work_id: UUID, owner_id: UUID) -> WorkUploadState | None:
+        if work_id in self.video_uploads:
+            owner, state = self.video_uploads[work_id]
+            return WorkUploadState(state.path, self.published, file_size=state.file_size) if owner == owner_id else None
         if work_id in self.photo_states:
             return self.photo_states[work_id] if work_id in {
                 value for (owner, _), value in self.photo_keys.items() if owner == owner_id
@@ -1007,3 +1032,72 @@ async def test_photo_storage_distinguishes_missing_from_unavailable(
             await storage.photo_object_exists("owner/photo.png")
     else:
         assert await storage.photo_object_exists("owner/photo.png") is exists
+
+
+@pytest.mark.asyncio
+async def test_video_retry_reuses_draft_and_only_signs_missing_cover() -> None:
+    repository = FakeWorkRepository()
+    staged = AsyncMock(spec=StagedVideoStorage)
+    staged.create_video_upload.side_effect = ["https://r2.test/video", "https://r2.test/cover", "https://r2.test/new-cover"]
+    staged.video_object_exists.side_effect = [True, False]
+    service = WorkService(repository, FakeWorkStorage(), "works", staged_videos=staged)
+    request = upload_request("video/mp4").model_copy(update={"video_upload_key": uuid4(), "poster_size": 200})
+    owner = uuid4()
+    first = await service.prepare_upload(owner, request)
+    retry = await service.prepare_upload(owner, request)
+    assert retry.work_id == first.work_id
+    assert len(repository.video_uploads) == 1
+    assert retry.upload_url == ""
+    assert retry.poster_upload_url == "https://r2.test/new-cover"
+    assert staged.create_video_upload.await_count == 3
+    repository.published = True
+    assert (await service.prepare_upload(owner, request)).video_state == "published"
+    assert staged.video_object_exists.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_video_publication_claim_and_checkpoint_survive_storage_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repository = FakeWorkRepository()
+    storage = FakeWorkStorage()
+    monkeypatch.setattr(storage, "download_image", AsyncMock(return_value=b"video footage"))
+    staged = AsyncMock(spec=StagedVideoStorage)
+    staged.create_video_upload.return_value = "https://r2.test/media"
+    media = ImageMedia(url="https://r2.test/cover", width=1280, height=720,
+                       dominantColor="#ffffff", sizes=[])
+    staged.publish_video_media.side_effect = [StorageUploadError(), media]
+    provider = FakeEmbeddingProvider()
+    entered, resume = asyncio.Event(), asyncio.Event()
+
+    async def embed(_: bytes) -> list[float]:
+        entered.set()
+        await resume.wait()
+        return [0.2]
+
+    embed_call = AsyncMock(side_effect=embed)
+    monkeypatch.setattr(provider, "embed_video", embed_call, raising=False)
+    process = AsyncMock()
+    # PyAV is synchronous work submitted to a thread.
+    def processor(data: bytes, mime: str) -> bytes:
+        return b"sample"
+
+    service = WorkService(repository, storage, "works", embedding_provider=provider,
+                          staged_videos=staged, video_processor=processor, poster_processor=process)
+    owner = uuid4()
+    request = upload_request("video/mp4").model_copy(update={"video_upload_key": uuid4(), "poster_size": 200})
+    draft = await service.prepare_upload(owner, request)
+    first = asyncio.create_task(service.publish(draft.work_id, owner))
+    await entered.wait()
+    try:
+        with pytest.raises(VideoPublicationInProgressError):
+            await service.publish(draft.work_id, owner)
+    finally:
+        resume.set()
+        with pytest.raises(StorageUploadError):
+            await first
+    assert not repository.published
+    await service.publish(draft.work_id, owner)
+    assert repository.published
+    embed_call.assert_awaited_once()
+    assert staged.publish_video_media.await_count == 2

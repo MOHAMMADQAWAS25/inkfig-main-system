@@ -40,3 +40,7 @@ class StorageDeleteError(Exception):
 
 class PhotoPublicationInProgressError(Exception):
     pass
+
+
+class VideoPublicationInProgressError(Exception):
+    pass

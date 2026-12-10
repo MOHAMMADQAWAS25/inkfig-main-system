@@ -33,6 +33,7 @@ class WorkUploadState:
     path: str
     published: bool = False
     keyed_photo: bool = False
+    file_size: int | None = None
 
 
 class CreateWorkUploadRequest(BaseModel):
@@ -44,6 +45,7 @@ class CreateWorkUploadRequest(BaseModel):
     file_name: str = Field(min_length=1, max_length=255)
     mime_type: str
     file_size: int = Field(gt=0, le=10_485_760)
+    video_upload_key: UUID | None = None
     photo_upload_key: UUID | None = None
     photo_draft_id: UUID | None = None
     poster_size: int | None = Field(default=None, gt=0, le=MAX_VIDEO_POSTER_BYTES)
@@ -121,6 +123,7 @@ class WorkUploadResponse(BaseModel):
     poster_upload_url: str | None = None
     upload_format: Literal["multipart", "raw"] = "multipart"
     photo_state: Literal["uploaded", "published"] | None = None
+    video_state: Literal["published"] | None = None
 
 
 class WorkResponse(BaseModel):

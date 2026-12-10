@@ -2,8 +2,9 @@ import asyncio
 import logging
 from collections.abc import Callable
 from datetime import datetime
+from hashlib import sha256
 from typing import ClassVar, Literal
-from uuid import UUID, uuid4
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from src.app.services.feed_cursor import (
     decode_feed_cursor,
@@ -25,6 +26,7 @@ from src.entities.dto.works import (
 )
 from src.entities.exceptions.works import (
     PhotoPublicationInProgressError,
+    VideoPublicationInProgressError,
     StorageUploadError,
     UnsupportedWorkFileError,
     WorkNotFoundError,
@@ -135,6 +137,8 @@ class WorkService:
         self, user_id: UUID, data: CreateWorkUploadRequest
     ) -> WorkUploadResponse:
         video_extension = VIDEO_EXTENSIONS.get(data.mime_type)
+        if data.video_upload_key is not None and (not video_extension or data.photo_upload_key is not None):
+            raise UnsupportedWorkFileError
         if video_extension and data.photo_upload_key is not None:
             raise UnsupportedWorkFileError
         if video_extension and data.file_size > MAX_VIDEO_BYTES:
@@ -144,7 +148,10 @@ class WorkService:
             raise UnsupportedWorkFileError
         if data.photo_draft_id is not None and data.photo_upload_key is not None:
             return await self._recover_photo_upload(user_id, data.photo_upload_key, data.photo_draft_id)
-        work_id = uuid4()
+        video_key = data.video_upload_key
+        if video_key is not None and data.poster_size is None:
+            raise WorkVideoPosterRequiredError
+        work_id = uuid5(NAMESPACE_URL, f"inkfig:video-upload:{user_id}:{video_key}") if video_key else uuid4()
         path = f"{user_id}/{work_id}{extension}"
         staged_videos = self._staged_videos if video_extension else None
         r2_upload = staged_videos is not None
@@ -155,6 +162,8 @@ class WorkService:
         created = await self._repository.create_draft(
             work_id, user_id, data, R2_PUBLISHED_BUCKET if r2_upload else self._bucket, path,
         )
+        if created is False and video_key is not None:
+            return await self._recover_video_upload(user_id, work_id, data)
         if created is False and data.photo_upload_key is not None:
             return await self._recover_photo_upload(user_id, data.photo_upload_key)
         poster_upload_url = None
@@ -172,6 +181,43 @@ class WorkService:
             work_id=work_id, object_path=path, upload_url=upload_url,
             upload_token=token, poster_upload_url=poster_upload_url,
             upload_format="raw" if r2_upload else "multipart",
+        )
+
+    async def _recover_video_upload(
+        self, user_id: UUID, work_id: UUID, data: CreateWorkUploadRequest,
+    ) -> WorkUploadResponse:
+        upload = await self._repository.upload_state(work_id, user_id)
+        if upload is None:
+            raise WorkNotFoundError
+        path = upload.path
+        if not path.endswith(VIDEO_EXTENSIONS[data.mime_type]) or upload.file_size != data.file_size:
+            raise InvalidWorkVideoError
+        raw = path.startswith(R2_VIDEO_PREFIX)
+        if upload.published:
+            return WorkUploadResponse(
+                work_id=work_id, object_path=path, upload_url="", upload_token="",
+                video_state="published",
+            )
+        staged = self._staged_videos
+        if raw and staged is None:
+            raise StorageUploadError
+        poster = poster_path(path)
+        exists = staged.video_object_exists if raw and staged else self._storage.photo_object_exists
+        video_exists, poster_exists = await asyncio.gather(exists(path), exists(poster))
+        url, token, poster_url = "", "", None
+        if raw and staged:
+            if not video_exists:
+                url = await staged.create_video_upload(path, data.mime_type, data.file_size)
+            if not poster_exists and data.poster_size is not None:
+                poster_url = await staged.create_video_upload(poster, "image/jpeg", data.poster_size)
+        else:
+            if not video_exists:
+                url, token = await self._storage.create_signed_upload(path)
+            if not poster_exists:
+                poster_url, _ = await self._storage.create_signed_upload(poster)
+        return WorkUploadResponse(
+            work_id=work_id, object_path=path, upload_url=url, upload_token=token,
+            poster_upload_url=poster_url, upload_format="raw" if raw else "multipart",
         )
 
     async def _recover_photo_upload(
@@ -203,13 +249,11 @@ class WorkService:
         if upload.published:
             return
         path = upload.path
-        if (
-            not path.startswith(R2_VIDEO_PREFIX) and not await self._storage.object_exists(path)
-        ):
-            raise WorkNotFoundError
         if is_video_path(path):
             await self._publish_video(work_id, user_id, path)
             return
+        if not path.startswith(R2_VIDEO_PREFIX) and not await self._storage.object_exists(path):
+            raise WorkNotFoundError
         if self._media_processor is not None:
             media = await self._media_processor.prepare(path)
             validate_work_image_dimensions(media.width, media.height)
@@ -297,25 +341,61 @@ class WorkService:
         provider, processor, poster = self._embedding_provider, self._video_processor, self._poster_processor
         if provider is None or processor is None or poster is None:
             raise WorkVideoIndexUnavailableError
+        token = await self._repository.claim_video(work_id, user_id)
+        if token is None:
+            latest = await self._repository.upload_state(work_id, user_id)
+            if latest is None:
+                raise WorkNotFoundError
+            if latest.published:
+                return
+            raise VideoPublicationInProgressError
+        release = True
         mime = "video/mp4" if path.endswith(".mp4") else "video/webm"
         try:
             async with asyncio.timeout(24):
+                if not path.startswith(R2_VIDEO_PREFIX):
+                    if not await self._storage.photo_object_exists(path):
+                        raise WorkNotFoundError
+                    if not await self._storage.photo_object_exists(poster_path(path)):
+                        raise WorkNotFoundError
                 data = await self._storage.download_image(path)
-                clip = await asyncio.to_thread(processor, data, mime)
-                embedding = await provider.embed_video(clip)
+                digest = sha256(data).hexdigest()
+                embedding = await self._repository.video_checkpoint(work_id, token, digest, provider.model_name)
+                if embedding is None:
+                    clip = await asyncio.to_thread(processor, data, mime)
+                    embedding = await provider.embed_video(clip)
+                    if not await self._repository.checkpoint_video(work_id, token, digest, provider.model_name, embedding):
+                        raise VideoPublicationInProgressError
                 if path.startswith(R2_VIDEO_PREFIX):
                     if self._staged_videos is None:
                         raise WorkVideoIndexUnavailableError
                     thumbnail = await self._staged_videos.publish_video_media(path, data, mime)
                 else:
                     thumbnail = await poster.prepare(poster_path(path))
-        except (InvalidWorkVideoError, UnsupportedWorkFileError, StorageUploadError):
+            if not await self._repository.publish_video(
+                work_id, user_id, thumbnail, embedding, provider.model_name, token,
+            ):
+                raise VideoPublicationInProgressError
+            release = False  # Successful publication removes the claim in its transaction.
+        except (InvalidWorkVideoError, UnsupportedWorkFileError, StorageUploadError,
+                WorkNotFoundError, VideoPublicationInProgressError, WorkVideoIndexUnavailableError):
             raise
+        except asyncio.CancelledError:
+            # Cancelling an await does not stop PyAV or S3 work already running in a thread.
+            release = False
+            raise
+        except TimeoutError as error:
+            release = False
+            raise WorkVideoIndexUnavailableError from error
         except Exception as error:
             logging.getLogger(__name__).exception("Video indexing failed", extra={"work_id": str(work_id)})
             raise WorkVideoIndexUnavailableError from error
-        if not await self._repository.publish_video(work_id, user_id, thumbnail, embedding, provider.model_name):
-            raise WorkNotFoundError
+        finally:
+            if release:
+                try:
+                    await self._repository.release_video(work_id, token)
+                except Exception:
+                    logging.getLogger(__name__).exception("Video claim release failed", extra={"work_id": str(work_id)})
 
     async def _assign_tags(self, work_id: UUID) -> None:
         if self._tag_service is not None:
