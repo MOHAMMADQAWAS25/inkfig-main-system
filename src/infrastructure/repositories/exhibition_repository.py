@@ -347,7 +347,8 @@ class SqlAlchemyExhibitionRepository:
                    coalesce({exhibition_media_sql("s.work_id", "s.exhibition_id")},
                             {exhibition_media_sql("s.work_id")}) as watermark_prefix,
                    p.avatar_object_path as artist_avatar_path,
-                   {"exists(select 1 from public.work_content_reviews r where r.work_id=s.work_id and r.scope='exhibition' and r.status='pending')" if scope == "manage" else "false"} as possible_explicit_content
+                   {"exists(select 1 from public.work_content_reviews r where r.work_id=s.work_id and r.scope='exhibition' and r.status='pending')" if scope == "manage" else "false"} as possible_explicit_content,
+                   {"(select video_timestamp_ms from public.work_content_reviews r where r.work_id=s.work_id and r.scope='exhibition' and r.status='pending')" if scope == "manage" else "null"} as content_flag_timestamp_ms
                    from {source} s
             join {works} w on w.work_id=s.work_id join user_profiles p on p.user_id=s.user_id
             join work_types t on t.type_id=w.type_id

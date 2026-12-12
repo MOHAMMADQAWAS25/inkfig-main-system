@@ -113,6 +113,7 @@ class BlockInput(BaseModel):
 
 class Submission(BaseModel):
     possible_explicit_content: bool = False
+    content_flag_timestamp_ms: int | None = None
     artwork_available: bool = True
     exhibition_upload: bool = False
     rating: RatingState = Field(default_factory=RatingState)

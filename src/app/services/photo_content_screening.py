@@ -58,6 +58,12 @@ class PhotoContentScreening:
             _caption_cache[provider.model_name] = vectors
         return vectors
 
+    async def caption_embeddings(self) -> list[list[float]]:
+        provider = self._provider
+        if provider is None:
+            raise RuntimeError("Content screening requires Voyage.")
+        return await self._captions(provider)
+
     async def scan(self, data: bytes) -> tuple[list[float], dict[str, float]]:
         provider = self._provider
         if provider is None:

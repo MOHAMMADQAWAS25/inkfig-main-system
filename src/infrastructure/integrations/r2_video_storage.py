@@ -235,6 +235,71 @@ class R2VideoWorkStorage(SupabaseWorkStorage):
         return ImageMedia(url=self.public_url(thumbnail), width=width, height=height,
                           dominantColor=color, sizes=[])
 
+    @staticmethod
+    def _review_key(path: str) -> str:
+        return f"content-review/{path}"
+
+    async def stage_review_video(self, path: str, data: bytes, mime: str) -> None:
+        thumbnail = poster_path(path)
+        raw = await asyncio.to_thread(self._read, thumbnail, MAX_VIDEO_POSTER_BYTES)
+        jpeg, _, _, _ = await asyncio.to_thread(_encode_poster, raw)
+
+        def stage() -> None:
+            client = self._client()
+            for key, content, kind in [(thumbnail, jpeg, "image/jpeg"), (path, data, mime)]:
+                client.put_object(Bucket=STAGING_BUCKET, Key=self._review_key(key),
+                                  Body=content, ContentType=kind, CacheControl="private, no-store")
+
+        try:
+            await asyncio.to_thread(stage)
+        except (BotoCoreError, ClientError) as error:
+            raise StorageUploadError from error
+
+    async def review_preview(self, path: str) -> str:
+        try:
+            return await asyncio.to_thread(
+                lambda: str(self._client().generate_presigned_url(
+                    "get_object", Params={"Bucket": STAGING_BUCKET, "Key": self._review_key(path)}, ExpiresIn=600
+                ))
+            )
+        except (BotoCoreError, ClientError) as error:
+            raise StorageUploadError from error
+
+    async def publish_review_video(self, path: str, mime: str) -> ImageMedia:
+        thumbnail = poster_path(path)
+
+        def publish() -> ImageMedia:
+            client = self._client()
+            for key in (path, thumbnail):
+                client.copy_object(
+                    Bucket=R2_PUBLISHED_BUCKET, Key=key,
+                    CopySource={"Bucket": STAGING_BUCKET, "Key": self._review_key(key)},
+                    MetadataDirective="REPLACE", CacheControl="public, max-age=60",
+                    ContentType=mime if key == path else "image/jpeg",
+                )
+            response = client.get_object(Bucket=STAGING_BUCKET, Key=self._review_key(thumbnail))
+            with response["Body"] as stream:
+                _, width, height, color = _encode_poster(stream.read(MAX_VIDEO_POSTER_BYTES + 1))
+            return ImageMedia(url=self.public_url(thumbnail), width=width, height=height,
+                              dominantColor=color, sizes=[])
+
+        try:
+            return await asyncio.to_thread(publish)
+        except (BotoCoreError, ClientError) as error:
+            raise StorageUploadError from error
+
+    async def delete_review_video(self, path: str) -> None:
+        def delete() -> None:
+            client = self._client()
+            for key in (path, poster_path(path)):
+                for storage_key in (self._review_key(key), self._staging_key(key)):
+                    client.delete_object(Bucket=STAGING_BUCKET, Key=storage_key)
+
+        try:
+            await asyncio.to_thread(delete)
+        except (BotoCoreError, ClientError) as error:
+            raise StorageDeleteError from error
+
     async def delete_object(self, path: str) -> None:
         if not path.startswith(R2_VIDEO_PREFIX):
             await super().delete_object(path)

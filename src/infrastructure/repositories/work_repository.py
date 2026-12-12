@@ -19,6 +19,7 @@ from src.entities.dto.content_review import (
 )
 from src.entities.dto.feed import FeedCardResponse, FeedPosition
 from src.entities.dto.media import ImageMedia
+from src.entities.dto.video_screening import VideoFrameEmbedding, VideoReviewMatch, VideoScreeningCheckpoint
 from src.entities.dto.works import (
     CreateWorkUploadRequest,
     ModeratedWorkTarget,
@@ -44,7 +45,7 @@ from src.infrastructure.integrations.supabase_storage import SupabaseWorkStorage
 from src.infrastructure.repositories.exhibition_repository import SqlAlchemyExhibitionRepository
 from src.infrastructure.repositories.work_tag_repository import SqlAlchemyWorkTagRepository
 from src.entities.exceptions.works import WorkVideoIndexUnavailableError
-from src.entities.work_video_rules import VIDEO_EXTENSIONS
+from src.entities.work_video_rules import R2_PUBLISHED_BUCKET, R2_STAGING_BUCKET, R2_VIDEO_PREFIX, VIDEO_EXTENSIONS
 
 
 logger = logging.getLogger(__name__)
@@ -260,6 +261,11 @@ class SqlAlchemyWorkRepository:
             work = await self._lock_upload(work_id, owner_id)
             if work is None or work.status != "draft" or work.mime_type not in VIDEO_EXTENSIONS:
                 return None
+            if await self._session.scalar(text("""
+                SELECT EXISTS (SELECT 1 FROM public.work_content_reviews
+                               WHERE work_id=:id AND scope='public' AND status='pending')
+            """), {"id": work_id}):
+                return None
             return await self._session.scalar(text("""
                 INSERT INTO public.video_publication_claims AS claim (work_id, token, expires_at)
                 VALUES (:id, :token, clock_timestamp() + interval '60 seconds')
@@ -297,9 +303,90 @@ class SqlAlchemyWorkRepository:
             """), {"id": work_id, "token": token, "digest": digest, "model": model,
                    "embedding": json.dumps(embedding)}) is not None
 
+    async def video_screening_checkpoint(
+        self, work_id: UUID, token: UUID, digest: str, model: str,
+    ) -> VideoScreeningCheckpoint | None:
+        async with self._session.begin():
+            row = (await self._session.execute(text("""
+                SELECT embedding, moderation_result FROM public.video_publication_claims
+                WHERE work_id=:id AND token=:token AND expires_at > clock_timestamp()
+                  AND source_sha256=:digest AND model_name=:model AND moderation_result IS NOT NULL
+            """), {"id": work_id, "token": token, "digest": digest, "model": model})).mappings().first()
+        if row is None:
+            return None
+        value = row.moderation_result["match"]
+        match = VideoReviewMatch(value["timestamp_ms"], value["similarity"]) if value is not None else None
+        return VideoScreeningCheckpoint([float(component) for component in row.embedding], match)
+
+    async def save_video_screening(
+        self, work_id: UUID, token: UUID, digest: str, model: str,
+        checkpoint: VideoScreeningCheckpoint, frames: list[VideoFrameEmbedding],
+    ) -> bool:
+        match = checkpoint.match
+        summary = {"match": None if match is None else {"timestamp_ms": match.timestamp_ms, "similarity": match.similarity}}
+        async with self._session.begin():
+            locked = await self._session.scalar(text("""
+                SELECT work_id FROM public.works WHERE work_id=:id FOR UPDATE
+            """), {"id": work_id})
+            if locked is None:
+                return False
+            saved = await self._session.scalar(text("""
+                UPDATE public.video_publication_claims SET source_sha256=:digest, model_name=:model,
+                      embedding=cast(:embedding as jsonb), moderation_result=cast(:summary as jsonb)
+                WHERE work_id=:id AND token=:token AND expires_at > clock_timestamp()
+                RETURNING work_id
+            """), {"id": work_id, "token": token, "digest": digest, "model": model,
+                   "embedding": json.dumps(checkpoint.clip_embedding), "summary": json.dumps(summary)})
+            if saved is None:
+                return False
+            await self._session.execute(text("DELETE FROM public.work_video_frame_embeddings WHERE work_id=:id"), {"id": work_id})
+            await self._session.execute(text("""
+                INSERT INTO public.work_video_frame_embeddings(work_id, timestamp_ms, model_name, embedding)
+                VALUES (:id, :timestamp, :model, cast(:embedding as extensions.vector))
+            """), [{"id": work_id, "timestamp": frame.timestamp_ms, "model": model,
+                    "embedding": self._vector_literal(frame.embedding)} for frame in frames])
+        return True
+
+    async def _record_video_match(self, work: WorkModel, scope: str, match: VideoReviewMatch) -> None:
+        await self._session.execute(text("""
+            INSERT INTO public.work_content_reviews(work_id, owner_user_id, title, scope,
+                                                   flagged_captions, video_timestamp_ms)
+            VALUES (:id, :owner, :title, :scope, cast(:flags as jsonb), :timestamp)
+            ON CONFLICT (work_id) DO NOTHING
+        """), {"id": work.work_id, "owner": work.owner_user_id, "title": work.title,
+               "scope": scope, "flags": json.dumps({"explicit_sexual_activity": match.similarity}),
+               "timestamp": match.timestamp_ms})
+
+    async def _owns_video_claim(self, work_id: UUID, token: UUID) -> bool:
+        return await self._session.scalar(text("""
+            SELECT token FROM public.video_publication_claims WHERE work_id=:id AND token=:token
+            AND expires_at > clock_timestamp() FOR UPDATE
+        """), {"id": work_id, "token": token}) is not None
+
+    async def hold_screened_video(
+        self, work_id: UUID, owner_id: UUID, token: UUID, model: str,
+        checkpoint: VideoScreeningCheckpoint, bucket: str,
+    ) -> bool:
+        match = checkpoint.match
+        if match is None:
+            return False
+        async with self._session.begin():
+            work = await self._lock_upload(work_id, owner_id)
+            if work is None or work.status != "draft" or work.upload_exhibition_id is not None:
+                return False
+            if not await self._owns_video_claim(work_id, token):
+                return False
+            work.storage_bucket = bucket
+            await self._record_video_match(work, "public", match)
+            await self._write_embedding(work_id, checkpoint.clip_embedding, model)
+            await self._session.execute(text("DELETE FROM public.video_publication_claims WHERE work_id=:id"),
+                                        {"id": work_id})
+        return True
+
     async def publish_video(
         self, work_id: UUID, owner_id: UUID, media: ImageMedia,
         embedding: list[float], model_name: str, token: UUID,
+        review_match: VideoReviewMatch | None = None,
     ) -> bool:
         async with self._session.begin():
             model = await self._lock_upload(work_id, owner_id)
@@ -307,16 +394,13 @@ class SqlAlchemyWorkRepository:
                 return False
             if model.status == "published":
                 return True
-            owns_claim = await self._session.scalar(text("""
-                SELECT token FROM public.video_publication_claims
-                WHERE work_id = :id AND token = :token AND expires_at > clock_timestamp()
-                FOR UPDATE
-            """), {"id": work_id, "token": token})
-            if owns_claim is None:
+            if not await self._owns_video_claim(work_id, token):
                 return False
             exhibition_id = model.upload_exhibition_id
             if exhibition_id is not None:
                 await self._exhibitions.stage_upload_submission(exhibition_id, owner_id, work_id)
+                if review_match is not None:
+                    await self._record_video_match(model, "exhibition", review_match)
             model.media = media.model_dump(mode="json")
             model.status, model.published_at = "published", datetime.now(UTC)
             await self._session.flush()
@@ -468,9 +552,9 @@ class SqlAlchemyWorkRepository:
     ) -> list[tuple[ContentReviewItem, str | None]]:
         async with self._session.begin():
             rows = (await self._session.execute(text("""
-                SELECT r.work_id, r.title, r.status, r.created_at,
+                SELECT r.work_id, r.title, r.status, r.created_at, r.video_timestamp_ms,
                        coalesce(p.full_name, 'InkFig artist') artist_name,
-                       w.storage_path, w.storage_bucket
+                       w.storage_path, w.storage_bucket, w.mime_type
                 FROM public.work_content_reviews r
                 LEFT JOIN public.works w ON w.work_id=r.work_id
                 LEFT JOIN public.user_profiles p ON p.user_id=r.owner_user_id
@@ -480,9 +564,14 @@ class SqlAlchemyWorkRepository:
         return [(ContentReviewItem(
             work_id=row.work_id, title=row.title, artist_name=row.artist_name,
             status=row.status, created_at=row.created_at,
-            image_url=self._storage.public_url(row.storage_path)
-                if row.storage_path and row.storage_bucket != CONTENT_REVIEW_BUCKET else None,
-        ), row.storage_path if row.storage_bucket == CONTENT_REVIEW_BUCKET and status == "pending" else None)
+            image_url=self._storage.work_image_url(row.storage_path)
+                if row.storage_path and status == "approved" else None,
+            video_url=self._storage.work_video_url(row.storage_path)
+                if row.storage_path and status == "approved" else None,
+            is_video=row.video_timestamp_ms is not None or row.mime_type in VIDEO_EXTENSIONS,
+            video_timestamp_ms=row.video_timestamp_ms if status == "pending" else None,
+        ), row.storage_path if row.storage_bucket in (CONTENT_REVIEW_BUCKET, R2_STAGING_BUCKET)
+             and status == "pending" else None)
             for row in rows]
 
     async def decide_content_review(
@@ -499,13 +588,13 @@ class SqlAlchemyWorkRepository:
             if row.status != "pending":
                 return bool(row.status == decision)
             work = await self._lock_upload(work_id, row.owner_user_id)
-            if work is None or work.status != "draft" or work.storage_bucket != CONTENT_REVIEW_BUCKET:
+            if work is None or work.status != "draft" or work.storage_bucket not in (CONTENT_REVIEW_BUCKET, R2_STAGING_BUCKET):
                 return False
             media = await apply_media(work.storage_path, work.mime_type)
             if decision == "approved":
                 if media is not None:
                     work.media = media.model_dump(mode="json")
-                work.storage_bucket = public_bucket
+                work.storage_bucket = R2_PUBLISHED_BUCKET if work.storage_path.startswith(R2_VIDEO_PREFIX) else public_bucket
                 work.status, work.published_at = "published", datetime.now(UTC)
                 await self._session.flush()
                 model_name = await self._session.scalar(text(

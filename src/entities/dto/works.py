@@ -127,7 +127,7 @@ class WorkUploadResponse(BaseModel):
     poster_upload_url: str | None = None
     upload_format: Literal["multipart", "raw"] = "multipart"
     photo_state: Literal["uploaded", "published", "pending_review"] | None = None
-    video_state: Literal["published"] | None = None
+    video_state: Literal["published", "pending_review"] | None = None
 
 
 class WorkResponse(BaseModel):

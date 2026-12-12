@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.app.services.personalized_feed import PersonalizedHomeFeed
 from src.app.services.work_service import WorkService
 from src.app.services.photo_content_screening import PhotoContentScreening
+from src.app.services.video_content_screening import VideoContentScreening
 from src.entities.dto.content_review import CONTENT_REVIEW_BUCKET
 from src.infrastructure.integrations.supabase_storage import SupabaseWorkStorage
 from src.app.services.work_tag_service import WorkTagService
@@ -19,7 +20,7 @@ from src.infrastructure.integrations.voyage_embeddings import (
     VoyageMultimodalEmbeddingClient,
 )
 from src.infrastructure.integrations.work_media import ArtworkMediaProcessor
-from src.infrastructure.integrations.work_video import prepare_video_embedding_clip
+from src.infrastructure.integrations.work_video import prepare_video_embedding_clip, prepare_video_for_screening
 from src.infrastructure.repositories.personalized_feed_repository import SqlAlchemyPersonalizedFeedRepository
 from src.infrastructure.repositories.work_repository import SqlAlchemyWorkRepository
 from src.infrastructure.repositories.work_tag_repository import SqlAlchemyWorkTagRepository
@@ -47,6 +48,7 @@ def get_work_service(
             dimension=settings.voyage_embedding_dimension,
         )
     works = SqlAlchemyWorkRepository(session, storage)
+    screening = PhotoContentScreening(embeddings)
     return WorkService(
         works,
         storage,
@@ -59,6 +61,8 @@ def get_work_service(
         prepare_video_embedding_clip,
         ArtworkMediaProcessor(storage),
         storage if isinstance(storage, R2VideoWorkStorage) else None,
-        PhotoContentScreening(embeddings),
+        screening,
         SupabaseWorkStorage(settings.supabase_url, settings.supabase_secret_key, CONTENT_REVIEW_BUCKET),
+        VideoContentScreening(embeddings, screening, prepare_video_for_screening),
+        storage if isinstance(storage, R2VideoWorkStorage) else None,
     )

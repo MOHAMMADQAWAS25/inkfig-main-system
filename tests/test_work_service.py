@@ -13,6 +13,7 @@ from pydantic import HttpUrl, ValidationError
 from src.app.services.work_service import WorkService
 from src.entities.dto.feed import FeedCardResponse, FeedPosition
 from src.entities.dto.media import ImageMedia
+from src.entities.dto.video_screening import VideoFrameEmbedding, VideoReviewMatch, VideoScreeningCheckpoint
 from src.entities.dto.works import (
     CreateWorkUploadRequest,
     WorkUploadState,
@@ -183,9 +184,27 @@ class FakeWorkRepository:
         self.video_embeddings[work_id, digest, model] = embedding
         return True
 
+    async def video_screening_checkpoint(
+        self, work_id: UUID, token: UUID, digest: str, model: str,
+    ) -> VideoScreeningCheckpoint | None:
+        raise NotImplementedError
+
+    async def save_video_screening(
+        self, work_id: UUID, token: UUID, digest: str, model: str,
+        checkpoint: VideoScreeningCheckpoint, frames: list[VideoFrameEmbedding],
+    ) -> bool:
+        raise NotImplementedError
+
+    async def hold_screened_video(
+        self, work_id: UUID, owner_id: UUID, token: UUID, model: str,
+        checkpoint: VideoScreeningCheckpoint, bucket: str,
+    ) -> bool:
+        raise NotImplementedError
+
     async def publish_video(
         self, work_id: UUID, owner_id: UUID, media: ImageMedia,
         embedding: list[float], model_name: str, token: UUID,
+        review_match: VideoReviewMatch | None = None,
     ) -> bool:
         await self.save_media(work_id, media)
         await self.save_embedding(work_id, embedding, model_name)

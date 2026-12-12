@@ -13,6 +13,8 @@ from src.app.services.feed_cursor import (
 )
 from src.app.services.personalized_feed import CURSOR_PREFIX, PersonalizedHomeFeed
 from src.app.services.photo_content_screening import PhotoContentScreening
+from src.app.services.video_content_screening import VideoContentScreening
+from src.entities.dto.video_screening import VideoReviewMatch
 from src.app.services.work_tag_service import WorkTagService
 from src.entities.dto.content_review import CONTENT_REVIEW_BUCKET, ContentReviewItem, ContentReviewPage, ContentReviewStatus
 from src.entities.dto.media import ImageMedia
@@ -32,6 +34,7 @@ from src.entities.exceptions.works import (
     PhotoPublicationInProgressError,
     VideoPublicationInProgressError,
     StorageUploadError,
+    StorageDeleteError,
     UnsupportedWorkFileError,
     WorkNotFoundError,
     WorkSearchUnavailableError,
@@ -40,6 +43,7 @@ from src.entities.exceptions.works import (
     InvalidWorkVideoError,
 )
 from src.entities.repositories.works import (
+    ReviewVideoStorage,
     StagedVideoStorage,
     WorkEmbeddingProvider,
     WorkMediaProcessor,
@@ -48,7 +52,7 @@ from src.entities.repositories.works import (
 )
 from src.entities.work_image_rules import validate_work_image_dimensions
 from src.entities.work_video_rules import (
-    MAX_VIDEO_BYTES, R2_PUBLISHED_BUCKET, R2_VIDEO_PREFIX, VIDEO_EXTENSIONS, is_video_path, poster_path,
+    MAX_VIDEO_BYTES, R2_PUBLISHED_BUCKET, R2_STAGING_BUCKET, R2_VIDEO_PREFIX, VIDEO_EXTENSIONS, is_video_path, poster_path,
 )
 
 
@@ -75,6 +79,8 @@ class WorkService:
         staged_videos: StagedVideoStorage | None = None,
         photo_screening: PhotoContentScreening | None = None,
         review_storage: WorkStorage | None = None,
+        video_screening: VideoContentScreening | None = None,
+        review_videos: ReviewVideoStorage | None = None,
     ) -> None:
         self._repository, self._storage, self._bucket = repository, storage, bucket
         self._embedding_provider = embedding_provider
@@ -86,6 +92,7 @@ class WorkService:
         self._poster_processor = poster_processor
         self._staged_videos = staged_videos
         self._photo_screening, self._review_storage = photo_screening, review_storage
+        self._video_screening, self._review_videos = video_screening, review_videos
 
     async def list_types(self) -> list[WorkTypeResponse]:
         return await self._repository.list_types()
@@ -200,10 +207,10 @@ class WorkService:
         if not path.endswith(VIDEO_EXTENSIONS[data.mime_type]) or upload.file_size != data.file_size:
             raise InvalidWorkVideoError
         raw = path.startswith(R2_VIDEO_PREFIX)
-        if upload.published:
+        if upload.published or upload.content_pending:
             return WorkUploadResponse(
                 work_id=work_id, object_path=path, upload_url="", upload_token="",
-                video_state="published",
+                video_state="pending_review" if upload.content_pending else "published",
             )
         staged = self._staged_videos
         if raw and staged is None:
@@ -266,8 +273,7 @@ class WorkService:
             return None
         path = upload.path
         if is_video_path(path):
-            await self._publish_video(work_id, user_id, path)
-            return None
+            return await self._publish_video(work_id, user_id, path, upload.exhibition_id)
         if not path.startswith(R2_VIDEO_PREFIX) and not await self._storage.object_exists(path):
             raise WorkNotFoundError
         if self._media_processor is not None:
@@ -371,7 +377,18 @@ class WorkService:
             item, path = item_path
             if path and storage is not None:
                 try:
-                    item.image_url = await storage.create_signed_preview(path)
+                    if item.is_video:
+                        if path.startswith(R2_VIDEO_PREFIX) and self._review_videos is not None:
+                            item.video_url, item.image_url = await asyncio.gather(
+                                self._review_videos.review_preview(path),
+                                self._review_videos.review_preview(poster_path(path)),
+                            )
+                        else:
+                            item.video_url, item.image_url = await asyncio.gather(
+                                storage.create_signed_preview(path), storage.create_signed_preview(poster_path(path)),
+                            )
+                    else:
+                        item.image_url = await storage.create_signed_preview(path)
                 except StorageUploadError:
                     logging.getLogger(__name__).warning("Content review preview unavailable", extra={"work_id": str(item.work_id)})
             return item
@@ -389,19 +406,41 @@ class WorkService:
 
         async def apply_media(path: str, mime: str) -> ImageMedia | None:
             nonlocal copied_path
-            if decision == "rejected":
+            media: ImageMedia | None
+            if path.startswith(R2_VIDEO_PREFIX):
+                if self._review_videos is None:
+                    raise StorageUploadError
+                if decision == "rejected":
+                    await self._storage.delete_object(path)
+                    await self._review_videos.delete_review_video(path)
+                    return None
+                media = await self._review_videos.publish_review_video(path, mime)
+            elif decision == "rejected":
                 await storage.delete_object(path)
                 return None
-            data = await storage.download_image(path)
-            media = await self._media_processor.prepare_bytes(path, data) if self._media_processor else None
-            await self._storage.upload_original(path, data, mime)
+            else:
+                data = await storage.download_image(path)
+                if is_video_path(path):
+                    thumbnail = poster_path(path)
+                    image = await storage.download_image(thumbnail)
+                    media = await self._poster_processor.prepare_bytes(thumbnail, image) if self._poster_processor else None
+                    await self._storage.upload_original(thumbnail, image, "image/jpeg")
+                else:
+                    media = await self._media_processor.prepare_bytes(path, data) if self._media_processor else None
+                await self._storage.upload_original(path, data, mime)
             copied_path = path
             return media
 
         if not await self._repository.decide_content_review(work_id, actor, decision, self._bucket, apply_media):
             raise WorkNotFoundError
         if copied_path is not None:
-            await self._clear_private_photo(copied_path)
+            if copied_path.startswith(R2_VIDEO_PREFIX) and self._review_videos is not None:
+                try:
+                    await self._review_videos.delete_review_video(copied_path)
+                except StorageDeleteError:
+                    logging.getLogger(__name__).exception("Reviewed video staging cleanup failed")
+            else:
+                await self._clear_private_photo(copied_path)
 
     async def _publish_keyed_photo(self, work_id: UUID, user_id: UUID, path: str) -> None:
         token = await self._repository.claim_photo(work_id, "publish")
@@ -462,7 +501,28 @@ class WorkService:
             if token is not None and indexed:
                 await self._release_photo_claim(work_id, "index", token)
 
-    async def _publish_video(self, work_id: UUID, user_id: UUID, path: str) -> None:
+    async def _stage_flagged_video(
+        self, path: str, data: bytes, mime: str, original_storage: WorkStorage,
+    ) -> str:
+        if path.startswith(R2_VIDEO_PREFIX):
+            if self._review_videos is None:
+                raise WorkVideoIndexUnavailableError
+            await self._review_videos.stage_review_video(path, data, mime)
+            return R2_STAGING_BUCKET
+        storage = self._review_storage
+        if storage is None:
+            raise WorkVideoIndexUnavailableError
+        if original_storage is not storage:
+            thumbnail = poster_path(path)
+            image = await original_storage.download_image(thumbnail)
+            await storage.upload_original(path, data, mime)
+            await storage.upload_original(thumbnail, image, "image/jpeg")
+            await original_storage.delete_object(path)
+        return CONTENT_REVIEW_BUCKET
+
+    async def _publish_video(
+        self, work_id: UUID, user_id: UUID, path: str, exhibition_id: UUID | None = None,
+    ) -> Literal["pending_review"] | None:
         provider, processor, poster = self._embedding_provider, self._video_processor, self._poster_processor
         if provider is None or processor is None or poster is None:
             raise WorkVideoIndexUnavailableError
@@ -471,37 +531,69 @@ class WorkService:
             latest = await self._repository.upload_state(work_id, user_id)
             if latest is None:
                 raise WorkNotFoundError
+            if latest.content_pending:
+                return "pending_review"
             if latest.published:
-                return
+                return None
             raise VideoPublicationInProgressError
         release = True
         mime = "video/mp4" if path.endswith(".mp4") else "video/webm"
         try:
             async with asyncio.timeout(24):
+                original_storage = self._storage
                 if not path.startswith(R2_VIDEO_PREFIX):
-                    if not await self._storage.photo_object_exists(path):
+                    if not await original_storage.photo_object_exists(path):
+                        if self._review_storage is None or not await self._review_storage.photo_object_exists(path):
+                            raise WorkNotFoundError
+                        original_storage = self._review_storage
+                    if not await original_storage.photo_object_exists(poster_path(path)):
                         raise WorkNotFoundError
-                    if not await self._storage.photo_object_exists(poster_path(path)):
-                        raise WorkNotFoundError
-                data = await self._storage.download_image(path)
+                data = await original_storage.download_image(path)
                 digest = sha256(data).hexdigest()
-                embedding = await self._repository.video_checkpoint(work_id, token, digest, provider.model_name)
-                if embedding is None:
-                    clip = await asyncio.to_thread(processor, data, mime)
-                    embedding = await provider.embed_video(clip)
-                    if not await self._repository.checkpoint_video(work_id, token, digest, provider.model_name, embedding):
-                        raise VideoPublicationInProgressError
+                review_match: VideoReviewMatch | None = None
+                if self._video_screening is not None:
+                    checkpoint = await self._repository.video_screening_checkpoint(work_id, token, digest, provider.model_name)
+                    if checkpoint is None:
+                        checkpoint, frames = await self._video_screening.scan(data, mime)
+                        if not await self._repository.save_video_screening(
+                            work_id, token, digest, provider.model_name, checkpoint, frames,
+                        ):
+                            raise VideoPublicationInProgressError
+                    embedding, review_match = checkpoint.clip_embedding, checkpoint.match
+                    if review_match is not None and exhibition_id is None:
+                        bucket = await self._stage_flagged_video(path, data, mime, original_storage)
+                        if not await self._repository.hold_screened_video(
+                            work_id, user_id, token, provider.model_name, checkpoint, bucket,
+                        ):
+                            raise VideoPublicationInProgressError
+                        release = False
+                        return "pending_review"
+                else:
+                    existing = await self._repository.video_checkpoint(work_id, token, digest, provider.model_name)
+                    if existing is None:
+                        clip = await asyncio.to_thread(processor, data, mime)
+                        existing = await provider.embed_video(clip)
+                        if not await self._repository.checkpoint_video(work_id, token, digest, provider.model_name, existing):
+                            raise VideoPublicationInProgressError
+                    embedding = existing
                 if path.startswith(R2_VIDEO_PREFIX):
                     if self._staged_videos is None:
                         raise WorkVideoIndexUnavailableError
                     thumbnail = await self._staged_videos.publish_video_media(path, data, mime)
+                elif original_storage is not self._storage:
+                    thumbnail_path = poster_path(path)
+                    image = await original_storage.download_image(thumbnail_path)
+                    thumbnail = await poster.prepare_bytes(thumbnail_path, image)
+                    await self._storage.upload_original(path, data, mime)
+                    await self._storage.upload_original(thumbnail_path, image, "image/jpeg")
                 else:
                     thumbnail = await poster.prepare(poster_path(path))
             if not await self._repository.publish_video(
-                work_id, user_id, thumbnail, embedding, provider.model_name, token,
+                work_id, user_id, thumbnail, embedding, provider.model_name, token, review_match,
             ):
                 raise VideoPublicationInProgressError
             release = False  # Successful publication removes the claim in its transaction.
+            return None
         except (InvalidWorkVideoError, UnsupportedWorkFileError, StorageUploadError,
                 WorkNotFoundError, VideoPublicationInProgressError, WorkVideoIndexUnavailableError):
             raise

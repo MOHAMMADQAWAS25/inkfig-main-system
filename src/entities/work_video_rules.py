@@ -5,6 +5,7 @@ MIN_VIDEO_SECONDS = 1
 MAX_VIDEO_SECONDS = 20
 R2_VIDEO_PREFIX = "r2-video/"
 R2_PUBLISHED_BUCKET = "inkfig-video-published"
+R2_STAGING_BUCKET = "inkfig-video-staging"
 
 
 def is_video_path(path: str) -> bool:

@@ -14,6 +14,9 @@ class ContentReviewItem(BaseModel):
     title: str
     artist_name: str
     image_url: str | None
+    video_url: str | None = None
+    is_video: bool = False
+    video_timestamp_ms: int | None = None
     status: ContentReviewStatus
     created_at: datetime
 

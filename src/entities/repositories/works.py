@@ -6,6 +6,7 @@ from uuid import UUID
 from src.entities.dto.content_review import ContentReviewItem, ContentReviewStatus
 from src.entities.dto.feed import FeedCardResponse, FeedPosition
 from src.entities.dto.media import ImageMedia
+from src.entities.dto.video_screening import VideoFrameEmbedding, VideoReviewMatch, VideoScreeningCheckpoint
 from src.entities.dto.works import (
     CreateWorkUploadRequest,
     WorkUploadState,
@@ -66,9 +67,21 @@ class WorkRepository(Protocol):
     async def checkpoint_video(
         self, work_id: UUID, token: UUID, digest: str, model: str, embedding: list[float],
     ) -> bool: ...
+    async def video_screening_checkpoint(
+        self, work_id: UUID, token: UUID, digest: str, model: str,
+    ) -> VideoScreeningCheckpoint | None: ...
+    async def save_video_screening(
+        self, work_id: UUID, token: UUID, digest: str, model: str,
+        checkpoint: VideoScreeningCheckpoint, frames: list[VideoFrameEmbedding],
+    ) -> bool: ...
+    async def hold_screened_video(
+        self, work_id: UUID, owner_id: UUID, token: UUID, model: str,
+        checkpoint: VideoScreeningCheckpoint, bucket: str,
+    ) -> bool: ...
     async def publish_video(
         self, work_id: UUID, owner_id: UUID, media: ImageMedia,
         embedding: list[float], model_name: str, token: UUID,
+        review_match: VideoReviewMatch | None = None,
     ) -> bool: ...
     async def upload_state(self, work_id: UUID, owner_id: UUID) -> WorkUploadState | None: ...
     async def list_published(
@@ -131,6 +144,13 @@ class StagedVideoStorage(Protocol):
     async def video_object_exists(self, path: str) -> bool: ...
     async def create_video_upload(self, path: str, mime: str, size: int) -> str: ...
     async def publish_video_media(self, path: str, video: bytes, mime: str) -> ImageMedia: ...
+
+
+class ReviewVideoStorage(Protocol):
+    async def stage_review_video(self, path: str, data: bytes, mime: str) -> None: ...
+    async def review_preview(self, path: str) -> str: ...
+    async def publish_review_video(self, path: str, mime: str) -> ImageMedia: ...
+    async def delete_review_video(self, path: str) -> None: ...
 
 
 class WorkMediaProcessor(Protocol):

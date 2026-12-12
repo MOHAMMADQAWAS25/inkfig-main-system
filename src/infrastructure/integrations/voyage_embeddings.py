@@ -81,6 +81,14 @@ class VoyageMultimodalEmbeddingClient:
             input_type="document",
         )
 
+    async def embed_frame_images(self, frames: list[bytes]) -> list[list[float]]:
+        contents = [
+            [{"type": "image_base64", "image_base64": "data:image/jpeg;base64,"
+              + base64.b64encode(frame).decode("ascii")}]
+            for frame in frames
+        ]
+        return await self._embed_batch(contents, input_type="document")
+
     async def embed_video(self, validated_mp4: bytes) -> list[float]:
         """Embed MP4 bytes after the publishing pipeline validates the video."""
         if self.model_name != "voyage-multimodal-3.5":
