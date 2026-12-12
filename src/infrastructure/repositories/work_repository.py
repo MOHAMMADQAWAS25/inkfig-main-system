@@ -45,7 +45,10 @@ from src.infrastructure.integrations.supabase_storage import SupabaseWorkStorage
 from src.infrastructure.repositories.exhibition_repository import SqlAlchemyExhibitionRepository
 from src.infrastructure.repositories.work_tag_repository import SqlAlchemyWorkTagRepository
 from src.entities.exceptions.works import WorkVideoIndexUnavailableError
-from src.entities.work_video_rules import R2_PUBLISHED_BUCKET, R2_STAGING_BUCKET, R2_VIDEO_PREFIX, VIDEO_EXTENSIONS
+from src.entities.work_video_rules import (
+    R2_PUBLISHED_BUCKET, R2_STAGING_BUCKET, R2_VIDEO_PREFIX, VIDEO_EXTENSIONS,
+    VIDEO_SEARCH_MIN_SIMILARITY,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -53,6 +56,42 @@ logger = logging.getLogger(__name__)
 
 RETIRED_WORK_TYPE_CODES = ("audio", "games", "interactive", "vr-ar")
 WORK_TYPE_ORDER = ("photography", "digital-art", "hand-art", "ai-art", "video", "animation", "other")
+
+SEARCH_PAGE_SQL = """
+    with candidates as (
+        select w.work_id, w.created_at, e.model_name,
+               w.mime_type in ('video/mp4', 'video/webm') as is_video,
+               1 - (e.embedding operator(extensions.<=>) cast(:embedding as extensions.vector)) as whole_score
+        from work_embeddings e
+        join inkfig_internal.visible_works w on w.work_id = e.work_id
+        join work_types t on t.type_id = w.type_id
+        join user_accounts a on a.user_id = w.owner_user_id and a.account_status = 'active'
+        where {filters}
+    ),
+    scores as materialized (
+        select c.work_id, c.created_at, c.is_video, c.whole_score,
+               case when c.is_video then (
+                   select max(1 - (
+                       frame.embedding operator(extensions.<=>) cast(:embedding as extensions.vector)
+                   ))
+                   from public.work_video_frame_embeddings frame
+                   where frame.work_id = c.work_id and frame.model_name = c.model_name
+               ) end as best_frame_score
+        from candidates c
+        where c.whole_score >= case when c.is_video then :video_min_similarity else :min_similarity end
+    ),
+    page as (
+        select work_id, created_at,
+               case when best_frame_score is null then whole_score
+                    else (whole_score + best_frame_score) / 2.0 end as similarity_score
+        from scores
+        where not is_video or best_frame_score is null
+          or best_frame_score >= :video_min_similarity
+        order by similarity_score desc, created_at desc, work_id desc
+        limit :limit
+        offset :offset
+    )
+"""
 
 
 class SqlAlchemyWorkRepository:
@@ -1081,6 +1120,7 @@ class SqlAlchemyWorkRepository:
             "embedding": self._vector_literal(embedding),
             "limit": limit,
             "min_similarity": min_similarity,
+            "video_min_similarity": VIDEO_SEARCH_MIN_SIMILARITY,
             "offset": offset,
         }
         if owner_id is not None:
@@ -1089,10 +1129,12 @@ class SqlAlchemyWorkRepository:
         if type_code is not None:
             filters.append("t.code = :type_code")
             parameters["type_code"] = type_code
+        ranked_page = SEARCH_PAGE_SQL.format(filters=" and ".join(filters))
         rows = (
             await self._session.execute(
                 text(
                     f"""
+                    {ranked_page}
                     select w.work_id, w.owner_user_id,
                            {work_rating_sql("w.work_id")} as exhibition_rating,
                            {has_work_exhibition_sql("w.work_id")} as has_exhibition,
@@ -1103,25 +1145,22 @@ class SqlAlchemyWorkRepository:
                            coalesce((select jsonb_agg(jsonb_build_object('url', wl.url, 'label', wl.label) order by wl.position)
                                      from work_links wl where wl.work_id = w.work_id), '[]'::jsonb) as links,
                            w.storage_path, w.mime_type, w.created_at, w.media,
-                           1 - (e.embedding <=> cast(:embedding as extensions.vector))
-                             as similarity_score,
-                           count(l.user_id) as like_count,
-                           coalesce(bool_or(l.user_id = cast(:viewer as uuid)), false) as liked,
+                           page.similarity_score,
+                           likes.like_count, likes.liked,
                            exists(select 1 from work_saves s where s.work_id = w.work_id
                                   and s.user_id = cast(:viewer as uuid)) as saved
-                    from work_embeddings e
-                    join inkfig_internal.visible_works w on w.work_id = e.work_id
+                    from page
+                    join works w on w.work_id = page.work_id
                     join work_types t on t.type_id = w.type_id
-                    join user_accounts a on a.user_id = w.owner_user_id and a.account_status = 'active'
                     left join user_profiles p on p.user_id = w.owner_user_id
-                    left join work_likes l on l.work_id = w.work_id
-                      and exists(select 1 from user_accounts la where la.user_id = l.user_id and la.account_status = 'active')
-                    where {" and ".join(filters)}
-                      and (1 - (e.embedding <=> cast(:embedding as extensions.vector))) >= :min_similarity
-                    group by w.work_id, p.full_name, p.avatar_object_path, t.type_id, e.embedding
-                    order by e.embedding <=> cast(:embedding as extensions.vector), w.created_at desc
-                    limit :limit
-                    offset :offset
+                    cross join lateral (
+                        select count(*) as like_count,
+                               coalesce(bool_or(l.user_id = cast(:viewer as uuid)), false) as liked
+                        from work_likes l
+                        join user_accounts la on la.user_id = l.user_id and la.account_status = 'active'
+                        where l.work_id = w.work_id
+                    ) likes
+                    order by page.similarity_score desc, page.created_at desc, page.work_id desc
                     """
                 ),
                 parameters,
