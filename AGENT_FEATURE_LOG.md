@@ -6424,3 +6424,76 @@ Direct AWS Lambda and Cloudflare release. Cloudflare Worker `cf6da72f-3fc7-4939-
 ### Notes
 
 GitHub frontend deployment can replace the integrated bundle until the previously unpushed fixes are merged into GitHub main.
+
+## 2026-12-12 - Screen uploaded photos for content review
+
+### Request
+
+Screen original photos against nine approved Voyage captions. Any score at or above 0.42 puts a public upload on hold or adds a hint to its exhibition review. Keep caption scores internal.
+
+### Changes
+
+- Stage new public photos in private storage and retain the original publication state until screening finishes.
+- Send flagged public photos to administrator review. Approval publishes the original and its display variants. Rejection removes the held photo and records a notification with no manual reason required.
+- Show an advisory flag in the exhibition review scope. Approval clears the flag while existing exhibition visibility and rejection rules still apply.
+- Video processing, media watermarking, and search thresholds keep their current behavior.
+
+### Repositories
+
+- `inkfig-main-system`: screening, private staging, review API, decision storage, and notifications.
+- `inkfig-user-FE`: upload notice, Review Content queue, and shared review hint.
+
+### Files
+
+- `src/app/services/photo_content_screening.py`: approved caption set and threshold.
+- `src/app/services/work_service.py`, `src/infrastructure/repositories/work_repository.py`: upload claim, hold, publication, and decision handling.
+- `src/infrastructure/repositories/exhibition_repository.py`: reviewer-only exhibition flag and decision update.
+- `migrations/20261212_036_photo_content_review.sql`: private staging bucket and review log.
+
+### API
+
+- `POST /api/v1/works/{work_id}/publish`: responds 202 with pending_review for held public photos and 204 after normal publication.
+- `GET /api/v1/works/content-review`: list public content decisions filtered by status and paginated. Pending photos have temporary signed preview URLs.
+- `PATCH /api/v1/works/content-review/{work_id}`: approves or rejects a public hold, with outcome retries handled by the stored decision.
+- Exhibition review submissions return possible_explicit_content for authorized reviewers.
+
+### Database
+
+- Migration: `20261212_036_photo_content_review.sql`.
+- Creates private `works-review` image storage and `work_content_reviews` with a work ID primary key, account foreign keys, pending default, decision constraints, an index for the public queue, and row-level security.
+- The review record survives work deletion. The existing notification constraint permits self-notification only for explicit-content removal decisions. Existing artwork is not rescored.
+- Roll back application code first if needed. Keep the migration and private staging data while any queued reviews require recovery.
+
+### Permissions and scope
+
+- `works.upload` and backend ownership validation apply to publication.
+- `reports.manage` or system administrator access is required for the public review queue and decisions.
+- Exhibition hints use the existing backend exhibition management scope.
+- The backend controls visibility and credentials for held photos.
+
+### Frontend
+
+- The web app shows an upload notice, Reports review queue, decisions, and a shared exhibition hint. No model scores are displayed.
+
+### Verification
+
+- [passed] `python -m pytest -q` — 244 passed and 2 opt-in tests skipped.
+- [passed] `python -m mypy src tests` — 117 files checked.
+- [passed] `sam validate --region eu-west-1`.
+- [passed] Production migration ledger, private bucket, table RLS, API health, and anonymous queue denial.
+- [not run] Authenticated live upload and moderation decision — no production fixture was created.
+
+### Deployment
+
+- Applied migration 036 before deploying the verified AWS Lambda artifact.
+- Deployed the web UI after the backend. The rollback Lambda artifact is retained.
+
+### Git
+
+- Branch: `main` in the isolated checkout.
+- Commit: `3a2cb7a`.
+- Push: blocked by automatic approval review for writing to the default branches.
+
+### Notes
+
+The test threshold applies to all nine captions. The work review decision remains manual. Photos represented as animated files are evaluated from the first decoded image by the current photo encoder.
