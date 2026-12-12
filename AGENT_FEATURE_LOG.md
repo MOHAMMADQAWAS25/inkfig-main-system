@@ -6367,3 +6367,60 @@ See INKFIG-BACKGROUND-PHOTO-UPLOAD-001 for verification and release order. Branc
 Owner-scoped deterministic draft ID reuses the existing PostgreSQL primary key. Recovery checks each object and signs only missing objects. An expiring database claim prevents parallel publication work; the embedding checkpoint is bound to the exact bytes and model. Videos still require validated media, embedding and classification to publish. Verified with SQLite-free local media tests, mocked R2/Voyage recovery, and isolated PostgreSQL claim SQL. Historical handoff records a one-day uploads/ rule. Live dashboard access was unavailable. Lifecycle untouched.
 
 See INKFIG-VIDEO-UPLOAD-RECOVERY-001. Changes remain on local feat/video-upload-recovery. Release requires the prior pending Main System migrations and migration 035, followed by the backend and the matching frontend. Browser-reopen recovery and storage cleanup are deferred.
+
+
+## 2026-12-12 - Pull and deploy background upload recovery
+
+### Request
+
+Pull all three GitHub repositories and publish incoming changes to production.
+
+### Changes
+
+- Deployed the Main API with idempotent photo and video draft recovery, publication claims, and indexing retry support.
+
+### Repositories
+
+- `inkfig-main-system` integrated `2fce378` and deployed.
+- `inkfig-user-FE` integrated `bb434c7` and deployed.
+- `inkfig-user-system` fetched at `489cd73` and requires no release.
+
+### Files
+
+- `src/app/services/work_service.py`, `src/infrastructure/repositories/work_repository.py`, the upload contracts and storage adapters.
+
+### API
+
+`POST /api/v1/works/uploads` and `POST /api/v1/works/{work_id}/publish` use the upstream retry and publication-claim behavior. Existing authorization remains in force.
+
+### Database
+
+Applied `20261209_033_add_photo_upload_key.sql`, `20261210_034_claim_photo_processing.sql`, and `20261210_035_video_publication_claims.sql`. Main production ledger 36/36. Claims tables use RLS and restricted grants. Existing upload rows are preserved.
+
+### Permissions and scope
+
+- Upload ownership and exhibition participation remain backend-validated. The standard public exhibition visibility checks passed.
+
+### Frontend
+
+Photo and video background recovery is live. A completed exhibition upload returns to its exhibition.
+
+### Verification
+
+- [passed] 241 Python tests passed, two skipped, and mypy passed. Live Main health, feed and artwork types passed.
+- [passed] Both API health endpoints. User migration ledger 27/27.
+- [not run] Signed-in production upload. No live test artwork was created.
+
+### Deployment
+
+Direct AWS Lambda and Cloudflare release. Cloudflare Worker `cf6da72f-3fc7-4939-9114-69f804bf0e37` serves `index-DQFUzfZQ.js`. The Main rollback package was retained.
+
+### Git
+
+- Branch: `release/2026-12-12-uploads`
+- Commit: `408624c`
+- Push: upstream is already on GitHub. Integration commits are local. Production was released directly.
+
+### Notes
+
+GitHub frontend deployment can replace the integrated bundle until the previously unpushed fixes are merged into GitHub main.
