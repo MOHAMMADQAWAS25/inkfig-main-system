@@ -6688,3 +6688,63 @@ Deployed the Main System Lambda in eu-west-1 directly. No migration, environment
 ### Notes
 
 The two 0.20 cutoffs and equal weights are initial ranking defaults. A scene must appear in a sampled frame to contribute a frame match. The earlier database preflight revealed ambiguous bound values in the cutoff expression, corrected before deployment.
+
+## 2026-12-13 - Apply the photo caption rule to sampled video frames
+
+### Request
+
+Flag a video for moderator review when any sampled frame scores at least 0.42 against any of the nine existing photo captions.
+
+### Changes
+
+- Apply the shared photo cutoff and caption scoring to each sampled frame. Use the strongest qualifying caption and its frame timestamp. Exact score ties retain the earlier frame.
+- Store the actual matching caption in the internal audit. A policy marker prevents an in-progress upload from reusing a screening checkpoint made under the old explicit-caption-only rule.
+- Preserve the public hold and exhibition reviewer hint. Keep the photo rule, sample frequency, tag assignment, search, and prior published content unchanged.
+
+### Repositories
+
+- `inkfig-main-system` — video screening and persisted review metadata.
+
+### Files
+
+- `src/app/services/video_content_screening.py` — select the best qualifying match across captions and frames.
+- `src/entities/dto/video_screening.py`, `src/infrastructure/repositories/work_repository.py` — actual matching caption and versioned checkpoints.
+- `tests/test_video_content_screening.py` — non-explicit caption hits, inclusive cutoff, strongest frame, ties, and obsolete checkpoint handling.
+
+### API
+
+No API changes. Existing public holds still return `pending_review`, and existing reviewer responses expose the flagged timestamp.
+
+### Database
+
+No migration required. Uses the existing JSONB checkpoint and caption audit fields. Historical content and review decisions were not rescanned.
+
+### Permissions and scope
+
+- Backend upload ownership, public review, and exhibition review permissions remain in effect.
+
+### Frontend
+
+No frontend changes. Existing progress, uploader notice, and reviewer timestamp render the new result.
+
+### Verification
+
+- [passed] `python -m pytest -q` — 255 passed, 2 skipped.
+- [passed] `python -m mypy src tests` — 121 source files.
+- [passed] Dry run with the supplied clip and production Voyage model — 46.57% at 0:06 for suggestive intimacy, held for review.
+- [passed] Production migration ledger and review schema, Lambda revision, health HTTP 200, and anonymous moderator queue HTTP 401.
+- [not run] Signed-in production publication — the supplied clip was not uploaded to InkFig.
+
+### Deployment
+
+Deployed the Main System Lambda directly in eu-west-1. No migration, environment change, or web deployment required.
+
+### Git
+
+- Branch: `main` in the isolated checkout.
+- Commit: `fc2674e`.
+- Push: release commits remain local following the earlier automatic review block for default-branch pushes.
+
+### Notes
+
+Ordinary affection, swimwear, and the other captions can trigger a review, as in the existing photo policy. A flag leaves the decision to the reviewer.
