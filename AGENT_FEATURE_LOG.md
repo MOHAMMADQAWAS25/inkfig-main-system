@@ -6569,3 +6569,62 @@ Screen original uploaded videos as part of upload processing. Hold flagged publi
 ### Notes
 
 A brief scene between sampled frames can go undetected. The live R2 bucket lifecycle policy could not be read with the available credentials. The review snapshot has a dedicated prefix.
+
+## 2026-12-13 - Require frame coverage for automatic video tags
+
+### Request
+
+Use sampled video frames for tagging. Require a tag to score at least 0.30 and rank in the top two on at least 40% of the sampled frames.
+
+### Changes
+
+- Count only frames where a tag clears the score and rank cutoff. Require at least 40% coverage before final ranking.
+- Rank qualifying tags by best counted frame score, then by qualifying frame count and stable tag key. Store at most five with the existing preference share formula.
+- Apply through the existing tagging transaction for ordinary video publication and approval of a held video. Keep photo scoring and the whole-media fallback for older works without compatible frame embeddings. Leave search, screening, and existing tags unchanged.
+
+### Repositories
+
+- `inkfig-main-system` — frame-based scoring in the existing tag repository.
+
+### Files
+
+- `src/infrastructure/repositories/work_tag_repository.py` — eligibility, ranking, and score selection.
+- `tests/test_work_tags.py` — regression tests for photo scoring, per-frame limits, the 40% boundary, ties, and an empty shortlist.
+
+### API
+
+No API changes. The existing publication response includes the established screening and publication outcomes.
+
+### Database
+
+No migration required. Uses the existing frame embeddings, tag prototypes, and work tags tables. No backfill ran.
+
+### Permissions and scope
+
+- Existing backend upload ownership and moderation permissions still apply. Tags are system-assigned and internal.
+
+### Frontend
+
+No frontend changes. Tag assignment runs within the same backend publication request and upload progress flow.
+
+### Verification
+
+- [passed] `python -m pytest -q` — 251 passed, 2 skipped.
+- [passed] `python -m mypy src tests` — 120 source files.
+- [passed] Executed the classifier read-only in production PostgreSQL and verified the migration ledger.
+- [passed] Production Lambda revision and API health HTTP 200. Anonymous moderator queue HTTP 401.
+- [not run] Authenticated production upload — no fixture was created.
+
+### Deployment
+
+Deployed the Main System Lambda in eu-west-1 directly. No migration, environment-variable change, or web deployment was needed.
+
+### Git
+
+- Branch: `main` in the isolated checkout.
+- Commit: `897b22c`.
+- Push: release history remains local following the earlier automatic review block for direct default-branch pushes.
+
+### Notes
+
+A video with stored frames and zero qualifying tags is published with zero tags. The rollout assigns new scores on publication and does not rescore existing published videos.
