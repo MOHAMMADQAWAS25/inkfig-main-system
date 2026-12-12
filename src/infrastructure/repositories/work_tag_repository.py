@@ -16,6 +16,51 @@ WORK_TAGS_SQL = """
     ), '[]'::jsonb)
 """
 
+CLASSIFY_TAGS_SQL = """
+    with frames as (
+        select timestamp_ms, model_name, embedding
+        from public.work_video_frame_embeddings
+        where work_id = :id and model_name = :model
+    ),
+    frame_scores as (
+        select frame.timestamp_ms, tag.tag_key,
+               1 - (frame.embedding operator(extensions.<=>) tag.embedding) as similarity
+        from frames frame
+        join public.tag_embeddings tag on tag.model_name = frame.model_name
+        join public.tags t on t.key = tag.tag_key and t.visual_prompt is not null
+    ),
+    ranked_frame_tags as (
+        select tag_key, similarity, row_number() over (
+            partition by timestamp_ms order by similarity desc, tag_key
+        ) as frame_rank
+        from frame_scores
+        where similarity between 0.30 and 1.0
+    ),
+    qualifying_video_tags as (
+        select tag_key, max(similarity) as similarity, count(*) as frame_count
+        from ranked_frame_tags
+        where frame_rank <= 2
+        group by tag_key
+        -- Compare integer ratios so exactly 40% qualifies without rounding.
+        having count(*) * 5 >= (select count(*) from frames) * 2
+    ),
+    scores as (
+        select tag.tag_key,
+               1 - (image.embedding operator(extensions.<=>) tag.embedding) as similarity
+        from public.tag_embeddings tag
+        join public.tags t on t.key = tag.tag_key and t.visual_prompt is not null
+        join public.work_embeddings image on image.model_name = tag.model_name
+        where image.work_id = :id and image.model_name = :model
+          and not exists (select 1 from frames)
+    )
+    select tag_key, similarity, frame_count from qualifying_video_tags
+    union all
+    select tag_key, similarity, 0 as frame_count from scores
+    where similarity between 0.30 and 1.0
+    order by similarity desc, frame_count desc, tag_key
+    limit 5
+"""
+
 
 class SqlAlchemyWorkTagRepository:
     def __init__(self, session: AsyncSession) -> None:
@@ -95,20 +140,9 @@ class SqlAlchemyWorkTagRepository:
         """), {"id": work_id, "model": model_name, "rescore_before": rescore_before})
         if replace_existing is None:
             return False
-        rows = await self._session.execute(text("""
-            with scores as (
-                select tag.tag_key,
-                       1 - (image.embedding operator(extensions.<=>) tag.embedding) as similarity
-                from public.tag_embeddings tag
-                join public.tags t on t.key = tag.tag_key and t.visual_prompt is not null
-                join public.work_embeddings image on image.model_name = tag.model_name
-                where image.work_id = :id
-            )
-            select tag_key, similarity from scores
-            where similarity between 0.30 and 1.0
-            order by similarity desc, tag_key
-            limit 5
-        """), {"id": work_id})
+        rows = await self._session.execute(
+            text(CLASSIFY_TAGS_SQL), {"id": work_id, "model": model_name}
+        )
         if replace_existing:
             await self._session.execute(text(
                 "delete from public.work_tags where work_id = :id"

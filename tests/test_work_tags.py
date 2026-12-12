@@ -10,7 +10,10 @@ from sqlalchemy.sql.elements import TextClause
 
 from src.app.services.work_tag_service import WorkTagService
 from src.entities.dto.works import CreateWorkUploadRequest, UpdateWorkRequest, WorkResponse
-from src.infrastructure.repositories.work_tag_repository import SqlAlchemyWorkTagRepository
+from src.infrastructure.repositories.work_tag_repository import (
+    CLASSIFY_TAGS_SQL,
+    SqlAlchemyWorkTagRepository,
+)
 
 
 @pytest.mark.parametrize("request_model", [CreateWorkUploadRequest, UpdateWorkRequest])
@@ -73,6 +76,9 @@ async def test_classification_keeps_top_five_tags_above_absolute_cutoff() -> Non
             create table public.tags (key text, visual_prompt text);
             create table public.tag_embeddings (tag_key text, model_name text, embedding real);
             create table public.work_embeddings (work_id text, model_name text, embedding real);
+            create table public.work_video_frame_embeddings (
+                work_id text, timestamp_ms integer, model_name text, embedding real
+            );
         """)
         database.execute(
             "insert into public.work_embeddings values (?, 'test-model', 0)",
@@ -92,21 +98,28 @@ async def test_classification_keeps_top_five_tags_above_absolute_cutoff() -> Non
             [(key, score) for key, score in tag_scores],
         )
 
-        def query_keys(statement: TextClause, parameters: dict[str, UUID]) -> list[SimpleNamespace]:
+        def query_keys(statement: TextClause, parameters: dict[str, UUID | str]) -> list[SimpleNamespace]:
             # Use fixture cosine scores in place of PostgreSQL's vector distance.
             query = str(statement).replace(
                 "1 - (image.embedding operator(extensions.<=>) tag.embedding)",
                 "tag.embedding",
+            ).replace(
+                "1 - (frame.embedding operator(extensions.<=>) tag.embedding)",
+                "tag.embedding",
             )
             return [
                 SimpleNamespace(tag_key=key, similarity=score)
-                for key, score in database.execute(query, {"id": str(parameters["id"])})
+                for key, score, _ in database.execute(
+                    query, {"id": str(parameters["id"]), "model": parameters["model"]}
+                )
             ]
 
         session = AsyncMock(spec=AsyncSession)
         session.scalar.return_value = False
-        async def execute_statement(statement: TextClause, parameters: dict[str, UUID]) -> list[SimpleNamespace]:
-            return query_keys(statement, parameters) if "with scores as" in str(statement) else []
+        async def execute_statement(
+            statement: TextClause, parameters: dict[str, UUID | str],
+        ) -> list[SimpleNamespace]:
+            return query_keys(statement, parameters) if str(statement) == CLASSIFY_TAGS_SQL else []
 
         session.execute.side_effect = execute_statement
         repository = SqlAlchemyWorkTagRepository(session)
@@ -122,3 +135,44 @@ async def test_classification_keeps_top_five_tags_above_absolute_cutoff() -> Non
         assert await repository._classify(work_id, "test-model")
         _, parameters = session.execute.await_args_list[1].args
         assert parameters["keys"] == ["flowers"]
+
+
+def test_video_tags_need_two_of_five_frames_and_use_the_best_surviving_score() -> None:
+    with closing(sqlite3.connect(":memory:")) as database:
+        database.executescript("""
+            attach database ':memory:' as public;
+            create table public.tags (key text, visual_prompt text);
+            create table public.tag_embeddings (tag_key text, model_name text, embedding text);
+            create table public.work_embeddings (work_id text, model_name text, embedding integer);
+            create table public.work_video_frame_embeddings (
+                work_id text, timestamp_ms integer, model_name text, embedding integer
+            );
+        """)
+        database.executemany(
+            "insert into public.work_video_frame_embeddings values ('video', ?, 'test-model', ?)",
+            [(i * 2000, i) for i in range(10)],
+        )
+        database.execute("insert into public.work_video_frame_embeddings values ('video', 21000, 'old-model', 10)")
+        database.execute("insert into public.work_embeddings values ('video', 'test-model', -1)")
+        scores = {
+            "cat": [0.90] * 3 + [0.29] * 7,
+            "garden": [0.60] * 4 + [0.29] * 6,
+            "tree": [0.29] * 3 + [0.60] * 5 + [0.29] * 2,
+            "flower": [0.29] * 4 + [0.30] * 6,
+            "weed": [0.40] * 4 + [0.29] * 6,
+        }
+        database.executemany("insert into public.tags values (?, 'prompt')", [(key,) for key in scores])
+        database.executemany(
+            "insert into public.tag_embeddings values (?, 'test-model', ?)",
+            [(key, key) for key in scores],
+        )
+        database.create_function("test_similarity", 2, lambda frame, tag: scores[tag][frame])
+        query = CLASSIFY_TAGS_SQL.replace(
+            "1 - (frame.embedding operator(extensions.<=>) tag.embedding)",
+            "test_similarity(frame.embedding, tag.embedding)",
+        ).replace("1 - (image.embedding operator(extensions.<=>) tag.embedding)", "0.99")
+        rows = database.execute(query, {"id": "video", "model": "test-model"}).fetchall()
+        assert rows == [("tree", 0.60, 5), ("garden", 0.60, 4), ("flower", 0.30, 6)]
+
+        database.execute("delete from public.tags where key != 'cat'")
+        assert database.execute(query, {"id": "video", "model": "test-model"}).fetchall() == []
