@@ -13,8 +13,8 @@ from src.infrastructure.config.settings import get_settings
 logger = logging.getLogger(__name__)
 
 
-async def publish_exhibitions_changed(session: AsyncSession, exhibition_id: UUID, user_id: UUID | None = None) -> None:
-    """Invalidations contain no decision details; REST authorization remains authoritative."""
+async def publish_exhibitions_changed(session: AsyncSession, exhibition_id: UUID) -> None:
+    """Tell eligible exhibition managers to refresh their pending badge."""
     endpoint = get_settings().websocket_management_endpoint
     if not endpoint:
         return
@@ -22,10 +22,10 @@ async def publish_exhibitions_changed(session: AsyncSession, exhibition_id: UUID
         select distinct c.connection_id from websocket_connections c
         join user_accounts a on a.user_id=c.user_id
         where a.account_status='active' and a.is_active=true and a.email_verified_at is not null
-        and (c.user_id=cast(:user as uuid) or exists(
+        and exists(
             select 1 from user_roles r join role_permissions p on p.role_code=r.role_code
-            where r.user_id=c.user_id and p.permission_code='exhibitions.manage'))
-    """), {"user": user_id})).scalars().all()
+            where r.user_id=c.user_id and p.permission_code='exhibitions.manage')
+    """))).scalars().all()
     if not connections:
         return
     client = boto3.client("apigatewaymanagementapi", endpoint_url=endpoint)
@@ -42,14 +42,26 @@ async def publish_exhibitions_changed(session: AsyncSession, exhibition_id: UUID
         await session.commit()
 
 
-async def publish_exhibition_updates(session: AsyncSession, exhibition_id: UUID, user_id: UUID | None = None, notification: bool = False) -> None:
+async def publish_exhibition_updates(
+    session: AsyncSession,
+    exhibition_id: UUID,
+    user_id: UUID | None = None,
+    *,
+    notification: bool = False,
+    counts_changed: bool = True,
+) -> None:
     # Called only after the decision + notification commit. Delivery cannot undo it.
-    for kind in (["exhibition", "notification"] if notification and user_id else ["exhibition"]):
+    events = []
+    if counts_changed:
+        events.append("exhibition")
+    if notification and user_id:
+        events.append("notification")
+    for kind in events:
         try:
             if kind == "notification" and user_id:
                 await publish_notifications_changed(session, user_id)
             else:
-                await publish_exhibitions_changed(session, exhibition_id, user_id)
+                await publish_exhibitions_changed(session, exhibition_id)
         except Exception:
             await session.rollback()
             logger.exception("Exhibition live delivery failed (%s); saved state is unchanged", kind)

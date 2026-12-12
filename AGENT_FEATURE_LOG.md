@@ -6221,6 +6221,129 @@ See INKFIG-INPUT-LIMITS-001 for local checks and rollout status.
 Branch fix/requested-input-limits. Production publication pending explicit approval for the database migration.
 
 
+## 2026-12-09 - Restrict WebSocket updates to counters and notification toasts
+
+### Request
+
+Keep live counters and notification toasts and remove WebSocket-triggered list reloads, including duplicate exhibition artwork requests.
+
+### Changes
+
+- Separate newly received notifications from read-state updates.
+- Refresh only badges and toasts on WebSocket signals.
+- Preserve normal page loads, explicit actions, pagination, and the scheduled exhibition-start refresh.
+
+### Repositories
+
+- `inkfig-user-FE` limits the WebSocket-triggered reads.
+- `inkfig-main-system` scopes exhibition count events.
+- `inkfig-user-system` scopes reporting and notification read events.
+
+### Files
+
+- `src/infrastructure/integrations/notification_realtime.py` targets the exhibition badge signal to active verified exhibition managers and publishes decision notifications independently.
+- `src/infrastructure/repositories/exhibition_repository.py` suppresses badge events for changes that do not affect counts, and checks for affected rows before deleting an exhibition.
+- `tests/test_exhibition_live.py`, `tests/test_exhibition_delete.py` cover delivery and deletion.
+
+### API
+
+No API changes. The `exhibitions.changed` payload retains its existing shape.
+
+### Database
+
+No migration required
+
+### Permissions and scope
+
+- The backend authorizes notification access with `profile.read_own`, report badges with `reports.manage`, and exhibition badges with `exhibitions.manage`.
+- Notifications are recipient-scoped. Administrative events are sent to eligible managers.
+
+### Frontend
+
+Badges and toasts update across the web app. The exhibition gallery and queues, reports queue, and inbox load through their normal controls.
+
+### Verification
+
+- [passed] `python -m pytest -q --tb=short` ? 228 passed, 2 skipped.
+- [passed] `python -m mypy src tests` ? 114 files.
+- [not run] Production smoke test ? local testing only.
+
+### Deployment
+
+Deploy the web frontend before the User backend so it recognizes the new read-state signal. Deploy the Main backend in the same release. This ticket adds no migrations or configuration changes. Production rollout is pending.
+
+### Git
+
+- Branch: `fix/websocket-counters-only`
+- Commit: `80fa909`
+- Push: blocked by automatic approval review on private-source publication to the existing GitHub remote
+
+### Notes
+
+See `docs/collaboration/tasks/INKFIG-WEBSOCKET-COUNTERS-001.md` for the exact request contract and release status.
+
+
+## 2026-12-09 - Deploy WebSocket counters and pending InkFig changes
+
+### Request
+
+Publish the verified pending web and backend changes and verify production.
+
+### Changes
+
+- Activated `inkfig-main-system-api` from `adb2f65` using the existing live dependency package and a revision-checked update.
+- Kept the authenticated counters and notification toasts live while removing WebSocket-triggered list reloads.
+- Included the pending moderation notices, requested input limits, report detail validation, and exhibition participation permissions.
+
+### Repositories
+
+- `inkfig-user-FE` deployed to Cloudflare.
+- `inkfig-main-system` API deployed to AWS Lambda.
+- `inkfig-user-system` API deployed to AWS Lambda.
+
+### Files
+
+- `docs/collaboration/tasks/INKFIG-WEBSOCKET-COUNTERS-001.md` records the production verification and versions.
+
+### API
+
+No API changes in this deployment-only entry. The release activates the previously logged WebSocket and validation changes.
+
+### Database
+
+- Migration: `20261209_031_restrict_exhibition_participation.sql` removes `exhibitions.participate` from supervisor, admin and system administrator roles.
+- Migration: `20261209_032_adjust_moderation_reason_limit.sql` adds the 3?255-character check for new or updated audit reasons and preserves historical rows with `NOT VALID`.
+- Production migration ledger verified at 33/33. Code rollback uses the retained prior Lambda artifact.
+
+### Permissions and scope
+
+- Production verified 401 for anonymous pending reports, exhibition review counts, and unread notifications.
+- The exhibition participation migration removes the permission from elevated roles. The backend remains authoritative.
+
+### Frontend
+
+The production exhibition page loaded its first artwork batch once. A simulated exhibition signal caused zero extra artwork-list requests.
+
+### Verification
+
+- [passed] Production frontend bundle identity and the unread-only socket event handler.
+- [passed] Live Chrome request trace, 11 artwork cards.
+- [passed] Both API health checks, public feed, anonymous authorization checks, and final migration ledger checks.
+- [not run] Signed-in production socket test with real notifications. The earlier local Chrome trace used mocked events.
+
+### Deployment
+
+Deployed directly to Cloudflare and AWS. Applied four required SQL migrations before releasing the APIs. No environment-variable changes.
+
+### Git
+
+- Branch: `fix/websocket-counters-only`
+- Commit: `adb2f65`
+- Push: successful for release source. The production deployment used direct provider tooling.
+
+### Notes
+
+This deployment used the three verified release checkouts. Local-only preview files and local configuration were outside this release.
 ## 2026-12-09 - Reconcile interrupted photo uploads
 
 ### Request and changes
@@ -6244,3 +6367,60 @@ See INKFIG-BACKGROUND-PHOTO-UPLOAD-001 for verification and release order. Branc
 Owner-scoped deterministic draft ID reuses the existing PostgreSQL primary key. Recovery checks each object and signs only missing objects. An expiring database claim prevents parallel publication work; the embedding checkpoint is bound to the exact bytes and model. Videos still require validated media, embedding and classification to publish. Verified with SQLite-free local media tests, mocked R2/Voyage recovery, and isolated PostgreSQL claim SQL. Historical handoff records a one-day uploads/ rule. Live dashboard access was unavailable. Lifecycle untouched.
 
 See INKFIG-VIDEO-UPLOAD-RECOVERY-001. Changes remain on local feat/video-upload-recovery. Release requires the prior pending Main System migrations and migration 035, followed by the backend and the matching frontend. Browser-reopen recovery and storage cleanup are deferred.
+
+
+## 2026-12-12 - Pull and deploy background upload recovery
+
+### Request
+
+Pull all three GitHub repositories and publish incoming changes to production.
+
+### Changes
+
+- Deployed the Main API with idempotent photo and video draft recovery, publication claims, and indexing retry support.
+
+### Repositories
+
+- `inkfig-main-system` integrated `2fce378` and deployed.
+- `inkfig-user-FE` integrated `bb434c7` and deployed.
+- `inkfig-user-system` fetched at `489cd73` and requires no release.
+
+### Files
+
+- `src/app/services/work_service.py`, `src/infrastructure/repositories/work_repository.py`, the upload contracts and storage adapters.
+
+### API
+
+`POST /api/v1/works/uploads` and `POST /api/v1/works/{work_id}/publish` use the upstream retry and publication-claim behavior. Existing authorization remains in force.
+
+### Database
+
+Applied `20261209_033_add_photo_upload_key.sql`, `20261210_034_claim_photo_processing.sql`, and `20261210_035_video_publication_claims.sql`. Main production ledger 36/36. Claims tables use RLS and restricted grants. Existing upload rows are preserved.
+
+### Permissions and scope
+
+- Upload ownership and exhibition participation remain backend-validated. The standard public exhibition visibility checks passed.
+
+### Frontend
+
+Photo and video background recovery is live. A completed exhibition upload returns to its exhibition.
+
+### Verification
+
+- [passed] 241 Python tests passed, two skipped, and mypy passed. Live Main health, feed and artwork types passed.
+- [passed] Both API health endpoints. User migration ledger 27/27.
+- [not run] Signed-in production upload. No live test artwork was created.
+
+### Deployment
+
+Direct AWS Lambda and Cloudflare release. Cloudflare Worker `cf6da72f-3fc7-4939-9114-69f804bf0e37` serves `index-DQFUzfZQ.js`. The Main rollback package was retained.
+
+### Git
+
+- Branch: `release/2026-12-12-uploads`
+- Commit: `408624c`
+- Push: upstream is already on GitHub. Integration commits are local. Production was released directly.
+
+### Notes
+
+GitHub frontend deployment can replace the integrated bundle until the previously unpushed fixes are merged into GitHub main.

@@ -67,7 +67,7 @@ async def test_delete_checks_active_permission_and_current_admin_role(
 async def test_delete_cleans_banner_before_sql_and_preserves_original_works(path: str | None, logo: str | None) -> None:
     session = MagicMock(spec=AsyncSession)
     exhibition = uuid4()
-    session.scalar = AsyncMock(side_effect=[exhibition, path, logo])
+    session.scalar = AsyncMock(side_effect=[exhibition, path, logo, False])
     session.execute, session.commit, session.rollback = AsyncMock(), AsyncMock(), AsyncMock()
     storage = AsyncMock(spec=SupabaseWorkStorage)
     async def cleaned(target: str) -> None:
@@ -94,7 +94,7 @@ async def test_delete_cleans_banner_before_sql_and_preserves_original_works(path
 async def test_failed_delete_rolls_back_without_success(failure: Exception) -> None:
     session = MagicMock(spec=AsyncSession)
     exhibition = uuid4()
-    session.scalar = AsyncMock(side_effect=[exhibition, "event/banner.png", None])
+    session.scalar = AsyncMock(side_effect=[exhibition, "event/banner.png", None, True])
     session.execute, session.commit, session.rollback = AsyncMock(), AsyncMock(), AsyncMock()
     storage = AsyncMock(spec=SupabaseWorkStorage)
     expected: type[Exception]
