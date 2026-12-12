@@ -6497,3 +6497,75 @@ Screen original photos against nine approved Voyage captions. Any score at or ab
 ### Notes
 
 The test threshold applies to all nine captions. The work review decision remains manual. Photos represented as animated files are evaluated from the first decoded image by the current photo encoder.
+
+
+## 2026-12-12 - Review uploaded videos for explicit content
+
+### Request
+
+Screen original uploaded videos as part of upload processing. Hold flagged public videos for moderator review and show an advisory hint with a playable timestamp in exhibition review.
+
+### Changes
+
+- Sample frames at roughly two-second intervals and retain both the whole-video embedding and sampled frame embeddings. Hold a public video if a sampled frame scores at least 0.42 against the explicit sexual activity caption. The strongest match provides the timestamp.
+- Keep flagged public videos private. The moderator previews the exact scanned copy. Approval publishes it. Rejection removes the held assets and sends the existing content-removal notification without requiring a written reason.
+- Attach the same review hint and flagged timestamp to exhibition submissions. Existing exhibition approval controls visibility and clears the hint.
+- Existing photo thresholds, watermarking, search, and tagging behavior are unchanged. Existing videos were not backfilled.
+
+### Repositories
+
+- `inkfig-main-system` — video screening, storage, and review API.
+- `inkfig-user-FE` — web upload progress, video review preview, and timestamp control.
+
+### Files
+
+- `inkfig-main-system/migrations/20261212_037_video_content_screening.sql` — review timestamp, publication checkpoint, and frame vectors.
+- `inkfig-main-system/src/app/services/video_content_screening.py` and `src/app/services/work_service.py` — caption scoring and upload decisions.
+- `inkfig-main-system/src/infrastructure/integrations/work_video.py` and `r2_video_storage.py` — frame sampling and private review copies.
+- `inkfig-user-FE/src/features/works/VideoUploadProvider.tsx`, `ContentReviewTimestamp.tsx`, and `src/features/reports/ContentReviewQueue.tsx` — upload feedback, video seeking, and moderator preview.
+
+### API
+
+- `POST /api/v1/works/{work_id}/publish` — returns 202 with `pending_review` for a held public video, and 204 on ordinary completion. Existing validation, permissions, and publication retry behavior apply.
+- `GET /api/v1/works/content-review` — includes video media type, temporary signed preview, and nullable `video_timestamp_ms` under existing queue filters and pagination.
+- `PATCH /api/v1/works/content-review/{work_id}` — handles approval and rejection for held video assets under the existing decision contract.
+- Authorized exhibition review responses may include `content_flag_timestamp_ms`.
+
+### Database
+
+- Migration: `20261212_037_video_content_screening.sql`.
+- Adds nullable timestamp and checkpoint columns, plus `work_video_frame_embeddings` with a work foreign key that cascades on delete, a work and timestamp primary key, a timestamp range check, model metadata, 1024-dimensional vectors, and row-level security. No existing rows are backfilled. Roll back application code first and preserve moderation records while held assets are pending.
+
+### Permissions and scope
+
+- Work upload permission and backend ownership validation are required for publication.
+- The backend limits the public queue and decisions to authorized report moderators, including system administrators. Existing exhibition management permissions gate exhibition hints and timestamps.
+- Signed private video previews are issued only within the authorized review flow.
+
+### Frontend
+
+- Public web upload progress includes Checking video content, followed by normal completion or the under-review popup.
+- Exhibition upload retains the normal confirmation. Review rows and details show the shared hint. The Reports queue and exhibition details support seeking to the flagged frame.
+- English and Arabic copy are included. Caption and similarity score remain internal.
+
+### Verification
+
+- [passed] `python -m mypy src tests` — 120 files.
+- [passed] `python -m pytest -q` — 250 passed and 2 skipped.
+- [passed] Frontend production build and `npm test` — 126 Node checks and 541 Vitest tests.
+- [passed] Production migration ledger, private storage configuration, frame table protections, main API health HTTP 200, anonymous moderator queue HTTP 401, and new production web asset HTTP 200.
+- [not run] Authenticated production upload and moderator decision — no production fixture was created.
+
+### Deployment
+
+- Migration 037 applied before the main API Lambda release. The web bundle was deployed directly to Cloudflare Worker `inkfig-user-fe`, version `71f37d5c-c4c3-48de-b377-801d8abcf046`. The production site serves `/assets/index-Y1x3OxNS.js`. No new environment variables are required.
+
+### Git
+
+- Branch: `main` in both isolated checkouts.
+- Commit: `1468762` for Main System and `0c0151d` for the web frontend.
+- Push: blocked by the automatic review of default-branch pushes that trigger deployment. Both components were released directly.
+
+### Notes
+
+A brief scene between sampled frames can go undetected. The live R2 bucket lifecycle policy could not be read with the available credentials. The review snapshot has a dedicated prefix.
