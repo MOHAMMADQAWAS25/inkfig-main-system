@@ -11,6 +11,9 @@ class SupabaseWorkStorage:
         self._url, self._secret, self._bucket = url.rstrip("/"), secret, bucket
 
     async def create_original_download(self, path: str) -> str:
+        return f"{await self.create_signed_preview(path)}&download="
+
+    async def create_signed_preview(self, path: str) -> str:
         if path.startswith(R2_VIDEO_PREFIX):
             raise StorageUploadError
         base = f"{self._url}/storage/v1"
@@ -25,7 +28,7 @@ class SupabaseWorkStorage:
             raise StorageUploadError from error
         if not isinstance(signed, str) or not signed.startswith("/object/sign/"):
             raise StorageUploadError
-        return f"{base}{signed}&download="
+        return f"{base}{signed}"
 
     async def create_signed_upload(self, path: str) -> tuple[str, str]:
         endpoint = f"{self._url}/storage/v1/object/upload/sign/{self._bucket}/{quote(path, safe='/')}"
@@ -85,6 +88,17 @@ class SupabaseWorkStorage:
 
                     raise UnsupportedWorkFileError
         return bytes(data)
+
+    async def upload_original(self, path: str, data: bytes, mime: str) -> None:
+        endpoint = f"{self._url}/storage/v1/object/{self._bucket}/{quote(path, safe='/')}"
+        headers = {"apikey": self._secret, "Authorization": f"Bearer {self._secret}",
+                   "Content-Type": mime, "x-upsert": "true"}
+        try:
+            async with httpx.AsyncClient(timeout=12) as client:
+                response = await client.post(endpoint, headers=headers, content=data)
+                response.raise_for_status()
+        except httpx.HTTPError as error:
+            raise StorageUploadError from error
 
     async def upload_variant(self, path: str, data: bytes) -> None:
         endpoint = (

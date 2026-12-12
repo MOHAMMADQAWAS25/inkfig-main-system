@@ -1,3 +1,4 @@
+import asyncio
 import base64
 from io import BytesIO
 import json
@@ -63,7 +64,18 @@ class VoyageMultimodalEmbeddingClient:
         )
 
     async def embed_image(self, image_url: str) -> list[float]:
-        image_data_url = await self._prepare_image(image_url)
+        return await self._embed_image_url(await self._prepare_image(image_url))
+
+    async def embed_image_bytes(self, data: bytes) -> list[float]:
+        return await self._embed_image_url(await asyncio.to_thread(self._encode_image, data))
+
+    async def _prepare_image(self, image_url: str) -> str:
+        async with httpx.AsyncClient(timeout=30, follow_redirects=True) as client:
+            response = await client.get(image_url)
+        response.raise_for_status()
+        return await asyncio.to_thread(self._encode_image, response.content)
+
+    async def _embed_image_url(self, image_data_url: str) -> list[float]:
         return await self._embed(
             [{"type": "image_base64", "image_base64": image_data_url}],
             input_type="document",
@@ -82,11 +94,8 @@ class VoyageMultimodalEmbeddingClient:
             input_type="document",
         )
 
-    async def _prepare_image(self, image_url: str) -> str:
-        async with httpx.AsyncClient(timeout=30, follow_redirects=True) as client:
-            response = await client.get(image_url)
-        response.raise_for_status()
-        with Image.open(BytesIO(response.content)) as source:
+    def _encode_image(self, data: bytes) -> str:
+        with Image.open(BytesIO(data)) as source:
             source.seek(0)
             image = ImageOps.exif_transpose(source)
             width, height = image.size

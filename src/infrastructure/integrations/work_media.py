@@ -101,6 +101,12 @@ class ArtworkMediaProcessor:
     async def prepare(self, path: str) -> ImageMedia:
         try:
             data = await self._storage.download_image(path)
+        except httpx.HTTPError as error:
+            raise StorageUploadError from error
+        return await self.prepare_bytes(path, data)
+
+    async def prepare_bytes(self, path: str, data: bytes) -> ImageMedia:
+        try:
             width, height, color, variants = await asyncio.to_thread(
                 render_image, data, self._validate_dimensions
             )

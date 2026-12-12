@@ -8,6 +8,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.app.services.personalized_feed import PersonalizedHomeFeed
 from src.app.services.work_service import WorkService
+from src.app.services.photo_content_screening import PhotoContentScreening
+from src.entities.dto.content_review import CONTENT_REVIEW_BUCKET
+from src.infrastructure.integrations.supabase_storage import SupabaseWorkStorage
 from src.app.services.work_tag_service import WorkTagService
 from src.infrastructure.config.settings import Settings, get_settings
 from src.infrastructure.db.postgres.session import get_database_session
@@ -56,4 +59,6 @@ def get_work_service(
         prepare_video_embedding_clip,
         ArtworkMediaProcessor(storage),
         storage if isinstance(storage, R2VideoWorkStorage) else None,
+        PhotoContentScreening(embeddings),
+        SupabaseWorkStorage(settings.supabase_url, settings.supabase_secret_key, CONTENT_REVIEW_BUCKET),
     )

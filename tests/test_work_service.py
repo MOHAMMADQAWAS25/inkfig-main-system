@@ -1,4 +1,6 @@
 import asyncio
+from collections.abc import Awaitable, Callable
+from src.entities.dto.content_review import ContentReviewItem, ContentReviewStatus
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock
 from typing import Literal
@@ -36,6 +38,24 @@ from src.infrastructure.integrations.supabase_storage import SupabaseWorkStorage
 
 
 class FakeWorkRepository:
+    async def finish_screened_photo(
+        self, work_id: UUID, owner_id: UUID, token: UUID, media: ImageMedia | None, bucket: str,
+        embedding: list[float], model_name: str, flags: dict[str, float],
+    ) -> Literal["published", "pending_review"] | None:
+        self.published = not flags
+        return "published" if self.published else "pending_review"
+
+    async def list_content_review(
+        self, status: ContentReviewStatus, limit: int, cursor: int,
+    ) -> list[tuple[ContentReviewItem, str | None]]:
+        raise NotImplementedError
+
+    async def decide_content_review(
+        self, work_id: UUID, actor: UUID, decision: Literal["approved", "rejected"], public_bucket: str,
+        apply_media: Callable[[str, str], Awaitable[ImageMedia | None]],
+    ) -> bool:
+        raise NotImplementedError
+
     async def save_media(self, work_id: UUID, media: ImageMedia) -> None:
         self.media = media
 
@@ -276,6 +296,12 @@ class FakeWorkRepository:
 
 
 class FakeWorkStorage:
+    async def create_signed_preview(self, path: str) -> str:
+        return f"https://storage.test/{path}?token=preview"
+
+    async def upload_original(self, path: str, data: bytes, mime: str) -> None:
+        self.promoted_path = path
+
     async def create_original_download(self, path: str) -> str:
         return f"https://storage.test/{path}?download="
 

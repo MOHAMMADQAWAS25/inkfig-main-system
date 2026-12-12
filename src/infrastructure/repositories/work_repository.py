@@ -1,5 +1,6 @@
 from src.infrastructure.repositories.exhibition_media import delivery_media, exhibition_media_sql
 import json
+from collections.abc import Awaitable, Callable
 import logging
 import math
 from datetime import UTC, datetime
@@ -13,6 +14,9 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.entities.dto.content_review import (
+    CONTENT_REJECTION_REASON, CONTENT_REVIEW_BUCKET, ContentReviewItem, ContentReviewStatus,
+)
 from src.entities.dto.feed import FeedCardResponse, FeedPosition
 from src.entities.dto.media import ImageMedia
 from src.entities.dto.works import (
@@ -340,7 +344,7 @@ class SqlAlchemyWorkRepository:
         async with self._session.begin():
             row = (await self._session.execute(
                 select(WorkModel.storage_path, WorkModel.status, WorkModel.upload_exhibition_id,
-                       WorkModel.photo_upload_key, WorkModel.file_size).where(
+                       WorkModel.photo_upload_key, WorkModel.file_size, WorkModel.storage_bucket, WorkModel.mime_type).where(
                     WorkModel.work_id == work_id,
                     WorkModel.owner_user_id == owner_id,
                     or_(WorkModel.status == "draft", and_(
@@ -356,8 +360,13 @@ class SqlAlchemyWorkRepository:
                 return None
             if row.status == "draft" and row.upload_exhibition_id is not None:
                 await self._exhibitions.validate_upload(row.upload_exhibition_id, owner_id)
+            pending = await self._session.scalar(text("""
+                SELECT EXISTS (SELECT 1 FROM public.work_content_reviews
+                               WHERE work_id=:id AND scope='public' AND status='pending')
+            """), {"id": work_id}) if row.status == "draft" else False
             return WorkUploadState(row.storage_path, row.status == "published",
-                                   row.photo_upload_key is not None, row.file_size)
+                                   row.photo_upload_key is not None, row.file_size, row.storage_bucket,
+                                   row.upload_exhibition_id, bool(pending), row.mime_type)
 
     async def claim_photo(self, work_id: UUID, stage: Literal["publish", "index"]) -> UUID | None:
         token = uuid4()
@@ -365,8 +374,10 @@ class SqlAlchemyWorkRepository:
         async with self._session.begin():
             work = await self._session.scalar(text("""
                 SELECT work_id FROM public.works
-                WHERE work_id = :id AND status = :status AND photo_upload_key IS NOT NULL
-                  AND (:stage = 'publish' OR tags_scored_at IS NULL)
+                WHERE work_id = :id AND status = :status
+                  AND (:stage = 'publish' OR (photo_upload_key IS NOT NULL AND tags_scored_at IS NULL))
+                  AND NOT EXISTS (SELECT 1 FROM public.work_content_reviews r
+                                  WHERE r.work_id=:id AND r.scope='public' AND r.status='pending')
                 FOR UPDATE
             """), {"id": work_id, "stage": stage, "status": status})
             if work is None:
@@ -418,6 +429,109 @@ class SqlAlchemyWorkRepository:
             await publish_exhibition_updates(self._session, exhibition_id, owner_id)
             # The broadcaster can leave a read transaction open.
             await self._session.rollback()
+        return True
+
+    async def finish_screened_photo(
+        self, work_id: UUID, owner_id: UUID, token: UUID, media: ImageMedia | None, bucket: str,
+        embedding: list[float], model_name: str, flags: dict[str, float],
+    ) -> Literal["published", "pending_review"] | None:
+        async with self._session.begin():
+            work = await self._lock_upload(work_id, owner_id)
+            if work is None or work.status != "draft" or not await self._owns_photo_claim(work_id, "publish", token):
+                return None
+            exhibition_id = work.upload_exhibition_id
+            if flags:
+                await self._session.execute(text("""
+                    INSERT INTO public.work_content_reviews(work_id, owner_user_id, title, scope, flagged_captions)
+                    VALUES (:id, :owner, :title, :scope, cast(:flags as jsonb))
+                    ON CONFLICT (work_id) DO NOTHING
+                """), {"id": work_id, "owner": owner_id, "title": work.title,
+                       "scope": "exhibition" if exhibition_id else "public", "flags": json.dumps(flags)})
+            work.storage_bucket = bucket
+            await self._write_embedding(work_id, embedding, model_name)
+            if flags and exhibition_id is None:
+                return "pending_review"
+            if exhibition_id is not None:
+                await self._exhibitions.stage_upload_submission(exhibition_id, owner_id, work_id)
+            if media is not None:
+                work.media = media.model_dump(mode="json")
+            work.status, work.published_at = "published", datetime.now(UTC)
+            await self._session.flush()
+            await SqlAlchemyWorkTagRepository(self._session).classify_in_transaction(work_id, model_name)
+        if exhibition_id is not None:
+            await publish_exhibition_updates(self._session, exhibition_id, owner_id)
+            await self._session.rollback()
+        return "published"
+
+    async def list_content_review(
+        self, status: ContentReviewStatus, limit: int, cursor: int,
+    ) -> list[tuple[ContentReviewItem, str | None]]:
+        async with self._session.begin():
+            rows = (await self._session.execute(text("""
+                SELECT r.work_id, r.title, r.status, r.created_at,
+                       coalesce(p.full_name, 'InkFig artist') artist_name,
+                       w.storage_path, w.storage_bucket
+                FROM public.work_content_reviews r
+                LEFT JOIN public.works w ON w.work_id=r.work_id
+                LEFT JOIN public.user_profiles p ON p.user_id=r.owner_user_id
+                WHERE r.scope='public' AND r.status=:status
+                ORDER BY r.created_at DESC, r.work_id LIMIT :limit OFFSET :cursor
+            """), {"status": status, "limit": limit, "cursor": cursor})).mappings().all()
+        return [(ContentReviewItem(
+            work_id=row.work_id, title=row.title, artist_name=row.artist_name,
+            status=row.status, created_at=row.created_at,
+            image_url=self._storage.public_url(row.storage_path)
+                if row.storage_path and row.storage_bucket != CONTENT_REVIEW_BUCKET else None,
+        ), row.storage_path if row.storage_bucket == CONTENT_REVIEW_BUCKET and status == "pending" else None)
+            for row in rows]
+
+    async def decide_content_review(
+        self, work_id: UUID, actor: UUID, decision: Literal["approved", "rejected"], public_bucket: str,
+        apply_media: Callable[[str, str], Awaitable[ImageMedia | None]],
+    ) -> bool:
+        async with self._session.begin():
+            row = (await self._session.execute(text("""
+                SELECT owner_user_id, title, status FROM public.work_content_reviews
+                WHERE work_id=:id AND scope='public' FOR UPDATE
+            """), {"id": work_id})).mappings().first()
+            if row is None:
+                return False
+            if row.status != "pending":
+                return bool(row.status == decision)
+            work = await self._lock_upload(work_id, row.owner_user_id)
+            if work is None or work.status != "draft" or work.storage_bucket != CONTENT_REVIEW_BUCKET:
+                return False
+            media = await apply_media(work.storage_path, work.mime_type)
+            if decision == "approved":
+                if media is not None:
+                    work.media = media.model_dump(mode="json")
+                work.storage_bucket = public_bucket
+                work.status, work.published_at = "published", datetime.now(UTC)
+                await self._session.flush()
+                model_name = await self._session.scalar(text(
+                    "SELECT model_name FROM public.work_embeddings WHERE work_id=:id"
+                ), {"id": work_id})
+                if model_name:
+                    await SqlAlchemyWorkTagRepository(self._session).classify_in_transaction(work_id, model_name)
+            else:
+                await self._session.delete(work)
+                await self._session.execute(text("""
+                    INSERT INTO public.notifications(recipient_user_id, actor_user_id, event_type,
+                                                      work_title_snapshot, decision_reason, decision_key)
+                    VALUES (:owner, :actor, 'work_deleted', :title, :reason, :key)
+                """), {"owner": row.owner_user_id, "actor": actor, "title": row.title,
+                       "reason": CONTENT_REJECTION_REASON, "key": f"content_review:{work_id}"})
+            await self._session.execute(text("""
+                UPDATE public.work_content_reviews SET status=:status, reviewer_id=:actor, reviewed_at=now()
+                WHERE work_id=:id
+            """), {"status": decision, "actor": actor, "id": work_id})
+        if decision == "rejected":
+            try:
+                await publish_notifications_changed(self._session, row.owner_user_id)
+            except Exception:
+                logger.exception("Live photo content review notification delivery failed")
+            finally:
+                await self._session.rollback()
         return True
 
     async def photo_index_has_embedding(self, work_id: UUID) -> bool:

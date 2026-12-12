@@ -34,6 +34,10 @@ class WorkUploadState:
     published: bool = False
     keyed_photo: bool = False
     file_size: int | None = None
+    bucket: str | None = None
+    exhibition_id: UUID | None = None
+    content_pending: bool = False
+    mime_type: str | None = None
 
 
 class CreateWorkUploadRequest(BaseModel):
@@ -122,7 +126,7 @@ class WorkUploadResponse(BaseModel):
     upload_token: str
     poster_upload_url: str | None = None
     upload_format: Literal["multipart", "raw"] = "multipart"
-    photo_state: Literal["uploaded", "published"] | None = None
+    photo_state: Literal["uploaded", "published", "pending_review"] | None = None
     video_state: Literal["published"] | None = None
 
 

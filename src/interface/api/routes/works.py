@@ -3,6 +3,8 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi.responses import JSONResponse
+from src.entities.dto.content_review import ContentReviewDecision, ContentReviewPage, ContentReviewStatus
 from src.app.services.related_artworks_service import RelatedArtworksService
 from src.entities.dto.related_artworks import RelatedArtworksResponse
 from src.interface.dependencies.works import get_related_artworks_service
@@ -40,6 +42,34 @@ from src.interface.dependencies.authentication import (
 from src.interface.dependencies.works import get_work_service
 
 router = APIRouter(prefix="/works", tags=["works"])
+
+
+@router.get("/content-review", response_model=ContentReviewPage)
+async def content_review_queue(
+    response: Response,
+    service: Annotated[WorkService, Depends(get_work_service)],
+    moderator: Annotated[UUID, Depends(require_permission("reports.manage"))],
+    status: ContentReviewStatus = "pending",
+    limit: int = Query(25, ge=1, le=25),
+    cursor: int = Query(0, ge=0),
+) -> ContentReviewPage:
+    response.headers["Cache-Control"] = "private, no-store"
+    return await service.content_review_queue(status, limit, cursor)
+
+
+@router.patch("/content-review/{work_id}", status_code=204)
+async def decide_content_review(
+    work_id: UUID,
+    decision: ContentReviewDecision,
+    service: Annotated[WorkService, Depends(get_work_service)],
+    moderator: Annotated[UUID, Depends(require_permission("reports.manage"))],
+) -> None:
+    try:
+        await service.decide_content_review(work_id, moderator, decision.status)
+    except WorkNotFoundError as error:
+        raise HTTPException(404, "Pending content review not found.") from error
+    except (StorageDeleteError, StorageUploadError) as error:
+        raise HTTPException(503, "The review could not be completed. Please retry.") from error
 
 
 @router.get("/{work_id}/original-download")
@@ -202,14 +232,17 @@ async def prepare_upload(
         raise HTTPException(503, "Image storage is temporarily unavailable.") from e
 
 
-@router.post("/{work_id}/publish", status_code=204)
+@router.post("/{work_id}/publish", status_code=204, response_model=None)
 async def publish(
     work_id: UUID,
     service: Annotated[WorkService, Depends(get_work_service)],
     user: Annotated[UUID, Depends(require_permission("works.upload"))],
-) -> None:
+) -> Response | None:
     try:
-        await service.publish(work_id, user)
+        state = await service.publish(work_id, user)
+        if state == "pending_review":
+            return JSONResponse({"status": state}, status_code=202, headers={"Cache-Control": "private, no-store"})
+        return None
     except PhotoPublicationInProgressError as e:
         raise HTTPException(409, "Photo publication is in progress.") from e
     except VideoPublicationInProgressError as e:
