@@ -39,7 +39,7 @@ def test_semantic_search_rejects_weak_matches() -> None:
         ROOT / "src" / "infrastructure" / "repositories" / "work_repository.py"
     ).read_text(encoding="utf-8")
 
-    assert "else :min_similarity end" in repository
+    assert "else cast(:min_similarity as double precision) end" in repository
     assert "order by similarity_score desc, created_at desc, work_id desc" in repository
     assert "as similarity_score" in repository
     assert "enumerate(rows, start=offset + 1)" in repository

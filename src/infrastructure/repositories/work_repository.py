@@ -78,7 +78,8 @@ SEARCH_PAGE_SQL = """
                    where frame.work_id = c.work_id and frame.model_name = c.model_name
                ) end as best_frame_score
         from candidates c
-        where c.whole_score >= case when c.is_video then :video_min_similarity else :min_similarity end
+        where c.whole_score >= case when c.is_video then cast(:video_min_similarity as double precision)
+                                    else cast(:min_similarity as double precision) end
     ),
     page as (
         select work_id, created_at,
