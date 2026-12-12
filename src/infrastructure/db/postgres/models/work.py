@@ -6,9 +6,11 @@ from sqlalchemy import (
     BigInteger,
     DateTime,
     ForeignKey,
+    Index,
     String,
     Text,
     UniqueConstraint,
+    text,
     func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -29,6 +31,10 @@ class WorkTypeModel(Base):
 
 class WorkModel(Base):
     __tablename__ = "works"
+    __table_args__ = (Index(
+        "uq_works_owner_photo_upload_key", "owner_user_id", "photo_upload_key",
+        unique=True, postgresql_where=text("photo_upload_key IS NOT NULL"),
+    ),)
     work_id: Mapped[UUID] = mapped_column(PostgresUUID(as_uuid=True), primary_key=True)
     owner_user_id: Mapped[UUID] = mapped_column(
         PostgresUUID(as_uuid=True), nullable=False, index=True
@@ -44,6 +50,7 @@ class WorkModel(Base):
     file_size: Mapped[int] = mapped_column(BigInteger, nullable=False)
     media: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     upload_exhibition_id: Mapped[UUID | None] = mapped_column(PostgresUUID(as_uuid=True))
+    photo_upload_key: Mapped[UUID | None] = mapped_column(PostgresUUID(as_uuid=True))
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="draft")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False

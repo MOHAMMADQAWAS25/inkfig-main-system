@@ -1,12 +1,15 @@
 from src.infrastructure.repositories.exhibition_media import delivery_media, exhibition_media_sql
+import json
 import logging
 import math
 from datetime import UTC, datetime
-from uuid import UUID
+from typing import Literal
+from uuid import UUID, uuid4
 
 from sqlalchemy import and_, case, delete, or_, select, text
 from src.infrastructure.repositories.work_exhibition_sql import work_exhibitions_sql, has_work_exhibition_sql
 from src.infrastructure.repositories.exhibition_rating_sql import work_rating_sql
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -164,7 +167,7 @@ class SqlAlchemyWorkRepository:
         data: CreateWorkUploadRequest,
         bucket: str,
         path: str,
-    ) -> None:
+    ) -> bool:
         exists = await self._session.scalar(
             select(WorkTypeModel.type_id).where(
                 WorkTypeModel.type_id == data.type_id,
@@ -176,24 +179,44 @@ class SqlAlchemyWorkRepository:
             from src.entities.exceptions.works import WorkTypeNotFoundError
 
             raise WorkTypeNotFoundError
+        values = dict(
+            work_id=work_id,
+            owner_user_id=owner_id,
+            type_id=data.type_id,
+            title=data.title.strip(),
+            description=data.description.strip(),
+            storage_bucket=bucket,
+            storage_path=path,
+            mime_type=data.mime_type,
+            file_size=data.file_size,
+            status="draft",
+            upload_exhibition_id=data.exhibition_id,
+            photo_upload_key=data.photo_upload_key,
+        )
+        if data.video_upload_key is not None:
+            inserted = await self._session.scalar(
+                insert(WorkModel).values(**values).on_conflict_do_nothing(
+                    index_elements=[WorkModel.work_id],
+                ).returning(WorkModel.work_id)
+            )
+            if inserted is None:
+                await self._session.rollback()
+                return False
+        if data.photo_upload_key is not None:
+            inserted = await self._session.scalar(
+                insert(WorkModel).values(**values).on_conflict_do_nothing(
+                    index_elements=[WorkModel.owner_user_id, WorkModel.photo_upload_key],
+                    index_where=WorkModel.photo_upload_key.is_not(None),
+                ).returning(WorkModel.work_id)
+            )
+            if inserted is None:
+                await self._session.rollback()
+                return False
         if data.exhibition_id is not None:
             await self._exhibitions.validate_upload(data.exhibition_id, owner_id)
-        self._session.add(
-            WorkModel(
-                work_id=work_id,
-                owner_user_id=owner_id,
-                type_id=data.type_id,
-                title=data.title.strip(),
-                description=data.description.strip(),
-                storage_bucket=bucket,
-                storage_path=path,
-                mime_type=data.mime_type,
-                file_size=data.file_size,
-                status="draft",
-                upload_exhibition_id=data.exhibition_id,
-            )
-        )
-        await self._session.flush()
+        if data.photo_upload_key is None and data.video_upload_key is None:
+            self._session.add(WorkModel(**values))
+            await self._session.flush()
         self._session.add_all(
             WorkLinkModel(
                 work_id=work_id,
@@ -204,6 +227,13 @@ class SqlAlchemyWorkRepository:
             for position, link in enumerate(data.links)
         )
         await self._session.commit()
+        return True
+
+    async def find_photo_upload(self, owner_id: UUID, key: UUID) -> UUID | None:
+        async with self._session.begin():
+            return await self._session.scalar(select(WorkModel.work_id).where(
+                WorkModel.owner_user_id == owner_id, WorkModel.photo_upload_key == key,
+            ))
 
     async def publish(self, work_id: UUID, owner_id: UUID) -> bool:
         model = await self._lock_upload(work_id, owner_id)
@@ -220,9 +250,52 @@ class SqlAlchemyWorkRepository:
             await publish_exhibition_updates(self._session, exhibition_id, owner_id)
         return True
 
+    async def claim_video(self, work_id: UUID, owner_id: UUID) -> UUID | None:
+        token = uuid4()
+        async with self._session.begin():
+            work = await self._lock_upload(work_id, owner_id)
+            if work is None or work.status != "draft" or work.mime_type not in VIDEO_EXTENSIONS:
+                return None
+            return await self._session.scalar(text("""
+                INSERT INTO public.video_publication_claims AS claim (work_id, token, expires_at)
+                VALUES (:id, :token, clock_timestamp() + interval '60 seconds')
+                ON CONFLICT (work_id) DO UPDATE
+                SET token = excluded.token, expires_at = excluded.expires_at
+                WHERE claim.expires_at <= clock_timestamp()
+                RETURNING token
+            """), {"id": work_id, "token": token})
+
+    async def release_video(self, work_id: UUID, token: UUID) -> None:
+        async with self._session.begin():
+            await self._session.execute(text("""
+                UPDATE public.video_publication_claims SET expires_at = clock_timestamp()
+                WHERE work_id = :id AND token = :token
+            """), {"id": work_id, "token": token})
+
+    async def video_checkpoint(self, work_id: UUID, token: UUID, digest: str, model: str) -> list[float] | None:
+        async with self._session.begin():
+            vector = await self._session.scalar(text("""
+                SELECT embedding FROM public.video_publication_claims
+                WHERE work_id = :id AND token = :token AND expires_at > clock_timestamp()
+                  AND source_sha256 = :digest AND model_name = :model
+            """), {"id": work_id, "token": token, "digest": digest, "model": model})
+            return [float(value) for value in vector] if isinstance(vector, list) else None
+
+    async def checkpoint_video(
+        self, work_id: UUID, token: UUID, digest: str, model: str, embedding: list[float],
+    ) -> bool:
+        async with self._session.begin():
+            return await self._session.scalar(text("""
+                UPDATE public.video_publication_claims
+                SET source_sha256 = :digest, model_name = :model, embedding = CAST(:embedding AS jsonb)
+                WHERE work_id = :id AND token = :token AND expires_at > clock_timestamp()
+                RETURNING token
+            """), {"id": work_id, "token": token, "digest": digest, "model": model,
+                   "embedding": json.dumps(embedding)}) is not None
+
     async def publish_video(
         self, work_id: UUID, owner_id: UUID, media: ImageMedia,
-        embedding: list[float], model_name: str,
+        embedding: list[float], model_name: str, token: UUID,
     ) -> bool:
         async with self._session.begin():
             model = await self._lock_upload(work_id, owner_id)
@@ -230,6 +303,13 @@ class SqlAlchemyWorkRepository:
                 return False
             if model.status == "published":
                 return True
+            owns_claim = await self._session.scalar(text("""
+                SELECT token FROM public.video_publication_claims
+                WHERE work_id = :id AND token = :token AND expires_at > clock_timestamp()
+                FOR UPDATE
+            """), {"id": work_id, "token": token})
+            if owns_claim is None:
+                return False
             exhibition_id = model.upload_exhibition_id
             if exhibition_id is not None:
                 await self._exhibitions.stage_upload_submission(exhibition_id, owner_id, work_id)
@@ -240,6 +320,9 @@ class SqlAlchemyWorkRepository:
             tags = SqlAlchemyWorkTagRepository(self._session)
             if not await tags.classify_in_transaction(work_id, model_name):
                 raise WorkVideoIndexUnavailableError
+            await self._session.execute(text(
+                "DELETE FROM public.video_publication_claims WHERE work_id = :id AND token = :token"
+            ), {"id": work_id, "token": token})
         if exhibition_id is not None:
             await publish_exhibition_updates(self._session, exhibition_id, owner_id)
         return True
@@ -256,11 +339,16 @@ class SqlAlchemyWorkRepository:
     async def upload_state(self, work_id: UUID, owner_id: UUID) -> WorkUploadState | None:
         async with self._session.begin():
             row = (await self._session.execute(
-                select(WorkModel.storage_path, WorkModel.status, WorkModel.upload_exhibition_id).where(
+                select(WorkModel.storage_path, WorkModel.status, WorkModel.upload_exhibition_id,
+                       WorkModel.photo_upload_key, WorkModel.file_size).where(
                     WorkModel.work_id == work_id,
                     WorkModel.owner_user_id == owner_id,
                     or_(WorkModel.status == "draft", and_(
-                        WorkModel.status == "published", WorkModel.upload_exhibition_id.is_not(None),
+                        WorkModel.status == "published", or_(
+                            WorkModel.upload_exhibition_id.is_not(None),
+                            WorkModel.photo_upload_key.is_not(None),
+                            WorkModel.mime_type.in_(VIDEO_EXTENSIONS),
+                        ),
                     )),
                 )
             )).one_or_none()
@@ -268,7 +356,115 @@ class SqlAlchemyWorkRepository:
                 return None
             if row.status == "draft" and row.upload_exhibition_id is not None:
                 await self._exhibitions.validate_upload(row.upload_exhibition_id, owner_id)
-            return WorkUploadState(row.storage_path, row.status == "published")
+            return WorkUploadState(row.storage_path, row.status == "published",
+                                   row.photo_upload_key is not None, row.file_size)
+
+    async def claim_photo(self, work_id: UUID, stage: Literal["publish", "index"]) -> UUID | None:
+        token = uuid4()
+        status = "draft" if stage == "publish" else "published"
+        async with self._session.begin():
+            work = await self._session.scalar(text("""
+                SELECT work_id FROM public.works
+                WHERE work_id = :id AND status = :status AND photo_upload_key IS NOT NULL
+                  AND (:stage = 'publish' OR tags_scored_at IS NULL)
+                FOR UPDATE
+            """), {"id": work_id, "stage": stage, "status": status})
+            if work is None:
+                return None
+            return await self._session.scalar(text("""
+                INSERT INTO public.photo_processing_claims AS claim (work_id, stage, token, expires_at)
+                VALUES (:id, :stage, :token, clock_timestamp() + interval '60 seconds')
+                ON CONFLICT (work_id, stage) DO UPDATE
+                SET token = excluded.token, expires_at = excluded.expires_at
+                WHERE claim.expires_at <= clock_timestamp()
+                RETURNING token
+            """), {"id": work_id, "stage": stage, "token": token, "status": status})
+
+    async def release_photo(
+        self, work_id: UUID, stage: Literal["publish", "index"], token: UUID,
+    ) -> None:
+        async with self._session.begin():
+            await self._session.execute(text("""
+                DELETE FROM public.photo_processing_claims
+                WHERE work_id = :id AND stage = :stage AND token = :token
+            """), {"id": work_id, "stage": stage, "token": token})
+
+    async def _owns_photo_claim(
+        self, work_id: UUID, stage: Literal["publish", "index"], token: UUID,
+    ) -> bool:
+        return await self._session.scalar(text("""
+            SELECT token FROM public.photo_processing_claims
+            WHERE work_id = :id AND stage = :stage AND token = :token
+              AND expires_at > clock_timestamp()
+            FOR UPDATE
+        """), {"id": work_id, "stage": stage, "token": token}) is not None
+
+    async def finish_photo_publication(
+        self, work_id: UUID, owner_id: UUID, token: UUID, media: ImageMedia | None,
+    ) -> bool:
+        async with self._session.begin():
+            model = await self._lock_upload(work_id, owner_id)
+            if model is None or model.status != "draft" or model.photo_upload_key is None:
+                return False
+            if not await self._owns_photo_claim(work_id, "publish", token):
+                return False
+            exhibition_id = model.upload_exhibition_id
+            if exhibition_id is not None:
+                await self._exhibitions.stage_upload_submission(exhibition_id, owner_id, work_id)
+            if media is not None:
+                model.media = media.model_dump(mode="json")
+            model.status, model.published_at = "published", datetime.now(UTC)
+        if exhibition_id is not None:
+            await publish_exhibition_updates(self._session, exhibition_id, owner_id)
+            # The broadcaster can leave a read transaction open.
+            await self._session.rollback()
+        return True
+
+    async def photo_index_has_embedding(self, work_id: UUID) -> bool:
+        async with self._session.begin():
+            return await self._session.scalar(text("""
+                SELECT work_id FROM public.work_embeddings WHERE work_id = :id
+            """), {"id": work_id}) is not None
+
+    async def save_claimed_photo_embedding(
+        self, work_id: UUID, token: UUID, embedding: list[float], model: str,
+    ) -> bool:
+        async with self._session.begin():
+            await self._session.execute(text(
+                "SELECT work_id FROM public.works WHERE work_id = :id FOR UPDATE"
+            ), {"id": work_id})
+            if not await self._owns_photo_claim(work_id, "index", token):
+                return False
+            await self._write_embedding(work_id, embedding, model)
+        return True
+
+    async def tag_claimed_photo(self, work_id: UUID, token: UUID, model: str) -> bool:
+        async with self._session.begin():
+            # Use the same lock order as work deletion and photo publication.
+            await self._session.execute(text(
+                "SELECT work_id FROM public.works WHERE work_id = :id FOR UPDATE"
+            ), {"id": work_id})
+            if await self._owns_photo_claim(work_id, "index", token):
+                return await SqlAlchemyWorkTagRepository(self._session).classify_in_transaction(work_id, model)
+            return False
+
+    async def pending_photo_indexes(self, limit: int) -> list[tuple[UUID, str]]:
+        async with self._session.begin():
+            rows = (await self._session.execute(text("""
+                SELECT w.work_id, w.storage_path
+                FROM public.works w
+                JOIN public.user_accounts a ON a.user_id = w.owner_user_id
+                WHERE w.status = 'published' AND w.photo_upload_key IS NOT NULL
+                  AND w.tags_scored_at IS NULL AND a.account_status = 'active'
+                  AND NOT EXISTS (
+                    SELECT 1 FROM public.photo_processing_claims c
+                    WHERE c.work_id = w.work_id AND c.stage = 'index'
+                      AND c.expires_at > clock_timestamp()
+                  )
+                ORDER BY w.published_at, w.work_id
+                LIMIT :limit
+            """), {"limit": limit})).all()
+        return [(row.work_id, row.storage_path) for row in rows]
 
     async def list_published(
         self,
@@ -765,6 +961,7 @@ class SqlAlchemyWorkRepository:
                       and a.account_status = 'active'
                     left join work_embeddings e on e.work_id = w.work_id
                     where w.status = 'published' and e.work_id is null
+                      and w.photo_upload_key is null
                       and w.mime_type not in ('video/mp4', 'video/webm')
                     order by w.published_at asc nulls first, w.work_id
                     limit :limit
