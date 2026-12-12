@@ -6628,3 +6628,63 @@ Deployed the Main System Lambda in eu-west-1 directly. No migration, environment
 ### Notes
 
 A video with stored frames and zero qualifying tags is published with zero tags. The rollout assigns new scores on publication and does not rescore existing published videos.
+
+## 2026-12-13 - Rank videos with whole-clip and best-frame search scores
+
+### Request
+
+Use the whole video and sampled frames to qualify and rank videos alongside images in semantic search.
+
+### Changes
+
+- Require whole-video and best-frame cosine similarity of at least 0.20 each when compatible frame embeddings exist. Rank by their arithmetic mean.
+- Keep single-score matching for older videos without compatible frames and keep the configured image similarity cutoff.
+- Apply existing visibility, active-account, type, and artist constraints before scoring. Apply stable score, date, and ID ordering before pagination and load work details for the selected page.
+- Continue scoring original embeddings and resolving watermarked media through the existing delivery logic. Related works, tagging, moderation, and upload processing are unchanged.
+
+### Repositories
+
+- `inkfig-main-system` — semantic search qualification and ranking.
+
+### Files
+
+- `src/entities/work_video_rules.py` — video search cutoff.
+- `src/infrastructure/repositories/work_repository.py` — mixed media ranking, visibility predicates, and bounded detail lookup.
+- `tests/test_video_search_ranking.py`, `tests/test_query_indexes.py` — threshold, score ordering, filters, legacy fallback, and pagination checks.
+
+### API
+
+- `GET /api/v1/works/search` — returns the combined video score in the existing `similarity_score` field for frame-indexed videos. `search_rank` remains the position across offset pages. Existing query validation, viewer permissions, filters, and error responses are unchanged.
+
+### Database
+
+No migration required. Reads the existing work and frame vector tables with the work ID prefix of the frame table primary key. No backfill required for this rollout.
+
+### Permissions and scope
+
+- Anonymous public search and optional viewer authentication continue to use the existing backend access rules. Visibility and active-owner checks remain part of candidate selection.
+
+### Frontend
+
+No frontend changes. Existing clients receive the ordered results and rank fields.
+
+### Verification
+
+- [passed] `python -m pytest -q` — 252 passed, 2 skipped.
+- [passed] `python -m mypy src tests` — 121 source files.
+- [passed] Executed the full repository search read-only against production PostgreSQL and checked ranking on five results.
+- [passed] Production Lambda revision, API health HTTP 200, and public search HTTP 200 with five results in score order.
+
+### Deployment
+
+Deployed the Main System Lambda in eu-west-1 directly. No migration, environment-variable changes, or frontend deployment required.
+
+### Git
+
+- Branch: `main` in the isolated checkout.
+- Commit: `cd3cb96`.
+- Push: release history stays local following the earlier automatic review block for default-branch pushes.
+
+### Notes
+
+The two 0.20 cutoffs and equal weights are initial ranking defaults. A scene must appear in a sampled frame to contribute a frame match. The earlier database preflight revealed ambiguous bound values in the cutoff expression, corrected before deployment.
