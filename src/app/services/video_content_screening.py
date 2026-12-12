@@ -2,7 +2,7 @@ import asyncio
 from collections.abc import Callable
 from typing import Protocol
 
-from src.app.services.photo_content_screening import CAPTIONS, PhotoContentScreening, flagged_captions
+from src.app.services.photo_content_screening import PhotoContentScreening, flagged_captions
 from src.entities.dto.video_screening import VideoFrame, VideoFrameEmbedding, VideoReviewMatch, VideoScreeningCheckpoint
 
 
@@ -39,7 +39,8 @@ class VideoContentScreening:
         for frame, vector in zip(frames, frame_vectors, strict=True):
             embeddings.append(VideoFrameEmbedding(frame.timestamp_ms, vector))
             scores = flagged_captions(vector, captions)
-            explicit = scores.get("explicit_sexual_activity")
-            if explicit is not None and (match is None or explicit > match.similarity):
-                match = VideoReviewMatch(frame.timestamp_ms, explicit)
+            if scores:
+                caption_key, similarity = max(scores.items(), key=lambda item: item[1])
+                if match is None or similarity > match.similarity:
+                    match = VideoReviewMatch(frame.timestamp_ms, similarity, caption_key)
         return VideoScreeningCheckpoint(clip_vector, match), embeddings

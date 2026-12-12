@@ -19,7 +19,9 @@ from src.entities.dto.content_review import (
 )
 from src.entities.dto.feed import FeedCardResponse, FeedPosition
 from src.entities.dto.media import ImageMedia
-from src.entities.dto.video_screening import VideoFrameEmbedding, VideoReviewMatch, VideoScreeningCheckpoint
+from src.entities.dto.video_screening import (
+    VIDEO_SCREENING_POLICY, VideoFrameEmbedding, VideoReviewMatch, VideoScreeningCheckpoint,
+)
 from src.entities.dto.works import (
     CreateWorkUploadRequest,
     ModeratedWorkTarget,
@@ -352,10 +354,10 @@ class SqlAlchemyWorkRepository:
                 WHERE work_id=:id AND token=:token AND expires_at > clock_timestamp()
                   AND source_sha256=:digest AND model_name=:model AND moderation_result IS NOT NULL
             """), {"id": work_id, "token": token, "digest": digest, "model": model})).mappings().first()
-        if row is None:
+        if row is None or row.moderation_result.get("policy") != VIDEO_SCREENING_POLICY:
             return None
         value = row.moderation_result["match"]
-        match = VideoReviewMatch(value["timestamp_ms"], value["similarity"]) if value is not None else None
+        match = VideoReviewMatch(**value) if value is not None else None
         return VideoScreeningCheckpoint([float(component) for component in row.embedding], match)
 
     async def save_video_screening(
@@ -363,7 +365,14 @@ class SqlAlchemyWorkRepository:
         checkpoint: VideoScreeningCheckpoint, frames: list[VideoFrameEmbedding],
     ) -> bool:
         match = checkpoint.match
-        summary = {"match": None if match is None else {"timestamp_ms": match.timestamp_ms, "similarity": match.similarity}}
+        summary = {
+            "policy": VIDEO_SCREENING_POLICY,
+            "match": None if match is None else {
+                "timestamp_ms": match.timestamp_ms,
+                "similarity": match.similarity,
+                "caption_key": match.caption_key,
+            },
+        }
         async with self._session.begin():
             locked = await self._session.scalar(text("""
                 SELECT work_id FROM public.works WHERE work_id=:id FOR UPDATE
@@ -394,7 +403,7 @@ class SqlAlchemyWorkRepository:
             VALUES (:id, :owner, :title, :scope, cast(:flags as jsonb), :timestamp)
             ON CONFLICT (work_id) DO NOTHING
         """), {"id": work.work_id, "owner": work.owner_user_id, "title": work.title,
-               "scope": scope, "flags": json.dumps({"explicit_sexual_activity": match.similarity}),
+               "scope": scope, "flags": json.dumps({match.caption_key: match.similarity}),
                "timestamp": match.timestamp_ms})
 
     async def _owns_video_claim(self, work_id: UUID, token: UUID) -> bool:

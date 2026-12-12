@@ -1,6 +1,9 @@
 from dataclasses import dataclass
 
 
+VIDEO_SCREENING_POLICY = "all-captions-v1"
+
+
 @dataclass(frozen=True)
 class VideoFrame:
     timestamp_ms: int
@@ -17,6 +20,7 @@ class VideoFrameEmbedding:
 class VideoReviewMatch:
     timestamp_ms: int
     similarity: float
+    caption_key: str
 
 
 @dataclass(frozen=True)
