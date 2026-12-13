@@ -11,8 +11,10 @@ ContentReviewStatus = Literal["pending", "approved", "rejected"]
 
 class ContentReviewItem(BaseModel):
     work_id: UUID
+    owner_user_id: UUID
     title: str
     artist_name: str
+    artist_avatar_url: str | None = None
     image_url: str | None
     video_url: str | None = None
     is_video: bool = False

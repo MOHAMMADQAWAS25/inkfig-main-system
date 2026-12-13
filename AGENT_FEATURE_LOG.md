@@ -6748,3 +6748,63 @@ Deployed the Main System Lambda directly in eu-west-1. No migration, environment
 ### Notes
 
 Ordinary affection, swimwear, and the other captions can trigger a review, as in the existing photo policy. A flag leaves the decision to the reviewer.
+
+## 2026-12-13 - Link uploaders from Content Review
+
+### Request
+
+Show the uploader’s avatar and name in each Content Review row and in the work details. Open the uploader’s profile from either location.
+
+### Changes
+
+- Return the uploader ID and public avatar URL in the existing moderation queue response.
+- Display the existing profile avatar with an initial fallback. Accept both table and preview profile links without activating the whole table row.
+- Keep review permissions, media previews, sorting, and moderation decisions unchanged.
+
+### Repositories
+
+- `inkfig-main-system`: moderation queue API.
+- `inkfig-user-FE`: uploader identity, profile navigation, and interaction coverage.
+
+### Files
+
+- `src/entities/dto/content_review.py`, `src/infrastructure/repositories/work_repository.py`: response fields and profile lookup.
+- `src/features/reports/ContentReviewQueue.tsx`, `src/features/reports/contentReviewApi.ts`, `src/features/works/contentReview.css`: clickable avatar and name in both views.
+- `tests/report-live.test.tsx`: verify avatar, links, profile navigation, and video seeking.
+
+### API
+
+- `GET /api/v1/works/content-review`: adds `owner_user_id` and nullable `artist_avatar_url`. Existing pagination and status filters apply. Authorization remains backend-enforced.
+
+### Database
+
+No migration required. Reads the existing review owner and profile avatar path.
+
+### Permissions and scope
+
+- Existing content-review management access and public profile rules apply.
+
+### Frontend
+
+- The uploader’s name and avatar link to the profile route for the current language. The preview remains keyboard-accessible.
+
+### Verification
+
+- [passed] Main System `pytest -q` — 255 passed and 2 opt-in tests skipped.
+- [passed] Main System `mypy src tests`.
+- [passed] Frontend `npm test` — 675 checks, including the reviewer interaction.
+- [passed] Frontend `npm run build`.
+
+### Deployment
+
+Release Main System first, then the web frontend. No migrations or environment changes are required.
+
+### Git
+
+- Branch: isolated checkout targeting `main`.
+- Commit: the accompanying implementation commit.
+- Push: awaiting preflight at entry creation. See the release handoff for the outcome.
+
+### Notes
+
+The frontend renders an initials badge when the avatar is missing or unavailable.

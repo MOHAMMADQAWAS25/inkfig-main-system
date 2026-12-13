@@ -601,8 +601,9 @@ class SqlAlchemyWorkRepository:
     ) -> list[tuple[ContentReviewItem, str | None]]:
         async with self._session.begin():
             rows = (await self._session.execute(text("""
-                SELECT r.work_id, r.title, r.status, r.created_at, r.video_timestamp_ms,
+                SELECT r.work_id, r.owner_user_id, r.title, r.status, r.created_at, r.video_timestamp_ms,
                        coalesce(p.full_name, 'InkFig artist') artist_name,
+                       p.avatar_object_path AS artist_avatar_path,
                        w.storage_path, w.storage_bucket, w.mime_type
                 FROM public.work_content_reviews r
                 LEFT JOIN public.works w ON w.work_id=r.work_id
@@ -611,7 +612,9 @@ class SqlAlchemyWorkRepository:
                 ORDER BY r.created_at DESC, r.work_id LIMIT :limit OFFSET :cursor
             """), {"status": status, "limit": limit, "cursor": cursor})).mappings().all()
         return [(ContentReviewItem(
-            work_id=row.work_id, title=row.title, artist_name=row.artist_name,
+            work_id=row.work_id, owner_user_id=row.owner_user_id,
+            title=row.title, artist_name=row.artist_name,
+            artist_avatar_url=self._storage.profile_avatar_url(row.artist_avatar_path),
             status=row.status, created_at=row.created_at,
             image_url=self._storage.work_image_url(row.storage_path)
                 if row.storage_path and status == "approved" else None,
