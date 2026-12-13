@@ -28,7 +28,7 @@ def test_video_normalization(mime: str, container: str, codec: str) -> None:
     assert clip[4:8] == b"ftyp"
     with av.open(BytesIO(clip), mode="r") as normalized:
         assert len(list(normalized.decode(video=0))) == 4
-    with pytest.raises(InvalidWorkVideoError):
+    with pytest.raises(InvalidWorkVideoError, match="container_signature_or_mime_mismatch"):
         prepare_video_embedding_clip(original.getvalue(), "video/webm" if mime == "video/mp4" else "video/mp4")
 
 def test_video_under_one_second_is_rejected() -> None:
@@ -44,5 +44,5 @@ def test_video_under_one_second_is_rejected() -> None:
             frame.pts = index
             output.mux(stream.encode(frame))
         output.mux(stream.encode())
-    with pytest.raises(InvalidWorkVideoError):
+    with pytest.raises(InvalidWorkVideoError, match="video_duration_out_of_range seconds=0.75"):
         prepare_video_embedding_clip(original.getvalue(), "video/mp4")

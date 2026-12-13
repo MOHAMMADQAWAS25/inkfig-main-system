@@ -156,7 +156,7 @@ class WorkService:
         if video_extension and data.photo_upload_key is not None:
             raise UnsupportedWorkFileError
         if video_extension and data.file_size > MAX_VIDEO_BYTES:
-            raise InvalidWorkVideoError
+            raise InvalidWorkVideoError(f"declared_file_size_over_limit bytes={data.file_size} max_bytes={MAX_VIDEO_BYTES}")
         extension = video_extension or self.ALLOWED.get(data.mime_type)
         if extension is None:
             raise UnsupportedWorkFileError
@@ -205,7 +205,7 @@ class WorkService:
             raise WorkNotFoundError
         path = upload.path
         if not path.endswith(VIDEO_EXTENSIONS[data.mime_type]) or upload.file_size != data.file_size:
-            raise InvalidWorkVideoError
+            raise InvalidWorkVideoError(f"draft_metadata_mismatch mime_matches={path.endswith(VIDEO_EXTENSIONS[data.mime_type])} size_matches={upload.file_size == data.file_size} declared_bytes={data.file_size} draft_bytes={upload.file_size}")
         raw = path.startswith(R2_VIDEO_PREFIX)
         if upload.published or upload.content_pending:
             return WorkUploadResponse(

@@ -6808,3 +6808,41 @@ Release Main System first, then the web frontend. No migrations or environment c
 ### Notes
 
 The frontend renders an initials badge when the avatar is missing or unavailable.
+
+## 2026-12-13 - Log video validation failures
+
+### Request
+Identify the exact video upload and publication rejection in CloudWatch.
+
+### Changes
+Use distinct internal rejection reasons and log them at the work API boundary. Publication warnings include the work ID. Logs exclude file contents, storage paths and raw decoder messages.
+
+### Repositories
+InkFig Main System.
+
+### Files
+Work service, video validator, work routes and validator tests.
+
+### API
+Existing status codes and error messages are preserved.
+
+### Database
+No migration required.
+
+### Permissions and scope
+Existing authorization and validation rules apply.
+
+### Frontend
+No frontend changes.
+
+### Verification
+See the linked task handoff for check results.
+
+### Deployment
+Backend only through the existing deployment workflow.
+
+### Git
+Branch fix/video-validation-logging. Local implementation.
+
+### Notes
+[Task handoff](docs/collaboration/tasks/INKFIG-VIDEO-VALIDATION-LOGGING-001.md).

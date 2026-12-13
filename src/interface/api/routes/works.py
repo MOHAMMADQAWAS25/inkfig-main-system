@@ -1,3 +1,4 @@
+import logging
 from datetime import datetime
 from typing import Annotated
 from uuid import UUID
@@ -221,6 +222,7 @@ async def prepare_upload(
     except WorkTypeNotFoundError as e:
         raise HTTPException(422, "The selected work type is unavailable.") from e
     except InvalidWorkVideoError as e:
+        logging.getLogger(__name__).warning("Video validation rejected stage=prepare_upload reason=%s", e)
         raise HTTPException(422, "The uploaded video must fit within 6 MiB.") from e
     except WorkVideoPosterRequiredError as e:
         raise HTTPException(422, "Choose a thumbnail and upload the video again.") from e
@@ -250,6 +252,7 @@ async def publish(
     except WorkNotFoundError as e:
         raise HTTPException(404, "Work not found.") from e
     except InvalidWorkVideoError as e:
+        logging.getLogger(__name__).warning("Video validation rejected stage=publish work_id=%s reason=%s", work_id, e)
         raise HTTPException(422, "Invalid video. Use a supported MP4 or WebM clip of 1 to 20 seconds and up to 6 MiB.") from e
     except WorkVideoIndexUnavailableError as e:
         raise HTTPException(503, "Video indexing is temporarily unavailable. Please retry publishing.") from e
