@@ -111,7 +111,16 @@ class BlockInput(BaseModel):
         return value.strip()
 
 
+class DuplicateMatch(BaseModel):
+    exhibition_id: UUID
+    exhibition_name: str
+    submission_id: UUID
+    work_id: UUID
+    similarity: float = Field(ge=0.80, le=1)
+
+
 class Submission(BaseModel):
+    possible_duplicate: DuplicateMatch | None = Field(default=None, exclude_if=lambda value: value is None)
     possible_explicit_content: bool = False
     content_flag_timestamp_ms: int | None = None
     artwork_available: bool = True

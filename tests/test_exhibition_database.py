@@ -187,6 +187,12 @@ async def test_real_database_exhibition_workflow() -> None:
                         == []
                     )
                     submission = mine[0].submission_id
+                    async with session.begin_nested() as duplicate_test:
+                        await check_duplicate_matches(
+                            session, repository, student, manager, work, type_id,
+                            exhibition_id, historical.exhibition_id,
+                        )
+                        await duplicate_test.rollback()
                     await repository.review(
                         exhibition_id,
                         submission,
@@ -248,7 +254,7 @@ async def test_real_database_exhibition_workflow() -> None:
                         await repository.withdraw(
                             exhibition_id, submission, manager, "Foreign owner"
                         )
-                    with pytest.raises(ExhibitionError, match="reason is required"):
+                    with pytest.raises(ExhibitionError, match=r"^A deletion reason of 3 to 255 characters is required for approved works\.$"):
                         await repository.withdraw(
                             exhibition_id, submission, student, None
                         )
@@ -314,11 +320,9 @@ async def test_real_database_exhibition_workflow() -> None:
                     )
                     work = await new_upload()
                     assert await work_repository.publish(work, student)
-                    temporary = (
-                        await repository.submissions(
-                            exhibition_id, student, "mine", 20, 0
-                        )
-                    )[0]
+                    # now() is shared by all submissions in this transaction.
+                    entries = await repository.submissions(exhibition_id, student, "mine", 20, 0)
+                    temporary = next(item for item in entries if item.work_id == work)
                     assert temporary.status == "pending"
                     assert history[0].submission_id == submission
                     await repository.withdraw(
@@ -332,11 +336,8 @@ async def test_real_database_exhibition_workflow() -> None:
                     )
                     work = await new_upload()
                     assert await work_repository.publish(work, student)
-                    submission = (
-                        await repository.submissions(
-                            exhibition_id, student, "mine", 20, 0
-                        )
-                    )[0].submission_id
+                    entries = await repository.submissions(exhibition_id, student, "mine", 20, 0)
+                    submission = next(item.submission_id for item in entries if item.work_id == work)
                     await repository.review(
                         exhibition_id, submission, manager, "approved", None
                     )
@@ -465,3 +466,46 @@ async def test_real_database_exhibition_workflow() -> None:
                 await transaction.rollback()
     finally:
         await engine.dispose()
+
+
+async def check_duplicate_matches(
+    session: AsyncSession, repository: SqlAlchemyExhibitionRepository,
+    student: UUID, manager: UUID, work: UUID, type_id: UUID,
+    current: UUID, past: UUID,
+) -> None:
+    async def embed(key: UUID, x: int, y: int, model: str = "duplicate-test") -> None:
+        vector = "[" + ",".join(map(str, [x, y] + [0] * 1022)) + "]"
+        await session.execute(text("""
+            insert into work_embeddings(work_id, embedding, model_name)
+            values (:id, cast(:vector as extensions.vector), :model)
+        """), {"id": key, "vector": vector, "model": model})
+
+    async def earlier(event: UUID, x: int, y: int, model: str = "duplicate-test") -> UUID:
+        key = uuid4()
+        await session.execute(text("""
+            insert into works(work_id,owner_user_id,type_id,title,storage_path,mime_type,file_size,status)
+            values(:id,:user,:type,'Earlier art',:path,'image/jpeg',100,'published')
+        """), {"id": key, "user": student, "type": type_id, "path": f"{student}/{key}.jpg"})
+        await embed(key, x, y, model)
+        await session.execute(text("""
+            insert into exhibition_submissions(exhibition_id, work_id, user_id, created_at)
+            values (:event, :id, :user, now() - interval '4 days')
+        """), {"event": event, "id": key, "user": student})
+        return key
+
+    await embed(work, 1, 0)
+    await earlier(current, 1, 0, "other-model")
+    await earlier(current, 1, 1)
+    assert (await repository.submissions(current, manager, "manage", 1, 0))[0].possible_duplicate is None
+    boundary = await earlier(current, 4, 3)
+    match = (await repository.submissions(current, manager, "manage", 1, 0))[0].possible_duplicate
+    assert match and match.work_id == boundary and match.similarity == pytest.approx(0.80)
+    strongest = await earlier(past, 1, 0)
+    match = (await repository.submissions(current, manager, "manage", 1, 0))[0].possible_duplicate
+    assert match and match.work_id == strongest and match.exhibition_id == past
+    assert match.exhibition_name == "Rollback-only past exhibition"
+    mine = await repository.submissions(current, student, "mine", 1, 0)
+    assert "possible_duplicate" not in mine[0].model_dump()
+    await session.execute(text("delete from exhibition_submissions where work_id=:id"), {"id": strongest})
+    match = (await repository.submissions(current, manager, "manage", 1, 0))[0].possible_duplicate
+    assert match and match.work_id == boundary

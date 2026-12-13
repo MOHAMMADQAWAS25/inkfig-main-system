@@ -22,6 +22,40 @@ from src.infrastructure.integrations.notification_realtime import (
 from src.infrastructure.integrations.supabase_storage import SupabaseWorkStorage
 
 
+# Project this scalar only on the manager page. The submission order, not the
+# current filter or page, determines which work came first.
+_DUPLICATE_MATCH = """
+    (
+        select jsonb_build_object(
+            'exhibition_id', best.exhibition_id, 'exhibition_name', best.name,
+            'submission_id', best.submission_id, 'work_id', best.work_id,
+            'similarity', least(1.0, best.similarity)
+        )
+        from (
+            select prev.exhibition_id, event.name, prev.submission_id, prev.work_id,
+                   nullif(1 - (src.embedding operator(extensions.<=>) other.embedding),
+                          'NaN'::float8) as similarity
+            from public.work_embeddings src
+            join public.work_embeddings other on other.model_name = src.model_name
+                and other.work_id <> src.work_id
+            join public.exhibition_submissions prev on prev.work_id = other.work_id
+            join public.exhibitions event on event.exhibition_id = prev.exhibition_id
+            join public.works artwork on artwork.work_id = prev.work_id
+                and artwork.status = 'published'
+            join public.user_accounts artist on artist.user_id = artwork.owner_user_id
+                and artist.account_status = 'active'
+            where src.work_id = s.work_id
+              and (prev.created_at, prev.submission_id) < (s.created_at, s.submission_id)
+              and (prev.exhibition_id = s.exhibition_id or
+                   coalesce(event.event_ends_at, event.event_at + interval '24 hours') <= now())
+            order by similarity desc nulls last, prev.created_at, prev.submission_id
+            limit 1
+        ) best
+        where best.similarity >= 0.80
+    ) as possible_duplicate,
+"""
+
+
 class SqlAlchemyExhibitionRepository:
     async def leaderboard(self, exhibition_id: UUID, limit: int, cursor: int, type_id: UUID | None = None) -> dict[str, Any]:
         from src.infrastructure.repositories.exhibition_leaderboard_sql import leaderboard_sql
@@ -347,6 +381,7 @@ class SqlAlchemyExhibitionRepository:
                    coalesce({exhibition_media_sql("s.work_id", "s.exhibition_id")},
                             {exhibition_media_sql("s.work_id")}) as watermark_prefix,
                    p.avatar_object_path as artist_avatar_path,
+                   {_DUPLICATE_MATCH if scope == "manage" else ""}
                    {"exists(select 1 from public.work_content_reviews r where r.work_id=s.work_id and r.scope='exhibition' and r.status='pending')" if scope == "manage" else "false"} as possible_explicit_content,
                    {"(select video_timestamp_ms from public.work_content_reviews r where r.work_id=s.work_id and r.scope='exhibition' and r.status='pending')" if scope == "manage" else "null"} as content_flag_timestamp_ms
                    from {source} s
