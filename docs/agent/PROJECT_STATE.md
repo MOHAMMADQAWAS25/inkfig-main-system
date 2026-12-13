@@ -4,6 +4,8 @@ Start with [instructions](../../AGENTS.md) and [active handoff](../collaboration
 
 ## Latest operational checkpoint
 
+2026-12-13: [AWS work moderation](../collaboration/tasks/INKFIG-AWS50-001.md) live for new photos and sampled video frames at 50%. No migration. Voyage still indexes works.
+
 2026-12-13: [Video validation diagnostics](../collaboration/tasks/INKFIG-VIDEO-VALIDATION-LOGGING-001.md) implemented locally. The backend logs the rejection reason and publication work ID with the existing API responses.
 
 2026-12-09: [background photo upload recovery](../collaboration/tasks/INKFIG-BACKGROUND-PHOTO-UPLOAD-001.md) is locally verified and awaiting coordinated release.

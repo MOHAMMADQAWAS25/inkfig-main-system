@@ -6846,3 +6846,57 @@ Branch fix/video-validation-logging. Local implementation.
 
 ### Notes
 [Task handoff](docs/collaboration/tasks/INKFIG-VIDEO-VALIDATION-LOGGING-001.md).
+
+
+## 2026-12-13 - AWS default review for photos and sampled videos
+
+### Request
+Use AWS Rekognition alone at the inclusive 50% threshold for new work images and sampled video frames.
+
+### Changes
+- Any enabled category or child of an enabled category at 50% or above sends a public work to review. Exhibition flags stay in submission review.
+- Compare each existing sample separately, up to three concurrent requests. Preserve the highest confidence timestamp and invalidate earlier video policy checkpoints. Service errors stop publication.
+- Preserve the originals, Voyage indexing, search, tags and manual decisions. No logistic model, caption comparison or retrospective scan.
+
+### Repositories
+- `inkfig-main-system` implements and deploys the check.
+
+### Files
+- `src/entities/moderation.py` defines the category policy and adapter contract.
+- `src/infrastructure/integrations/rekognition.py` prepares images and calls AWS.
+- `src/app/services/photo_content_screening.py`, `src/app/services/video_content_screening.py` and `src/interface/dependencies/works.py` integrate review.
+- `src/entities/dto/video_screening.py` versions retry decisions.
+- `template.yaml` grants the regional API action.
+- `tests/test_rekognition.py`, `tests/test_photo_content_screening.py` and `tests/test_video_content_screening.py` cover this policy.
+- `docs/agent/PROJECT_STATE.md` and `docs/collaboration/tasks/INKFIG-AWS50-001.md` record the release.
+
+### API
+- `POST /api/v1/works/{work_id}/publish` keeps the existing owner check, public 202 pending_review or 204 success, and retryable 503 on provider failure. No contract changes.
+
+### Database
+No migration required. Existing JSON fields hold provider-prefixed labels and normalized confidence. Old results remain unchanged.
+
+### Permissions and scope
+- Backend checks works.upload and ownership. reports.manage remains required for public decisions. Existing exhibition reviewer permissions remain unchanged.
+- API Lambda received only rekognition:DetectModerationLabels for eu-west-1 in a dedicated inline policy.
+
+### Frontend
+No frontend changes
+
+### Verification
+- [passed] python -m pytest -q --disable-warnings (281 passed, 2 skipped).
+- [passed] python -m mypy src tests (124 files), sam validate --lint, sam build, git diff --cached --check.
+- [passed] Standalone replay matched 257/257 AWS default decisions. Synthetic WebP and three JPEG frames ran against AWS with stubbed indexing.
+- [passed] IAM simulation, deployed package hash, production health 200 and anonymous review queue 401.
+- [not run] Authenticated production upload to avoid creating a live work.
+
+### Deployment
+Main API deployed directly. No migration or new variables. Release updated only six moderation source files in the verified production package. The separate validation logging changes at 1b8e852 were not part of this release.
+
+### Git
+- Branch: `main`
+- Commit: `ec0de5f`
+- Push: successful
+
+### Notes
+One frame per two-second interval, up to ten. Short scenes can fall between samples. The template includes equivalent permission for subsequent SAM deployments.
