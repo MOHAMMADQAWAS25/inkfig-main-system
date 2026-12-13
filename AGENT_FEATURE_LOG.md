@@ -6948,3 +6948,56 @@ Direct main API Lambda release. No configuration or migration needed.
 
 ### Notes
 Serial AWS checks may increase latency for videos with no flags. The Voyage batch is independent of the moderation decision.
+
+## 2026-12-13 - Show the strongest possible exhibition duplicate to reviewers
+
+### Request
+Warn reviewers at 80% similarity and open the closest earlier artwork from the submission row.
+
+### Changes
+- Return one optional possible_duplicate object on manager rows using exact pgvector cosine similarity for matching models. Exclude the same work, later submissions, inactive artists and unpublished works.
+- Reuse the private submission preview for the red badge. Keep normal row clicks and review decisions unchanged.
+
+### Repositories
+- `inkfig-main-system`: reviewer match selection and response.
+- `inkfig-user-FE`: localized badge and matched artwork preview.
+
+### Files
+- `src/entities/dto/exhibitions.py`: optional match with submission, exhibition, work and similarity.
+- `src/infrastructure/repositories/exhibition_repository.py`: management-only ranked query.
+- `tests/test_exhibition_database.py`: rolled-back match scenarios, current withdrawal wording and deterministic transaction fixture selection.
+- `docs/agent/PROJECT_STATE.md`, `docs/collaboration/tasks/INKFIG-EXHIBITION-DUPLICATE-001.md`: release record.
+
+### API
+- `GET /api/v1/exhibitions/{id}/submissions?scope=manage`: optional possible_duplicate only for a qualifying earlier submission in the same or a past exhibition. Filters and pagination apply to the source queue. No public or mine match metadata.
+- `GET /api/v1/exhibitions/{id}/submissions/{submissionId}/artwork?scope=manage`: existing on-demand private preview. Authentication and management checks remain in effect. Missing artwork returns 404.
+
+### Database
+No migration required. The manager query reads existing original work_embeddings, including whole-video embeddings. No new storage, backfill or model call.
+
+### Permissions and scope
+The backend enforces exhibitions.manage for supervisors, admins and system administrators across exhibitions. Owner access alone does not grant review access. No organization or store scope applies.
+
+### Frontend
+Review Submissions shows a keyboard-accessible warning button. It opens a read-only popup with the matching exhibition and percentage. Existing loading, empty and error states remain in use. No mobile app changes.
+
+### Verification
+- [passed] python -m pytest -q --disable-warnings — 285 passed, 2 opt-in checks skipped.
+- [passed] python -m mypy src tests — 124 files.
+- [failed] initial isolated exhibition runs — stale withdrawal message assertion and ambiguous transaction row order.
+- [passed] isolated PostgreSQL 18.6 and pgvector 0.8.6 exhibition workflow after fixing the test, including 0.80, lower scores, incompatible models, stronger past match, deletion and personal scope.
+- [passed] sam validate --lint and sam build.
+- [passed] npm test — 126 Node and 555 Vitest tests. npm run build passed with a bundle-size warning.
+- [passed] live API health, schema, anonymous 401 checks, five public rows without private metadata and exact English/Arabic JS and CSS asset comparisons.
+- [not run] signed-in production badge click — verified using test fixtures instead of creating production submissions.
+
+### Deployment
+Direct AWS main API then Cloudflare web deployment completed. No configuration or migration required. The production Lambda preserves the prior video logging behavior in three unrelated files.
+
+### Git
+- Branch: `main`
+- Commit: `2a0f32ab916965d2d0cd2d9f702315cc27973c32`
+- Push: successful
+
+### Notes
+Similarity is advisory. Missing embeddings produce no match. Monitor exact comparison cost as the number of exhibition submissions grows.
