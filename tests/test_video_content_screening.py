@@ -1,4 +1,3 @@
-import math
 from io import BytesIO
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -8,7 +7,7 @@ import av
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.app.services.photo_content_screening import CAPTIONS, PhotoContentScreening
+from src.infrastructure.integrations.rekognition import review_flags
 from src.app.services.video_content_screening import VideoContentScreening
 from src.entities.dto.video_screening import VIDEO_SCREENING_POLICY, VideoFrame, VideoReviewMatch
 from src.infrastructure.integrations.work_video import prepare_video_for_screening
@@ -38,20 +37,16 @@ def test_records_original_timestamps_for_each_sampled_interval(seconds: int, exp
 
 
 class Provider:
+    model_name = "test-video"
+
     def __init__(self, first_score: float, second_score: float) -> None:
-        self.model_name = f"test-video-content-{first_score}-{second_score}"
-        self.scores = {
-            "suggestive_intimacy": (first_score, 0.0),
-            "ordinary_affection": (0.0, second_score),
-        }
+        self.scores = {b"first": ("Explicit", first_score), b"second": ("Violence", second_score)}
+        self.checked: list[bytes] = []
 
-    async def embed_image_bytes(self, data: bytes) -> list[float]:
-        raise AssertionError("Video review should batch its image inputs.")
-
-    async def embed_tag_queries(self, queries: list[str]) -> list[list[float]]:
-        assert queries == list(CAPTIONS.values())
-        scores = [self.scores.get(key, (0.0, 0.0)) for key in CAPTIONS]
-        return [[x, y, math.sqrt(1 - x**2 - y**2)] for x, y in scores]
+    async def review_flags(self, data: bytes) -> dict[str, float]:
+        self.checked.append(data)
+        category, score = self.scores[data]
+        return review_flags({"ModerationLabels": [{"Name": category, "Confidence": 100 * score}]})
 
     async def embed_video(self, validated_mp4: bytes) -> list[float]:
         assert validated_mp4 == b"clip"
@@ -66,19 +61,21 @@ class Provider:
 @pytest.mark.parametrize(
     ("first_score", "second_score", "expected"),
     [
-        (0.39, 0.41, None),
-        (0.42, 0.41, VideoReviewMatch(0, 0.42, "suggestive_intimacy")),
-        (0.49, 0.60, VideoReviewMatch(2000, 0.60, "ordinary_affection")),
-        (0.50, 0.50, VideoReviewMatch(0, 0.50, "suggestive_intimacy")),
+        (0.42, 0.4999, None),
+        (0.50, 0.41, VideoReviewMatch(0, 0.50, "rekognition:Explicit")),
+        (0.01, 0.50, VideoReviewMatch(2000, 0.50, "rekognition:Violence")),
+        (0.55, 0.60, VideoReviewMatch(2000, 0.60, "rekognition:Violence")),
+        (0.50, 0.50, VideoReviewMatch(0, 0.50, "rekognition:Explicit")),
     ],
 )
-async def test_uses_the_highest_qualifying_match_from_any_caption(
+async def test_uses_the_highest_qualifying_match_from_any_sample(
     first_score: float, second_score: float, expected: VideoReviewMatch | None,
 ) -> None:
     provider = Provider(first_score, second_score)
-    service = VideoContentScreening(provider, PhotoContentScreening(provider),
+    service = VideoContentScreening(provider, provider,
         lambda _bytes, _mime: (b"clip", [VideoFrame(0, b"first"), VideoFrame(2000, b"second")]))
     result, frames = await service.scan(b"source", "video/mp4")
+    assert sorted(provider.checked) == [b"first", b"second"]
     assert result.clip_embedding == [0.3, 0.7]
     assert [frame.timestamp_ms for frame in frames] == [0, 2000]
     if expected is None:
@@ -100,10 +97,12 @@ async def test_retry_discards_an_old_screening_decision() -> None:
     ids = (uuid4(), uuid4())
     assert await repo.video_screening_checkpoint(*ids, "digest", "model") is None
 
+    lookup.return_value.moderation_result = {"policy": "all-captions-v1", "match": None}
+    assert await repo.video_screening_checkpoint(*ids, "digest", "model") is None
     lookup.return_value.moderation_result = {
         "policy": VIDEO_SCREENING_POLICY,
-        "match": {"timestamp_ms": 2000, "similarity": 0.60, "caption_key": "ordinary_affection"},
+        "match": {"timestamp_ms": 2000, "similarity": 0.60, "caption_key": "rekognition:Violence"},
     }
     checkpoint = await repo.video_screening_checkpoint(*ids, "digest", "model")
     assert checkpoint is not None
-    assert checkpoint.match == VideoReviewMatch(2000, 0.60, "ordinary_affection")
+    assert checkpoint.match == VideoReviewMatch(2000, 0.60, "rekognition:Violence")

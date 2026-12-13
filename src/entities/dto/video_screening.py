@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 
-VIDEO_SCREENING_POLICY = "all-captions-v1"
+VIDEO_SCREENING_POLICY = "rekognition-50-v1"
 
 
 @dataclass(frozen=True)

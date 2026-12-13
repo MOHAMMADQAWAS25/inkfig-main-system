@@ -2,7 +2,7 @@ import asyncio
 from collections.abc import Callable
 from typing import Protocol
 
-from src.app.services.photo_content_screening import PhotoContentScreening, flagged_captions
+from src.entities.moderation import ImageModerator
 from src.entities.dto.video_screening import VideoFrame, VideoFrameEmbedding, VideoReviewMatch, VideoScreeningCheckpoint
 
 
@@ -15,32 +15,38 @@ class VideoFrameProvider(Protocol):
 
 class VideoContentScreening:
     def __init__(
-        self, provider: VideoFrameProvider | None, photos: PhotoContentScreening,
+        self, provider: VideoFrameProvider | None, moderator: ImageModerator,
         prepare: Callable[[bytes, str], tuple[bytes, list[VideoFrame]]],
     ) -> None:
         self.provider = provider
-        self.photos = photos
+        self.moderator = moderator
         self.prepare = prepare
 
     async def scan(self, data: bytes, mime: str) -> tuple[VideoScreeningCheckpoint, list[VideoFrameEmbedding]]:
         provider = self.provider
         if provider is None:
-            raise RuntimeError("Video screening requires Voyage.")
+            raise RuntimeError("Video indexing requires Voyage.")
         clip, frames = await asyncio.to_thread(self.prepare, data, mime)
         if not frames:
             raise ValueError("No video frames available for moderation.")
-        clip_vector, frame_vectors, captions = await asyncio.gather(
-            provider.embed_video(clip),
-            provider.embed_frame_images([frame.jpeg for frame in frames]),
-            self.photos.caption_embeddings(),
-        )
+        # Bound Rekognition concurrency per upload. Keep frame order for stable ties.
+        slots = asyncio.Semaphore(3)
+
+        async def check(frame: VideoFrame) -> dict[str, float]:
+            async with slots:
+                return await self.moderator.review_flags(frame.jpeg)
+
+        async with asyncio.TaskGroup() as tasks:
+            clip_task = tasks.create_task(provider.embed_video(clip))
+            vectors = tasks.create_task(provider.embed_frame_images([frame.jpeg for frame in frames]))
+            reviews = [tasks.create_task(check(frame)) for frame in frames]
         match = None
         embeddings = []
-        for frame, vector in zip(frames, frame_vectors, strict=True):
+        for frame, vector, review in zip(frames, vectors.result(), reviews, strict=True):
             embeddings.append(VideoFrameEmbedding(frame.timestamp_ms, vector))
-            scores = flagged_captions(vector, captions)
+            scores = review.result()
             if scores:
-                caption_key, similarity = max(scores.items(), key=lambda item: item[1])
-                if match is None or similarity > match.similarity:
-                    match = VideoReviewMatch(frame.timestamp_ms, similarity, caption_key)
-        return VideoScreeningCheckpoint(clip_vector, match), embeddings
+                category, confidence = max(scores.items(), key=lambda item: item[1])
+                if match is None or confidence > match.similarity:
+                    match = VideoReviewMatch(frame.timestamp_ms, confidence, category)
+        return VideoScreeningCheckpoint(clip_task.result(), match), embeddings
