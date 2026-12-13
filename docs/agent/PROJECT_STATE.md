@@ -4,6 +4,8 @@ Start with [instructions](../../AGENTS.md) and [active handoff](../collaboration
 
 ## Latest operational checkpoint
 
+2026-12-13: [Video first-match review](../collaboration/tasks/INKFIG-VIDEO-FIRST-MATCH-001.md) live. Stop AWS checks at first hit and keep full Voyage indexing.
+
 2026-12-13: [AWS work moderation](../collaboration/tasks/INKFIG-AWS50-001.md) live for new photos and sampled video frames at 50%. No migration. Voyage still indexes works.
 
 2026-12-13: [Video validation diagnostics](../collaboration/tasks/INKFIG-VIDEO-VALIDATION-LOGGING-001.md) implemented locally. The backend logs the rejection reason and publication work ID with the existing API responses.

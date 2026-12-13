@@ -6900,3 +6900,51 @@ Main API deployed directly. No migration or new variables. Release updated only 
 
 ### Notes
 One frame per two-second interval, up to ten. Short scenes can fall between samples. The template includes equivalent permission for subsequent SAM deployments.
+
+## 2026-12-13 - Stop AWS video moderation on first matching sample
+
+### Request
+Stop sending samples to Rekognition when any sample reaches the review threshold.
+
+### Changes
+- Check frames sequentially in timestamp order. Use the strongest label on the first matching frame and skip all later AWS checks.
+- Keep public and exhibition review behavior, AWS 50% threshold, still images, sample schedule, retry data and complete Voyage indexing unchanged.
+
+### Repositories
+- `inkfig-main-system` handles video publication and moderation.
+
+### Files
+- `src/app/services/video_content_screening.py` stops moderation at first match.
+- `tests/test_video_content_screening.py` checks exact calls, labels, timestamps and indexing.
+- `docs/agent/PROJECT_STATE.md` and `docs/collaboration/tasks/INKFIG-VIDEO-FIRST-MATCH-001.md` record the handoff.
+
+### API
+No API changes. Existing review timestamp now identifies the first qualifying sample on new scans.
+
+### Database
+No migration required. Valid existing checkpoints remain usable.
+
+### Permissions and scope
+The backend enforces works.upload and ownership, reports.manage for public decisions and existing exhibition review access. No IAM changes.
+
+### Frontend
+No frontend changes
+
+### Verification
+- [failed] python -m pytest -q tests/test_video_content_screening.py before the fix reproduced five expected failures.
+- [passed] python -m pytest -q tests/test_video_content_screening.py (13 tests after fix).
+- [passed] python -m pytest -q --disable-warnings (285 passed, 2 skipped).
+- [passed] python -m mypy src tests, sam validate --lint, sam build and git diff --cached --check.
+- [passed] Lambda checksum, production health 200 and anonymous review queue 401.
+- [not run] Live user upload. Request counts verified with a test double to avoid creating production content.
+
+### Deployment
+Direct main API Lambda release. No configuration or migration needed.
+
+### Git
+- Branch: `main`
+- Commit: `d3b235e`
+- Push: successful
+
+### Notes
+Serial AWS checks may increase latency for videos with no flags. The Voyage batch is independent of the moderation decision.
