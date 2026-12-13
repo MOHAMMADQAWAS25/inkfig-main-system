@@ -64,18 +64,18 @@ class Provider:
         (0.42, 0.4999, None),
         (0.50, 0.41, VideoReviewMatch(0, 0.50, "rekognition:Explicit")),
         (0.01, 0.50, VideoReviewMatch(2000, 0.50, "rekognition:Violence")),
-        (0.55, 0.60, VideoReviewMatch(2000, 0.60, "rekognition:Violence")),
+        (0.55, 0.60, VideoReviewMatch(0, 0.55, "rekognition:Explicit")),
         (0.50, 0.50, VideoReviewMatch(0, 0.50, "rekognition:Explicit")),
     ],
 )
-async def test_uses_the_highest_qualifying_match_from_any_sample(
+async def test_stops_at_the_first_qualifying_sample(
     first_score: float, second_score: float, expected: VideoReviewMatch | None,
 ) -> None:
     provider = Provider(first_score, second_score)
     service = VideoContentScreening(provider, provider,
         lambda _bytes, _mime: (b"clip", [VideoFrame(0, b"first"), VideoFrame(2000, b"second")]))
     result, frames = await service.scan(b"source", "video/mp4")
-    assert sorted(provider.checked) == [b"first", b"second"]
+    assert provider.checked == ([b"first"] if first_score >= 0.50 else [b"first", b"second"])
     assert result.clip_embedding == [0.3, 0.7]
     assert [frame.timestamp_ms for frame in frames] == [0, 2000]
     if expected is None:
@@ -85,6 +85,30 @@ async def test_uses_the_highest_qualifying_match_from_any_sample(
         assert result.match.similarity == pytest.approx(expected.similarity)
         assert result.match.timestamp_ms == expected.timestamp_ms
         assert result.match.caption_key == expected.caption_key
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("match_index", [0, 4, 9, None])
+async def test_only_sends_samples_through_first_hit_to_rekognition(match_index: int | None) -> None:
+    samples = [VideoFrame(i * 2000, bytes([i])) for i in range(10)]
+    moderator = AsyncMock()
+    provider = AsyncMock()
+    provider.embed_video.return_value = [0.1]
+    provider.embed_frame_images.return_value = [[float(i)] for i in range(10)]
+    moderator.review_flags.side_effect = [
+        {"rekognition:Violence": 0.51, "rekognition:Explicit": 0.8} if i == match_index else {}
+        for i in range(10)
+    ]
+    service = VideoContentScreening(provider, moderator, lambda *_: (b"clip", samples))
+    result, vectors = await service.scan(b"source", "video/mp4")
+    count = 10 if match_index is None else match_index + 1
+    assert [call.args[0] for call in moderator.review_flags.call_args_list] == [
+        sample.jpeg for sample in samples[:count]
+    ]
+    assert [v.timestamp_ms for v in vectors] == [s.timestamp_ms for s in samples]
+    assert result.match == (
+        None if match_index is None else VideoReviewMatch(match_index * 2000, 0.8, "rekognition:Explicit")
+    )
 
 
 @pytest.mark.asyncio
