@@ -8180,3 +8180,65 @@ Applied migration 047 and deployed web directly to Cloudflare. No Lambda or envi
 ### Notes
 
 Administrator sessions may need to sign in again. No live category was deleted. Vite still reports a large bundle warning.
+
+
+## 2026-12-15 - Replace the artwork category catalog
+
+### Request
+
+Add and run the supplied SQL to move existing works to Other, clear secondary assignments, retain inactive categories and activate the new bilingual catalog.
+
+### Changes
+
+- Verified the SQL on temporary tables, backed up and verified category rows and assignments outside Git, and compared them again while holding the requested exclusive NOWAIT locks.
+- Reassigned 85 of 93 works and cleared one secondary assignment. All 93 works now have Other only. Eight old category rows are inactive and 22 new choices are active alongside Other.
+- No changes to authors, media, automatic tags, embeddings, permissions or application code.
+
+### Repositories
+
+- `inkfig-main-system` added, applied and verified migration 049.
+
+### Files
+
+- `migrations/20261215_049_replace_artwork_catalog.sql` contains the supplied SQL.
+- `docs/agent/` and `docs/collaboration/tasks/INKFIG-ARTWORK-CATALOG-049.md` document the switch and recovery.
+
+### API
+
+No API changes. GET /api/v1/works/types supplies the new values.
+
+### Database
+
+- Migration: `20261215_049_replace_artwork_catalog.sql`
+- Existing work_types rows keep their IDs. All statuses of works use the same fallback type with secondary_type_id cleared. No schema, default, constraint, index or foreign key changes.
+- For rollback restore original IDs, labels, active flags and assignments from the verified pre-switch backup in a corrective transaction. Reconcile subsequent edits and new works first. Do not replay the reset or delete referenced categories.
+
+### Permissions and scope
+
+- Authorized database operation across all existing works. No application grants required or changed. Existing backend upload, edit and catalog management checks remain in force.
+
+### Frontend
+
+No frontend changes. Active options come from the API and existing tabs may cache the previous choices for five minutes.
+
+### Verification
+
+- [passed] git pull --ff-only origin main in all three repositories and git diff --cached --check
+- [passed] mypy src tests and pytest -q (382 passed, 4 skipped)
+- [passed] Temporary-table migration and immediate replay with rollback. Verified SHA-256 backup before live update.
+- [passed] Production ledger contains one 049 entry and no outstanding migrations. All artwork IDs retained.
+- [passed] Live API returned 23 exact English and Arabic name pairs. Other and Flat Art filters returned 200. Chrome found all 23 filters in both languages at mobile width.
+
+### Deployment
+
+Database migration committed directly in one transaction. No application deployment, configuration or storage changes required.
+
+### Git
+
+- Branch: `feat/artwork-catalog-049` to `main`
+- Commit: `9fa2e47`
+- Push: successful
+
+### Notes
+
+The private local backup is outside the repository in the InkFig workspace under tmp/inkfig-private-backup-catalog-049. No artwork files were copied or deleted.
