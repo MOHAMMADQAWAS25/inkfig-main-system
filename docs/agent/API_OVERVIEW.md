@@ -1,4 +1,6 @@
 # Main API overview
+
+2026-12-14 [R2 transfer](../collaboration/tasks/INKFIG-R2-CUTOVER-043.md) - `POST /api/v1/works/uploads` uses raw PUT when R2 is selected. `GET /api/v1/works` and detail routes withhold originals for exhibition records. Missing renders fail closed.
 Configured base: https://main-api.inkfig-hu.com/api/v1 (live availability not asserted).
 Authoritative [routes](../../src/interface/api/routes), [DTOs](../../src/entities/dto),
 [repositories](../../src/infrastructure/repositories). Consult them for full schemas.
