@@ -7968,3 +7968,79 @@ Direct main Lambda update followed by Cloudflare web release. No new settings, m
 ### Notes
 
 History counts decisions, including multiple decisions for one submission. An undecided request creates no history row. The separate category permissions migration on main is unrelated to participant history and was not run for this task.
+
+
+## 2026-12-15 - Independent publishing and exhibition restrictions
+
+### Request
+
+Let administrators restrict public posting and all exhibition submissions independently and manage every block from System Administration. Keep the original report and exhibition controls.
+
+### Changes
+
+- Added two reversible restrictions with independent actor and time fields. Check public admission, retries and final publication including public review approval. Rejection remains possible.
+- Global participation checks apply to eligibility, drafts, submission and resubmission with retained or replacement media. Existing entries, votes, public posts and other permissions are preserved.
+- Retained the existing single-exhibition block with its visibility and voting effects. Kept account suspension and reporting actions independent.
+
+### Repositories
+
+- `inkfig-user-system` owns account flags, migration and management permissions.
+- `inkfig-main-system` enforces restrictions and lists individual exhibition block states.
+- `inkfig-user-FE` adds administration and reviewer controls.
+
+### Files
+
+- `migrations/20261215_031_publishing_restrictions.sql` adds the two flags and audit metadata.
+- User backend `src/interface/api/routes/administration.py`, `src/entities/dto/administration.py`, `src/entities/repositories/administration.py`, `src/app/services/administration_service.py` and `src/infrastructure/repositories/administration_repository.py` implement managed reads and writes. `tests/test_admin_profile_edit.py` covers both scopes and authorization.
+- Main backend `src/infrastructure/repositories/work_repository.py` and `src/infrastructure/repositories/exhibition_repository.py` check submission and publishing. `src/interface/api/routes/exhibitions.py`, `src/entities/repositories/exhibitions.py` and `src/app/services/exhibition_service.py` expose exhibition choices. `tests/test_publishing_restrictions.py` covers admission and scope.
+- Web `src/features/admin/AdminUsersPage.tsx`, `src/features/admin/RestrictionsDialog.tsx`, `src/features/admin/restrictions.css` and `src/features/admin/administrationApi.ts` implement the user controls.
+- `src/features/exhibitions/ExhibitionWorkMenu.tsx`, `src/features/exhibitions/MyExhibitionSubmissionsPage.tsx` and `src/features/exhibitions/exhibitionApi.ts` add the menu option and individual exhibition selector.
+- `src/features/works/VideoUploadProvider.tsx`, `src/api/describeActionError.ts` and `src/i18n/resources.ts` provide localized feedback. `tests/exhibitions.test.tsx` and `tests/admin-user-pagination.test.tsx` cover workflow and permissions.
+- `docs/agent/` and `docs/collaboration/tasks/INKFIG-ACCOUNT-RESTRICTIONS-031.md` record the contract.
+
+### API
+
+- `GET /api/v1/admin/users/{user_id}/restrictions` returns current flags, role and active state. Private no-store response.
+- `PUT /api/v1/admin/users/{user_id}/restrictions` sets only scope publishing or participation with a strict boolean blocked. Returns 204. Anonymous, forbidden, missing and malformed requests return 401, 403, 404 and 422 respectively.
+- `GET /api/v1/exhibitions/participant-blocks/{user_id}` returns paginated exhibition choices with blocked ones first and reasons. Admin roles with exhibitions.manage only. Default limit 20, maximum 50.
+- Existing protected upload and submission paths reject blocked operations with 403. Eligibility excludes globally blocked participants.
+
+### Database
+
+- Migration: `20261215_031_publishing_restrictions.sql`
+- Adds publishing_blocked and participation_blocked to user_accounts, non-null with default false. Each has a nullable timestamp and actor reference with ON DELETE SET NULL. Primary key lookups require no new indexes. No manual backfill.
+- Roll back the web and both APIs together and retain columns for reactivation. Earlier code will not enforce these flags.
+
+### Permissions and scope
+
+- users.read for directory and users.status.manage for new controls, with live backend role and grant checks. Admin targets lower roles only. System administrators manage other accounts. No self-targeting.
+- reports.manage for reporter controls, exhibitions.manage for individual exhibitions including supervisors. The global block is administrator-only. No company or location scope.
+
+### Frontend
+
+- /en/admin/users and /ar/admin/users offer a responsive restriction dialog with on-demand loading, retry, statuses, a paginated exhibition choice, reason validation for individual blocks and success feedback. Existing Reports actions remain.
+- Review submission row options include both scopes for eligible administrators. Supervisors retain only the individual exhibition option.
+
+### Verification
+
+- [passed] mypy src tests in both services
+- [passed] User pytest 178 passed. Main pytest 373 passed and four opt-in tests skipped
+- [passed] Isolated PostgreSQL migration replay and independent controls, admission checks and paginated choices
+- [passed] npm.cmd test with 126 Node and 626 Vitest tests and npm.cmd run build after rebase
+- [passed] Chrome fixtures with 14 English and Arabic layouts and two exhibition menu unblocks
+- [passed] SAM lint, build and package, production updates, migration 031 ledger, health, anonymous guards and live web smoke checks
+- [not run] Changing real accounts in production to avoid applying test restrictions
+
+### Deployment
+
+- Applied only user migration 031. Updated both AWS stacks and Cloudflare directly. No new environment settings.
+
+### Git
+
+- Branch: `feat/account-restrictions-1215` to `main`
+- Commit: `381b6d1`
+- Push: successful
+
+### Notes
+
+Unrelated main migration 047 for work type deletion was outside scope. The web build retains the large chunk warning.
