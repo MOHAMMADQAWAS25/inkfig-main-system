@@ -7001,3 +7001,51 @@ Direct AWS main API then Cloudflare web deployment completed. No configuration o
 
 ### Notes
 Similarity is advisory. Missing embeddings produce no match. Monitor exact comparison cost as the number of exhibition submissions grows.
+
+## 2026-12-14 - Restrict exhibition duplicate references to approved submissions
+
+### Request
+Compare submissions against approved works only and confirm how a change in decision affects matching.
+
+### Changes
+- Filter earlier submissions by approved status before ranking. A pending work can still be checked. Rejection removes a reference on the next request and reapproval restores eligibility.
+- Keep the same or finished exhibition scope, 80% cutoff, private warning and strongest-match rule. No automatic decisions.
+
+### Repositories
+- `inkfig-main-system` — reviewer query, tests and release record.
+
+### Files
+- `src/infrastructure/repositories/exhibition_repository.py` — restrict the previous submission join.
+- `tests/test_exhibition_database.py` — check pending exclusion and approval reversals.
+- `docs/agent/PROJECT_STATE.md`, `docs/collaboration/tasks/INKFIG-EXHIBITION-DUPLICATE-002.md`, `AGENT_FEATURE_LOG.md` — record release.
+
+### API
+- `GET /api/v1/exhibitions/{id}/submissions?scope=manage` — only approved references qualify for possible_duplicate. Same fields, filters, pagination, validation and 401/403 handling. No personal or public match data.
+
+### Database
+No migration required. Reuse existing submission status and embeddings. Rollback requires only the prior API package.
+
+### Permissions and scope
+The backend requires `exhibitions.manage` for supervisors, admins and system administrators across exhibitions. No other organizational scopes apply.
+
+### Frontend
+No frontend changes
+
+### Verification
+- [failed] Pre-fix isolated PostgreSQL regression reproduced a pending 100% match.
+- [passed] Isolated PostgreSQL 18.6 and pgvector 0.8.6 exhibition workflow, including rejection fallback and reapproval.
+- [passed] python -m pytest -q --disable-warnings (285 passed, 2 skipped, 1 warning).
+- [passed] python -m mypy src tests (124 files), sam validate --lint, sam build --cached.
+- [passed] Direct Lambda checksum verification, API health, anonymous management 401 and five public rows without duplicate data.
+- [not run] Signed-in production decision changes to avoid altering real submissions.
+
+### Deployment
+Direct main API deployment completed. No configuration, other service or migration required.
+
+### Git
+- Branch: `main`
+- Commit: `88de6128cf5cf2535c715baf8957530896f1d59a`
+- Push: successful
+
+### Notes
+A pending withdrawal leaves approved status in effect until granted. The package preserved unrelated production files.

@@ -4,6 +4,8 @@ Start with [instructions](../../AGENTS.md) and [active handoff](../collaboration
 
 ## Latest operational checkpoint
 
+2026-12-14: [Approved duplicate references](../collaboration/tasks/INKFIG-EXHIBITION-DUPLICATE-002.md) restrict reviewer matches to earlier approved submissions. A pending work still gets checked. No migration required.
+
 2026-12-13: [Review duplicate warning](../collaboration/tasks/INKFIG-EXHIBITION-DUPLICATE-001.md) live on AWS 2a0f32a. The strongest earlier exhibition match at 80% or above is advisory and private to reviewers.
 
 2026-12-13: [Video first-match review](../collaboration/tasks/INKFIG-VIDEO-FIRST-MATCH-001.md) live. Stop AWS checks at first hit and keep full Voyage indexing.
