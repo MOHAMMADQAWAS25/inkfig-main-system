@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID, uuid4
 
-from sqlalchemy import and_, case, delete, func, or_, select, text
+from sqlalchemy import and_, case, delete, func, or_, select, text, update
 from src.infrastructure.repositories.work_exhibition_sql import work_exhibitions_sql, has_work_exhibition_sql
 from src.infrastructure.repositories.exhibition_rating_sql import work_rating_sql
 from sqlalchemy.dialects.postgresql import insert
@@ -232,15 +232,25 @@ class SqlAlchemyWorkRepository:
             return None
         return WorkTypeResponse(type_id=type_id, code=code, name_en=data.name_en, name_ar=data.name_ar)
 
-    async def _validate_categories(self, primary: UUID, secondary: UUID | None) -> None:
-        ids = [primary] if secondary is None else [primary, secondary]
-        count = await self._session.scalar(
-            select(func.count()).select_from(WorkTypeModel).where(
-                WorkTypeModel.type_id.in_(ids),
-                WorkTypeModel.is_active.is_(True),
-                WorkTypeModel.code.not_in(RETIRED_WORK_TYPE_CODES),
-            )
+    async def delete_type(self, type_id: UUID) -> bool:
+        removed = await self._session.scalar(
+            update(WorkTypeModel).where(WorkTypeModel.type_id == type_id)
+            .values(is_active=False).returning(WorkTypeModel.type_id)
         )
+        await self._session.commit()
+        return removed is not None
+
+    async def _validate_categories(self, primary: UUID, secondary: UUID | None,
+                                   retained: tuple[UUID, UUID | None] | None = None) -> None:
+        ids = [item for item in (primary, secondary) if item is not None and (retained is None or item not in retained)]
+        if not ids:
+            return
+        active = select(WorkTypeModel.type_id).where(
+            WorkTypeModel.type_id.in_(ids),
+            WorkTypeModel.is_active.is_(True),
+            WorkTypeModel.code.not_in(RETIRED_WORK_TYPE_CODES),
+        ).order_by(WorkTypeModel.type_id).with_for_update(read=True).subquery()
+        count = await self._session.scalar(select(func.count()).select_from(active))
         if count != len(ids):
             raise WorkTypeNotFoundError
 
@@ -1041,7 +1051,7 @@ class SqlAlchemyWorkRepository:
         secondary = data.secondary_type_id
         if "secondary_type_id" not in data.model_fields_set and model.secondary_type_id != data.type_id:
             secondary = model.secondary_type_id
-        await self._validate_categories(data.type_id, secondary)
+        await self._validate_categories(data.type_id, secondary, (model.type_id, model.secondary_type_id))
         model.type_id = data.type_id
         model.secondary_type_id = secondary
         model.title = data.title.strip()

@@ -112,6 +112,9 @@ class FakeWorkRepository:
     async def create_type(self, data: CreateWorkTypeRequest) -> WorkTypeResponse | None:
         raise AssertionError("Unexpected category creation")
 
+    async def delete_type(self, type_id: UUID) -> bool:
+        raise AssertionError("Unexpected category deletion")
+
     async def list_types(self) -> list[WorkTypeResponse]:
         return []
 

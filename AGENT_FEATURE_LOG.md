@@ -7866,3 +7866,41 @@ Let participants correct rejected submissions while keeping previous decisions a
 ### Notes
 
 Byte equality catches renamed identical originals. Re-encoding can change bytes. No historic attempts are synthesized.
+
+## Delete artwork categories
+
+### Request
+Allow Admins and System Administrators to delete artwork categories.
+
+### Changes
+Add an independent delete permission and confirmation action. Deactivate the category and retain its existing artwork associations.
+
+### Repositories
+Main API and frontend.
+
+### Files
+Artwork catalog API, repository, administration page, translations, and tests.
+
+### API
+DELETE /api/v1/works/types/{type_id} requires work_types.delete.
+
+### Database
+Apply 20261214_047_delete_work_type_permission.sql. Category deletion uses the existing is_active column.
+
+### Permissions and scope
+Grant the new permission to Admin and System Administrator. Existing artwork assignments are retained.
+
+### Frontend
+Remove deleted categories from active options and filters. Existing selected categories can be removed during editing.
+
+### Verification
+Permission, confirmation, and category retention checks.
+
+### Deployment
+Local only.
+
+### Git
+Branch feature/delete-work-categories.
+
+### Notes
+[Task handoff](docs/collaboration/tasks/INKFIG-DELETE-WORK-TYPES-001.md).

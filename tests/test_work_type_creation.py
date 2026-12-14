@@ -55,3 +55,30 @@ def test_duplicate_and_invalid_category_requests() -> None:
     service.create_type.assert_not_awaited()
     assert client.post("/api/v1/works/types", json={"name_en": "Video", "name_ar": "فيديو"}).status_code == 409
     assert CreateWorkTypeRequest(name_en=" Graphic   Design ", name_ar=" تصميم ").code == "graphic-design"
+
+@pytest.mark.parametrize(
+    ("role", "permissions", "found", "status"),
+    [
+        (None, (), True, 401),
+        ("supervisor", ("exhibitions.manage",), True, 403),
+        ("admin", ("work_types.create",), True, 403),
+        ("admin", ("work_types.delete",), False, 404),
+        ("admin", ("work_types.delete",), True, 204),
+        ("system_administrator", ("work_types.delete",), True, 204),
+    ],
+)
+def test_delete_category_has_its_own_permission(
+    role: str | None, permissions: tuple[str, ...], found: bool, status: int,
+) -> None:
+    app = create_app()
+    service = AsyncMock()
+    service.delete_type.return_value = found
+    app.dependency_overrides[get_work_service] = lambda: service
+    principal = AuthenticatedPrincipal(uuid4(), role, frozenset(permissions)) if role else None
+    app.dependency_overrides[get_optional_principal] = lambda: principal
+    category_id = uuid4()
+    assert TestClient(app).delete(f"/api/v1/works/types/{category_id}").status_code == status
+    if status in (204, 404):
+        service.delete_type.assert_awaited_once_with(category_id)
+    else:
+        service.delete_type.assert_not_awaited()

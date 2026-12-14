@@ -144,6 +144,16 @@ async def create_type(
     return created
 
 
+@router.delete("/types/{type_id}", status_code=204)
+async def delete_type(
+    type_id: UUID,
+    service: Annotated[WorkService, Depends(get_work_service)],
+    actor: Annotated[UUID, Depends(require_permission("work_types.delete"))],
+) -> None:
+    if not await service.delete_type(type_id):
+        raise HTTPException(404, "Artwork category not found.")
+
+
 @router.get("", response_model=WorkFeedResponse)
 async def feed(
     service: Annotated[WorkService, Depends(get_work_service)],

@@ -110,6 +110,9 @@ class WorkService:
     async def create_type(self, data: CreateWorkTypeRequest) -> WorkTypeResponse | None:
         return await self._repository.create_type(data)
 
+    async def delete_type(self, type_id: UUID) -> bool:
+        return await self._repository.delete_type(type_id)
+
     async def submission_preview(
         self, exhibition_id: UUID, submission_id: UUID, viewer: UUID, *, owner_only: bool
     ) -> WorkResponse:
