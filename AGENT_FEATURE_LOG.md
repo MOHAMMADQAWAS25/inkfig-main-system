@@ -7663,3 +7663,60 @@ Activate the verified R2 transfer directly, keeping Supabase PostgreSQL and pres
 ### Notes
 
 All 282 Supabase files retained. Legacy access remains open pending separate approval. All six old public R2 video or poster keys and three sampled Supabase links returned HTTP 206. Of the old public Supabase works objects, 111 now have private R2 targets. Close legacy access after fresh inventory and hash checks. CDN caches may outlive revocation. Writes resumed, so roll back only to an R2-compatible release and reconcile any new data. Verify GitHub deployment secrets before using automation.
+
+## 2026-12-14 - Owner permission for editing exhibition works
+
+### Request
+
+Lock exhibition edits by default for regular users and grant owner-only metadata editing to supervisors, admins and system administrators.
+
+### Changes
+
+- Require ownership, works.upload and exhibition_works.edit for exhibition metadata. Check current database grants on writes, including historical submissions.
+- Keep regular posts, withdrawal, removal, uploaded media and approval status unchanged. No permission to edit other artists' works.
+
+### Repositories
+
+- `inkfig-main-system` adds the permission and enforces it on writes.
+- `inkfig-user-FE` guards both owner menus, the edit link and saving.
+
+### Files
+
+- `migrations/20261214_044_exhibition_work_edit_permission.sql`, `src/infrastructure/repositories/work_repository.py` and `tests/test_exhibition_work_edit.py` cover grants, owner checks and API cases.
+- `docs/agent/PROJECT_STATE.md` and `docs/collaboration/tasks/INKFIG-EXHIBITION-EDIT-044.md` record the release.
+
+### API
+
+- `PATCH /api/v1/works/{work_id}` applies title, description, primary and optional secondary category and up to five links. Requires an owned published work. Missing exhibition edit permission returns 403. A non-owner still gets 404 with works.upload. Success remains 204.
+
+### Database
+
+Migration: `20261214_044_exhibition_work_edit_permission.sql`. Idempotent permission and three role grants. No schema or media changes. Revert only the added grants and permission after rolling back the guard.
+
+### Permissions and scope
+
+- Backend validates ownership and current exhibition edit access. Grants go to supervisor, admin and system_administrator. No edit-any grant.
+- Existing sessions may need refreshed permissions before showing Edit post.
+
+### Frontend
+
+- Check the owner menu on the profile Posts tab and artwork page and prevent unauthorized profile edit links. Keep download and delete behavior unchanged.
+
+### Verification
+
+- [passed] python -m pytest (348 passed, 2 opt-in tests skipped), python -m mypy src tests, sam validate and sam build. Rehearsed the grant in a rolled-back transaction before application.
+- [not run] Editing a live submission was avoided. Covered with test data.
+
+### Deployment
+
+- Applied migration 044 then deployed the main backend and web client directly. No user backend release or settings change.
+
+### Git
+
+- Branch: `feat/exhibition-work-edit-1214` integrated into `main`
+- Commit: `e5fe92c`
+- Push: successful
+
+### Notes
+
+Exhibition association is independent of public release and watermark visibility.
