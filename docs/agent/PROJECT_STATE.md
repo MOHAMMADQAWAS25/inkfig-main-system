@@ -4,6 +4,8 @@ Start with [instructions](../../AGENTS.md) and [active handoff](../collaboration
 
 ## Latest operational checkpoint
 
+2026-12-14: [Website performance](../collaboration/tasks/INKFIG-WEB-PERF-020.md) on perf/inkfig-web-media-1214 for review only. No deployment or migration.
+
 2026-12-14: [Exhibition review history](../collaboration/tasks/INKFIG-EXHIBITION-HISTORY-001.md) live. Main f1f0cd6 and web 9625fb0, migrations 038 and 039. Decisions are final. Only an approved work can be removed.
 
 2026-12-14: [Approved duplicate references](../collaboration/tasks/INKFIG-EXHIBITION-DUPLICATE-002.md) restrict reviewer matches to earlier approved submissions. A pending work still gets checked. No migration required.

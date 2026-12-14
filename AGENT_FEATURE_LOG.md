@@ -7108,3 +7108,68 @@ Main migrations 038 and 039 applied before the direct AWS main API update (revis
 
 ### Notes
 A new login refreshes permission data. Historical migration uses surviving decisions and available withdrawal audits. Previous overwritten decisions cannot be reconstructed from these sources.
+
+## 2026-12-14 - Website media performance
+
+### Request
+
+Reduce page transfer, serve existing preview sizes, cache hashed assets and load profile tabs on demand. Investigate Lambda timing and video duration badges without changing production.
+
+### Changes
+
+- Use responsive WebP gallery backgrounds, preview srcsets, immutable rules for hashed files and on-demand profile tabs.
+- Return existing exhibition preview widths with the current display media. No changes to authorization, media processing, video duration, AWS configuration or persistent data.
+
+### Repositories
+
+- `inkfig-user-FE` handles display, profile loading and generated asset cache headers.
+- `inkfig-main-system` returns optional exhibition image candidates.
+
+### Files
+
+- `src/entities/dto/{exhibition_leaderboard.py,exhibitions.py}` adds optional sizes.
+- `src/infrastructure/repositories/{exhibition_leaderboard_sql.py,exhibition_repository.py}` selects media and resolves available sizes.
+- `src/interface/dependencies/exhibitions.py` enables banner lookup for Supabase.
+- `tests/{test_exhibition_leaderboard.py,test_preview_delivery.py}` verifies preview delivery.
+- `docs/collaboration/tasks/INKFIG-WEB-PERF-020.md` records the handoff. `docs/agent/PROJECT_STATE.md` links to it.
+
+### API
+
+- `GET /api/v1/exhibitions` and `GET /api/v1/exhibitions/{exhibition_id}` add nullable banner_sizes for available derivatives.
+- `GET /api/v1/exhibitions/{exhibition_id}/leaderboard` and `GET /api/v1/exhibitions/{exhibition_id}/submissions` add nullable preview_sizes. Request fields, pagination, filters, validation and errors remain unchanged.
+
+### Database
+
+No migration required. Read existing works.media and banner metadata from storage.objects. No backfill or writes.
+
+### Permissions and scope
+
+No new user permissions. Backend visibility checks for gallery visitors, submission owners and authorized exhibition reviewers still apply. No private preview is added for unavailable submissions. Banner lookup requires database read access to storage.objects.
+
+### Frontend
+
+Gallery, leaderboard, banners, submissions and profile use available candidates. Profile counts show a dash until each tab opens. Loading, retry, empty and pagination states are tab-aware. No new routes.
+
+### Verification
+
+- [passed] npm.cmd run build
+- [passed] npm.cmd test (126 Node, 565 Vitest)
+- [passed] python -B -m pytest -q -rs --tb=short -p no:cacheprovider (290 passed)
+- [not run] Two opt-in database integration tests were skipped in the isolated backend test environment.
+- [passed] python -B -m mypy src tests (125 files)
+- [passed] Read-only preview inventory and local mobile homepage comparison. Median transfer fell from 4.06 MB to 1.33 MB.
+- [not run] Deployed header verification and production rollout were excluded by request.
+
+### Deployment
+
+Branch review only. No deployment or configuration changes. For a future authorized release, deploy main API and web together for complete candidate coverage.
+
+### Git
+
+- Branch: `perf/inkfig-web-media-1214`
+- Commit: `0371ca4`
+- Push: successful to feature branch only
+
+### Notes
+
+Seven video posters lack resized variants. Lambda investigation and the video duration plan are documented with the frontend handoff. No changes to the user backend.
