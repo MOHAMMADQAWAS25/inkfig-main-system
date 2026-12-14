@@ -4,6 +4,8 @@ Start with [instructions](../../AGENTS.md) and [active handoff](../collaboration
 
 ## Latest operational checkpoint
 
+2026-12-14 direct release of 0406aa0 from perf/feed-lambda-1214. Main API and exhibition media worker released directly from the PC. Includes deferred SDK imports, preview sizes and authenticated review thumbnails. sam build, two Lambda SHA-256 and status checks and GET /health (HTTP 200, production).
+
 2026-12-14: [Profile LCP, exhibition CLS and protected thumbnails](../collaboration/tasks/INKFIG-FEED-LAMBDA-022.md) on perf/feed-lambda-1214. Web 37a2a8c, main c07ef06. Verified locally and pushed. No merge or deployment.
 
 2026-12-14: [Home feed and Lambda startup](../collaboration/tasks/INKFIG-FEED-LAMBDA-022.md) on perf/feed-lambda-1214 for review only. Keep EC2_MIGRATION.md in inkfig-main-system current when operational requirements change. No deployment or migration.
