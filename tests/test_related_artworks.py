@@ -117,7 +117,7 @@ async def test_query_filters_weak_missing_and_incompatible_vectors_without_categ
             raw.create_function("now", 0, lambda: "2026-11-01")
             raw.create_function("cosine_distance", 2, lambda candidate, source: float(candidate) if candidate is not None and source is not None else None)
             for statement in [
-                "create table works (work_id text, owner_user_id text, type_id text, title text, storage_path text, mime_type text, created_at text, media text, status text, video_duration_ms integer)",
+                "create table works (work_id text, owner_user_id text, type_id text, title text, storage_path text, mime_type text, created_at text, media text, status text, video_duration_ms integer, secondary_type_id text)",
                 "create table user_accounts (user_id text, account_status text)",
                 "create table work_embeddings (work_id text, embedding text, model_name text)",
                 "create table work_types (type_id text, name_en text, name_ar text)",
@@ -144,12 +144,14 @@ async def test_query_filters_weak_missing_and_incompatible_vectors_without_categ
                 (uuid4(), same_category, "0.01", "current", "draft"),
             ]
             for work_id, category, distance, model, status in fixtures:
-                connection.execute(text("insert into works values (:id,:owner,:category,'Artwork','art.png','image/png','2026-10-01T00:00:00Z',null,:status,null)"),
+                connection.execute(text("insert into works values (:id,:owner,:category,'Artwork','art.png','image/png','2026-10-01T00:00:00Z',null,:status,null,null)"),
                                    {"id": str(work_id), "owner": str(owner), "category": str(category), "status": status})
                 if distance is not None and (work_id != source_id or source_embedding):
                     connection.execute(text("insert into work_embeddings values (:id,:distance,:model)"), {"id": str(work_id), "distance": distance, "model": model})
 
             connection.execute(text("update works set video_duration_ms=4567, storage_path='art.mp4', mime_type='video/mp4' where work_id=:id"), {"id": str(strongest)})
+            connection.execute(text("update works set secondary_type_id=:category where work_id=:id"),
+                               {"category": str(same_category), "id": str(strongest)})
             connection.execute(text("create view visible_works as select * from works where status = 'published'"))
 
             async def execute(statement: Any, parameters: dict[str, Any]) -> Any:
@@ -167,6 +169,7 @@ async def test_query_filters_weak_missing_and_incompatible_vectors_without_categ
             rows = await repository.list_related(source_id, None, datetime.now(UTC), 0, 20)
             if source_embedding:
                 assert rows[0].video_duration_ms == 4567
+                assert rows[0].secondary_type_id == same_category
                 assert rows[1].video_duration_ms is None
             assert [item.work_id for item in rows] == ([strongest, closer_category] if source_embedding else [])
     finally:

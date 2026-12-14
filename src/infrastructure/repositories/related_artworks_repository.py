@@ -47,6 +47,8 @@ class SqlAlchemyRelatedArtworksRepository:
                 {exhibition_media_sql("page.work_id")} as watermark_prefix,
                 page.storage_path, page.mime_type, page.created_at, page.media, page.video_duration_ms,
                 t.name_en as type_name_en, t.name_ar as type_name_ar,
+                page.secondary_type_id, secondary_type.name_en as secondary_type_name_en,
+                secondary_type.name_ar as secondary_type_name_ar,
                 coalesce(p.full_name, 'InkFig artist') as artist_name,
                 p.avatar_object_path as artist_avatar_path,
                 (select count(*) from work_likes l join user_accounts a on a.user_id=l.user_id
@@ -56,6 +58,7 @@ class SqlAlchemyRelatedArtworksRepository:
                 exists(select 1 from work_saves s where s.work_id=page.work_id
                     and s.user_id=cast(:viewer as uuid)) as saved_by_me
             from page join work_types t on t.type_id=page.type_id
+            left join work_types secondary_type on secondary_type.type_id=page.secondary_type_id
             left join user_profiles p on p.user_id=page.owner_user_id
             order by page.similarity desc, page.created_at desc, page.work_id desc
         """), {"id": work_id, "viewer": viewer, "snapshot": snapshot, "offset": offset, "limit": limit})).mappings()

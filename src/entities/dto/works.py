@@ -64,8 +64,18 @@ class WorkUploadState:
     mime_type: str | None = None
 
 
-class CreateWorkUploadRequest(BaseModel):
+class WorkCategorySelection(BaseModel):
     type_id: UUID
+    secondary_type_id: UUID | None = None
+
+    @model_validator(mode="after")
+    def categories_must_be_distinct(self) -> "WorkCategorySelection":
+        if self.type_id == self.secondary_type_id:
+            raise ValueError("Artwork categories must be distinct.")
+        return self
+
+
+class CreateWorkUploadRequest(WorkCategorySelection):
     exhibition_id: UUID | None = None
     title: str = Field(min_length=3, max_length=60)
     description: str = Field(default="", max_length=1000)
@@ -96,8 +106,7 @@ class CreateWorkUploadRequest(BaseModel):
         return self
 
 
-class UpdateWorkRequest(BaseModel):
-    type_id: UUID
+class UpdateWorkRequest(WorkCategorySelection):
     title: str = Field(min_length=3, max_length=60)
     description: str = Field(default="", max_length=1000)
     links: list[WorkLinkRequest] = Field(default_factory=list, max_length=5)
@@ -163,6 +172,9 @@ class WorkResponse(BaseModel):
     artist_name: str
     artist_avatar_url: str | None = None
     type_id: UUID
+    secondary_type_id: UUID | None = None
+    secondary_type_name_en: str | None = None
+    secondary_type_name_ar: str | None = None
     type_name_en: str
     type_name_ar: str
     title: str

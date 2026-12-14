@@ -22,6 +22,9 @@ class FeedCardResponse(BaseModel):
     artist_name: str
     artist_avatar_url: str | None = None
     type_id: UUID
+    secondary_type_id: UUID | None = None
+    secondary_type_name_en: str | None = None
+    secondary_type_name_ar: str | None = None
     type_name_en: str
     type_name_ar: str
     title: str

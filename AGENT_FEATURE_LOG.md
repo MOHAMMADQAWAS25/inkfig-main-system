@@ -7470,3 +7470,41 @@ Feature branch artwork-categories.
 
 ### Notes
 [Task handoff](docs/collaboration/tasks/INKFIG-ARTWORK-CATEGORIES-001.md).
+
+## One or two categories per artwork
+
+### Request
+Allow one or two categories when publishing or editing artwork.
+
+### Changes
+Use checkboxes with a two-category cap. Persist an optional second category and match either category in the gallery and search.
+
+### Repositories
+Frontend and Main API.
+
+### Files
+Upload and edit forms, background upload metadata, artwork detail presentation, work repository and database migration.
+
+### API
+The existing required type_id accepts an optional distinct secondary_type_id. Artwork detail and feed responses include the second category when present.
+
+### Database
+Migration 20261214_042_two_artwork_categories.sql adds the optional second category, a foreign key, an index and a distinctness check, and updates the visible works view. Existing rows require no backfill.
+
+### Permissions and scope
+Existing upload and edit permissions apply. Exhibition category ranking continues to use the first selection.
+
+### Frontend
+Both categories are visible on artwork details. Retried uploads carry their category selections.
+
+### Verification
+See the task handoff.
+
+### Deployment
+Normal main workflows. Apply the backend migration before serving the updated API.
+
+### Git
+Feature branch two-artwork-categories.
+
+### Notes
+[Task handoff](docs/collaboration/tasks/INKFIG-TWO-WORK-CATEGORIES-001.md).

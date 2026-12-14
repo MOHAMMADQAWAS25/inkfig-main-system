@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.entities.dto.feed import FeedCardResponse, FeedPosition
 from src.entities.repositories.personalized_feed import FeedCandidates, HomeFeedSnapshot
-from src.infrastructure.repositories.work_repository import SqlAlchemyWorkRepository
+from src.infrastructure.repositories.work_repository import SqlAlchemyWorkRepository, WORK_CATEGORY_FILTER
 
 
 # Only assignments written during a staggered deployment can lack persisted shares.
@@ -22,7 +22,7 @@ class SqlAlchemyPersonalizedFeedRepository:
     async def candidates(
         self, viewer_id: UUID, type_code: str | None, as_of: datetime, size: int
     ) -> FeedCandidates:
-        category_filter = "and t.code = :category" if type_code is not None else ""
+        category_filter = f"and {WORK_CATEGORY_FILTER}" if type_code is not None else ""
         row = (await self._session.execute(text(f"""
             with viewer as (
                 select user_id from public.user_accounts
@@ -70,7 +70,7 @@ class SqlAlchemyPersonalizedFeedRepository:
             ) as interests, array(
                 select work_id from eligible order by created_at desc, work_id desc limit :size
             ) as recent
-        """), {"viewer": viewer_id, "category": type_code, "as_of": as_of, "size": size})).one()
+        """), {"viewer": viewer_id, "type_code": type_code, "as_of": as_of, "size": size})).one()
         return FeedCandidates(row.following, row.interests, row.recent)
 
     async def save_snapshot(

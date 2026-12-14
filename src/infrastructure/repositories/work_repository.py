@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID, uuid4
 
-from sqlalchemy import and_, case, delete, or_, select, text
+from sqlalchemy import and_, case, delete, func, or_, select, text
 from src.infrastructure.repositories.work_exhibition_sql import work_exhibitions_sql, has_work_exhibition_sql
 from src.infrastructure.repositories.exhibition_rating_sql import work_rating_sql
 from sqlalchemy.dialects.postgresql import insert
@@ -47,7 +47,7 @@ from src.infrastructure.integrations.notification_realtime import (
 from src.infrastructure.integrations.supabase_storage import SupabaseWorkStorage
 from src.infrastructure.repositories.exhibition_repository import SqlAlchemyExhibitionRepository
 from src.infrastructure.repositories.work_tag_repository import SqlAlchemyWorkTagRepository
-from src.entities.exceptions.works import WorkVideoIndexUnavailableError
+from src.entities.exceptions.works import WorkTypeNotFoundError, WorkVideoIndexUnavailableError
 from src.entities.work_video_rules import (
     R2_PUBLISHED_BUCKET, R2_STAGING_BUCKET, R2_VIDEO_PREFIX, VIDEO_EXTENSIONS,
     VIDEO_SEARCH_MIN_SIMILARITY,
@@ -59,6 +59,11 @@ logger = logging.getLogger(__name__)
 
 RETIRED_WORK_TYPE_CODES = ("audio", "games", "interactive", "vr-ar")
 WORK_TYPE_ORDER = ("photography", "digital-art", "hand-art", "ai-art", "video", "animation", "other")
+WORK_CATEGORY_FILTER = """(t.code = :type_code or w.secondary_type_id = (
+    select category.type_id from work_types category where category.code = :type_code
+))"""
+SECONDARY_CATEGORY_FIELDS = """w.secondary_type_id,
+    secondary_type.name_en as secondary_type_name_en, secondary_type.name_ar as secondary_type_name_ar"""
 
 SEARCH_PAGE_SQL = """
     with candidates as (
@@ -128,7 +133,7 @@ class SqlAlchemyWorkRepository:
             filters.append("(w.created_at, w.work_id) < (:created_at, :work_id)")
             parameters.update(created_at=before.created_at, work_id=before.work_id)
         if type_code is not None:
-            filters.append("t.code = :type_code")
+            filters.append(WORK_CATEGORY_FILTER)
             parameters["type_code"] = type_code
         if owner_id is not None:
             filters.append("w.owner_user_id = :owner_id")
@@ -151,9 +156,10 @@ class SqlAlchemyWorkRepository:
             with page as (
                 select w.work_id, w.owner_user_id, w.type_id, w.title,
                        w.storage_path, w.mime_type, w.created_at, w.media, w.video_duration_ms,
-                       t.name_en as type_name_en, t.name_ar as type_name_ar
+                       t.name_en as type_name_en, t.name_ar as type_name_ar, {SECONDARY_CATEGORY_FIELDS}
                 from inkfig_internal.visible_works w
                 join work_types t on t.type_id = w.type_id
+                left join work_types secondary_type on secondary_type.type_id = w.secondary_type_id
                 join user_accounts a on a.user_id = w.owner_user_id
                 where {" and ".join(filters)}
                 order by {sort}
@@ -224,6 +230,18 @@ class SqlAlchemyWorkRepository:
             return None
         return WorkTypeResponse(type_id=type_id, code=code, name_en=data.name_en, name_ar=data.name_ar)
 
+    async def _validate_categories(self, primary: UUID, secondary: UUID | None) -> None:
+        ids = [primary] if secondary is None else [primary, secondary]
+        count = await self._session.scalar(
+            select(func.count()).select_from(WorkTypeModel).where(
+                WorkTypeModel.type_id.in_(ids),
+                WorkTypeModel.is_active.is_(True),
+                WorkTypeModel.code.not_in(RETIRED_WORK_TYPE_CODES),
+            )
+        )
+        if count != len(ids):
+            raise WorkTypeNotFoundError
+
     async def create_draft(
         self,
         work_id: UUID,
@@ -232,21 +250,12 @@ class SqlAlchemyWorkRepository:
         bucket: str,
         path: str,
     ) -> bool:
-        exists = await self._session.scalar(
-            select(WorkTypeModel.type_id).where(
-                WorkTypeModel.type_id == data.type_id,
-                WorkTypeModel.is_active.is_(True),
-                WorkTypeModel.code.not_in(RETIRED_WORK_TYPE_CODES),
-            )
-        )
-        if exists is None:
-            from src.entities.exceptions.works import WorkTypeNotFoundError
-
-            raise WorkTypeNotFoundError
+        await self._validate_categories(data.type_id, data.secondary_type_id)
         values = dict(
             work_id=work_id,
             owner_user_id=owner_id,
             type_id=data.type_id,
+            secondary_type_id=data.secondary_type_id,
             title=data.title.strip(),
             description=data.description.strip(),
             storage_bucket=bucket,
@@ -803,7 +812,7 @@ class SqlAlchemyWorkRepository:
             filters.append("exists(select 1 from inkfig_internal.visible_works v where v.work_id = w.work_id)")
 
         if type_code is not None:
-            filters.append("t.code = :type_code")
+            filters.append(WORK_CATEGORY_FILTER)
             parameters["type_code"] = type_code
         if before is not None:
             filters.append("w.created_at < :before")
@@ -850,6 +859,7 @@ class SqlAlchemyWorkRepository:
                 coalesce(p.full_name, 'InkFig artist') as artist_name,
                 p.avatar_object_path as artist_avatar_path,
                 w.type_id,
+                {SECONDARY_CATEGORY_FIELDS},
                 t.name_en,
                 t.name_ar,
                 w.title,
@@ -876,13 +886,14 @@ class SqlAlchemyWorkRepository:
                 ) as saved
             from public.works w
             join work_types t on t.type_id = w.type_id
+            left join work_types secondary_type on secondary_type.type_id = w.secondary_type_id
             join user_accounts owner_account on owner_account.user_id = w.owner_user_id and owner_account.account_status = 'active'
             {" ".join(profile_joins)}
             left join user_profiles p on p.user_id = w.owner_user_id
             left join work_likes l on l.work_id = w.work_id
               and exists (select 1 from user_accounts liker_account where liker_account.user_id = l.user_id and liker_account.account_status = 'active')
             where {" and ".join(filters)}
-            group by w.work_id, p.full_name, p.avatar_object_path, t.type_id
+            group by w.work_id, p.full_name, p.avatar_object_path, t.type_id, secondary_type.type_id
             order by w.created_at desc, w.work_id desc
             limit :limit
             """
@@ -898,6 +909,9 @@ class SqlAlchemyWorkRepository:
                 artist_name=r.artist_name,
                 artist_avatar_url=self._storage.profile_avatar_url(r.artist_avatar_path),
                 type_id=r.type_id,
+                secondary_type_id=r.get("secondary_type_id"),
+                secondary_type_name_en=r.get("secondary_type_name_en"),
+                secondary_type_name_ar=r.get("secondary_type_name_ar"),
                 type_name_en=r.name_en,
                 type_name_ar=r.name_ar,
                 title=r.title,
@@ -994,22 +1008,16 @@ class SqlAlchemyWorkRepository:
                 WorkModel.work_id == work_id,
                 WorkModel.owner_user_id == owner_id,
                 WorkModel.status == "published",
-            )
-        )
-        type_exists = await self._session.scalar(
-            select(WorkTypeModel.type_id).where(
-                WorkTypeModel.type_id == data.type_id,
-                WorkTypeModel.is_active.is_(True),
-                WorkTypeModel.code.not_in(RETIRED_WORK_TYPE_CODES),
-            )
+            ).with_for_update()
         )
         if model is None:
             return False
-        if type_exists is None:
-            from src.entities.exceptions.works import WorkTypeNotFoundError
-
-            raise WorkTypeNotFoundError
+        secondary = data.secondary_type_id
+        if "secondary_type_id" not in data.model_fields_set and model.secondary_type_id != data.type_id:
+            secondary = model.secondary_type_id
+        await self._validate_categories(data.type_id, secondary)
         model.type_id = data.type_id
+        model.secondary_type_id = secondary
         model.title = data.title.strip()
         model.description = data.description.strip()
         await self._session.execute(
@@ -1194,7 +1202,7 @@ class SqlAlchemyWorkRepository:
             filters.append("w.owner_user_id = :owner_id")
             parameters["owner_id"] = owner_id
         if type_code is not None:
-            filters.append("t.code = :type_code")
+            filters.append(WORK_CATEGORY_FILTER)
             parameters["type_code"] = type_code
         ranked_page = SEARCH_PAGE_SQL.format(filters=" and ".join(filters))
         rows = (
@@ -1209,6 +1217,7 @@ class SqlAlchemyWorkRepository:
                            coalesce(p.full_name, 'InkFig artist') as artist_name,
                            p.avatar_object_path as artist_avatar_path,
                            w.type_id, t.name_en, t.name_ar, w.title, w.description,
+                           {SECONDARY_CATEGORY_FIELDS},
                            coalesce((select jsonb_agg(jsonb_build_object('url', wl.url, 'label', wl.label) order by wl.position)
                                      from work_links wl where wl.work_id = w.work_id), '[]'::jsonb) as links,
                            w.storage_path, w.mime_type, w.created_at, w.media, w.video_duration_ms,
@@ -1219,6 +1228,7 @@ class SqlAlchemyWorkRepository:
                     from page
                     join works w on w.work_id = page.work_id
                     join work_types t on t.type_id = w.type_id
+                    left join work_types secondary_type on secondary_type.type_id = w.secondary_type_id
                     left join user_profiles p on p.user_id = w.owner_user_id
                     cross join lateral (
                         select count(*) as like_count,
@@ -1242,6 +1252,9 @@ class SqlAlchemyWorkRepository:
                 artist_name=r.artist_name,
                 artist_avatar_url=self._storage.profile_avatar_url(r.artist_avatar_path),
                 type_id=r.type_id,
+                secondary_type_id=r.get("secondary_type_id"),
+                secondary_type_name_en=r.get("secondary_type_name_en"),
+                secondary_type_name_ar=r.get("secondary_type_name_ar"),
                 type_name_en=r.name_en,
                 type_name_ar=r.name_ar,
                 title=r.title,

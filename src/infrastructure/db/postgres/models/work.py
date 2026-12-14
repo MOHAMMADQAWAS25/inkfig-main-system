@@ -43,6 +43,7 @@ class WorkModel(Base):
     type_id: Mapped[UUID] = mapped_column(
         ForeignKey("work_types.type_id"), nullable=False
     )
+    secondary_type_id: Mapped[UUID | None] = mapped_column(ForeignKey("work_types.type_id"))
     title: Mapped[str] = mapped_column(String(160), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
     storage_bucket: Mapped[str] = mapped_column(String(64), nullable=False)
