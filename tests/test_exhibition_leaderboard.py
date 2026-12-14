@@ -12,7 +12,7 @@ def test_leaderboard_ranks_before_pagination_and_excludes_invalid_votes() -> Non
         driver.create_function("now", 0, lambda: "2026-11-01")
         for ddl in (
             "create table exhibitions(exhibition_id text,creator_user_id text,event_at text,event_ends_at text, logo_path text)",
-            "create table works(work_id text,owner_user_id text,status text,title text,storage_path text,type_id text,media text,video_duration_ms integer)",
+            "create table works(work_id text,owner_user_id text,status text,title text,storage_path text,type_id text,media text,video_duration_ms integer,secondary_type_id text)",
             "create table user_accounts(user_id text,account_status text,is_active bool,email_verified_at text)",
             "create table user_profiles(user_id text,full_name text,avatar_object_path text)",
             "create table work_types(type_id text,name_en text,name_ar text)",
@@ -32,7 +32,7 @@ def test_leaderboard_ranks_before_pagination_and_excludes_invalid_votes() -> Non
         db.execute(text("insert into user_profiles values ('owner','Artist',null)"))
         db.execute(text("insert into exhibition_blocks values ('e','blocked')"))
         for work in ("a", "b", "c", "d", "e", "unrated", "invalid", "rejected", "private"):
-            db.execute(text("insert into works values (:w,'owner',:status,:w,:w,'art',null,12345)"), {"w": work, "status": "draft" if work == "private" else "published"})
+            db.execute(text("insert into works values (:w,'owner',:status,:w,:w,'art',null,12345,null)"), {"w": work, "status": "draft" if work == "private" else "published"})
             db.execute(text("insert into exhibition_submissions values ('e',:w,'owner',:status,'2026-10-01',:w)"), {"w": work, "status": "rejected" if work == "rejected" else "approved"})
         for work, voter, score in (
             ("a", "v1", 5), ("b", "v1", 4), ("b", "v2", 5),
@@ -64,6 +64,16 @@ def test_leaderboard_ranks_before_pagination_and_excludes_invalid_votes() -> Non
         assert filtered[0]["total"] == 3
         filtered_next = db.execute(sql, {"id":"e", "type_id":"second", "limit":2, "cursor":2}).mappings().one()
         assert filtered_next["work_id"] == "e" and filtered_next["rank"] == 3
+        db.execute(text("update works set secondary_type_id='second' where work_id='b'"))
+        art = db.execute(sql, {"id": "e", "type_id": "art", "limit": 20, "cursor": 0}).mappings().all()
+        second_category = db.execute(sql, {"id": "e", "type_id": "second", "limit": 20, "cursor": 0}).mappings().all()
+        overall = db.execute(sql, {"id": "e", "limit": 20, "cursor": 0}).mappings().all()
+        assert [(r["work_id"], r["rank"]) for r in art] == [("b", 1), ("a", 2)]
+        assert [(r["work_id"], r["rank"]) for r in second_category] == [("b", 1), ("c", 2), ("d", 2), ("e", 4)]
+        assert [(r["work_id"], r["rank"]) for r in overall] == [("b", 1), ("a", 2), ("c", 3), ("d", 3), ("e", 5)]
+        assert [ranking[0]["total"] for ranking in (art, second_category, overall)] == [2, 4, 5]
+        assert [(ranking[0]["vote_count"], ranking[0]["leaderboard_score"])
+                for ranking in (art, second_category, overall)] == [(2, 26.5 / 7)] * 3
         empty = db.execute(sql, {"id": "other", "limit": 20, "cursor": 0}).mappings().one()
         assert empty["total"] == 0 and empty["work_id"] is None
         db.execute(text("update exhibitions set event_at='2027-01-01' where exhibition_id='e'"))

@@ -7508,3 +7508,41 @@ Feature branch two-artwork-categories.
 
 ### Notes
 [Task handoff](docs/collaboration/tasks/INKFIG-TWO-WORK-CATEGORIES-001.md).
+
+## Two-category exhibition leaderboard
+
+### Request
+Include artworks in both selected exhibition category rankings and once in the overall leaderboard.
+
+### Changes
+Match either stored category on the eligible artwork row before scoring and ranking.
+
+### Repositories
+Main API.
+
+### Files
+exhibition_leaderboard_sql.py and test_exhibition_leaderboard.py.
+
+### API
+The existing optional leaderboard category filter now matches either category.
+
+### Database
+No new migration required. This change uses the secondary category column from migration 042.
+
+### Permissions and scope
+Existing exhibition, artwork and vote eligibility rules apply.
+
+### Frontend
+The existing category filter uses the updated results without a client change.
+
+### Verification
+Regression tests cover the two category rankings, overall uniqueness, vote totals, scores and ranks.
+
+### Deployment
+Local only.
+
+### Git
+Branch fix/leaderboard-two-categories.
+
+### Notes
+Category matching does not multiply artwork or rating rows.
