@@ -8113,3 +8113,70 @@ Allow administrators to edit public and exhibition artwork details and superviso
 ### Notes
 
 Existing sessions may need a new sign-in to display the grants. Unrelated migration 047 was pending and left untouched.
+
+
+## 2026-12-15 - Activate category deletion and fix recovered uploads
+
+### Request
+
+Pull all three repositories, check the latest changes for bugs, fix them and apply the pending migration.
+
+### Changes
+
+- Reviewed the existing category removal flow. Restored drafts and rejected attempts could count invisible retired IDs against the two-selection limit.
+- Refresh the catalog on recovery and retry, then filter IDs in selection order before displaying the count, checking eligibility or building any upload payload. Existing artwork metadata and ordinary editing are unchanged.
+
+### Repositories
+
+- `inkfig-main-system` applied existing permission migration 047 and recorded verification. No backend code changes.
+- `inkfig-user-FE` fixed restored category selection and added regression coverage.
+
+### Files
+
+- `migrations/20261214_047_delete_work_type_permission.sql` applied unchanged.
+- `src/features/works/UploadWorkPage.tsx`, `src/features/works/worksApi.ts` filter restored selections and refresh cached options.
+- `src/i18n/resources.ts` adds English and Arabic feedback.
+- `tests/submission-attempts.test.tsx`, `tests/upload-types-loading.test.tsx` cover removed primary, secondary, both and stale draft data.
+- Web `docs/agent/` and `docs/collaboration/tasks/INKFIG-ACTIVE-UPLOAD-CATEGORIES-047.md` document recovery behavior.
+
+### API
+
+No API changes. Existing DELETE /api/v1/works/types/{type_id} deactivates categories and preserves assignments.
+
+### Database
+
+- Migration: `20261214_047_delete_work_type_permission.sql`
+- Idempotent permission and role inserts only. No schema, default, constraint, index, foreign key or backfill changes. Verified the catalog was unchanged. Revoke the two grants to undo this migration's role assignments.
+
+### Permissions and scope
+
+- Backend work_types.delete granted to Admin and System Administrator. Supervisor and User received no new permission.
+- Existing works.upload, exhibition eligibility and retry checks remain enforced on the backend.
+
+### Frontend
+
+- Upload and resubmission forms keep only active restored selections and show a localized notice. No replacement means submission remains disabled when no active selection survives. Existing error and retry states remain.
+
+### Verification
+
+- [passed] git pull --ff-only origin main in all three checkouts. No new commits at start.
+- [passed] mypy src tests and pytest -q in both APIs (178 user and 382 main passed, 4 main skipped).
+- [failed] Three new regression cases before the fix reproduced hidden selections.
+- [passed] npm test after fix (126 Node and 636 Vitest), npm run build and git diff --check.
+- [passed] Verified both migration ledgers, exact role grants, live catalog of nine, API health and anonymous 401 against a nonexistent category.
+- [failed] Initial Cloudflare homepage hash check immediately after deployment returned a different build.
+- [passed] Live recheck matched index-NtxruZtv.js on English and Arabic home, exhibitions and admin login redirects without page errors.
+
+### Deployment
+
+Applied migration 047 and deployed web directly to Cloudflare. No Lambda or environment changes.
+
+### Git
+
+- Branch: `fix/active-upload-categories-1215` to `main`
+- Commit: `9371db8` (web), `5bddb03` (existing main migration)
+- Push: successful
+
+### Notes
+
+Administrator sessions may need to sign in again. No live category was deleted. Vite still reports a large bundle warning.
