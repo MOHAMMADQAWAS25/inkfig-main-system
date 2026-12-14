@@ -36,6 +36,7 @@ Supply values securely per environment. The following are names only. Reconcile 
 - Apply gzip or Brotli at one proxy layer for eligible text and JSON with correct Vary handling. Preserve private/no-store, Vary on Cookie and Authorization, byte ranges and already compressed media. Never shared-cache personalized feed responses.
 - Keep GET /api/v1/works/content-review/{work_id}/thumbnail behind the same reviewer authorization and private, no-store policy. Verify private Supabase photo and R2 staging poster reads. Size workers for concurrent Pillow decodes and test reviewer traffic separately. The route writes no derivatives and needs no new credentials.
 - Use a service manager with restart on failure, bounded backoff, startup on boot, health checks and graceful connection draining. Set log rotation and metrics for CPU, memory, connections, p95, errors, worker backlog and restarts. Redact tokens and signed URLs. Validate restart and instance replacement before traffic.
+- Apply migration 040 before serving the duration-aware API. The optional manual job is `python -m scripts.backfill_video_durations --apply` with database and original-media read access. Do not run it during boot or as part of the image backfill. Missing durations hide badges.
 - Split future main releases from the current GitHub Actions SAM deployment. Review the existing migration and media backfill steps separately, keep a single migration owner and avoid automatic replays. Retain the pinned Lambda release and stack for rollback.
 
 ## Verification and rollback

@@ -45,7 +45,7 @@ class SqlAlchemyRelatedArtworksRepository:
                 {work_rating_sql("page.work_id")} as exhibition_rating,
                 {has_work_exhibition_sql("page.work_id")} as has_exhibition,
                 {exhibition_media_sql("page.work_id")} as watermark_prefix,
-                page.storage_path, page.mime_type, page.created_at, page.media,
+                page.storage_path, page.mime_type, page.created_at, page.media, page.video_duration_ms,
                 t.name_en as type_name_en, t.name_ar as type_name_ar,
                 coalesce(p.full_name, 'InkFig artist') as artist_name,
                 p.avatar_object_path as artist_avatar_path,

@@ -149,7 +149,7 @@ class SqlAlchemyWorkRepository:
         statement = text(f"""
             with page as (
                 select w.work_id, w.owner_user_id, w.type_id, w.title,
-                       w.storage_path, w.mime_type, w.created_at, w.media,
+                       w.storage_path, w.mime_type, w.created_at, w.media, w.video_duration_ms,
                        t.name_en as type_name_en, t.name_ar as type_name_ar
                 from inkfig_internal.visible_works w
                 join work_types t on t.type_id = w.type_id
@@ -358,7 +358,8 @@ class SqlAlchemyWorkRepository:
             return None
         value = row.moderation_result["match"]
         match = VideoReviewMatch(**value) if value is not None else None
-        return VideoScreeningCheckpoint([float(component) for component in row.embedding], match)
+        return VideoScreeningCheckpoint([float(component) for component in row.embedding], match,
+                                        row.moderation_result.get("duration_ms"))
 
     async def save_video_screening(
         self, work_id: UUID, token: UUID, digest: str, model: str,
@@ -367,6 +368,7 @@ class SqlAlchemyWorkRepository:
         match = checkpoint.match
         summary = {
             "policy": VIDEO_SCREENING_POLICY,
+            "duration_ms": checkpoint.duration_ms,
             "match": None if match is None else {
                 "timestamp_ms": match.timestamp_ms,
                 "similarity": match.similarity,
@@ -414,7 +416,7 @@ class SqlAlchemyWorkRepository:
 
     async def hold_screened_video(
         self, work_id: UUID, owner_id: UUID, token: UUID, model: str,
-        checkpoint: VideoScreeningCheckpoint, bucket: str,
+        checkpoint: VideoScreeningCheckpoint, bucket: str, duration_ms: int,
     ) -> bool:
         match = checkpoint.match
         if match is None:
@@ -426,6 +428,7 @@ class SqlAlchemyWorkRepository:
             if not await self._owns_video_claim(work_id, token):
                 return False
             work.storage_bucket = bucket
+            work.video_duration_ms = duration_ms
             await self._record_video_match(work, "public", match)
             await self._write_embedding(work_id, checkpoint.clip_embedding, model)
             await self._session.execute(text("DELETE FROM public.video_publication_claims WHERE work_id=:id"),
@@ -434,7 +437,7 @@ class SqlAlchemyWorkRepository:
 
     async def publish_video(
         self, work_id: UUID, owner_id: UUID, media: ImageMedia,
-        embedding: list[float], model_name: str, token: UUID,
+        embedding: list[float], model_name: str, token: UUID, duration_ms: int,
         review_match: VideoReviewMatch | None = None,
     ) -> bool:
         async with self._session.begin():
@@ -450,6 +453,7 @@ class SqlAlchemyWorkRepository:
                 await self._exhibitions.stage_upload_submission(exhibition_id, owner_id, work_id)
                 if review_match is not None:
                     await self._record_video_match(model, "exhibition", review_match)
+            model.video_duration_ms = duration_ms
             model.media = media.model_dump(mode="json")
             model.status, model.published_at = "published", datetime.now(UTC)
             await self._session.flush()
@@ -620,7 +624,7 @@ class SqlAlchemyWorkRepository:
                 SELECT r.work_id, r.owner_user_id, r.title, r.status, r.created_at, r.video_timestamp_ms,
                        coalesce(p.full_name, 'InkFig artist') artist_name,
                        p.avatar_object_path AS artist_avatar_path,
-                       w.storage_path, w.storage_bucket, w.mime_type,
+                       w.storage_path, w.storage_bucket, w.mime_type, w.video_duration_ms,
                        CASE WHEN r.status='approved' AND w.status='published'
                                  AND w.upload_exhibition_id IS NULL
                             THEN w.media->'sizes' END AS preview_sizes
@@ -638,6 +642,7 @@ class SqlAlchemyWorkRepository:
             preview_sizes=row.preview_sizes or None,
             image_url=self._storage.work_image_url(row.storage_path)
                 if row.storage_path and status == "approved" else None,
+            video_duration_ms=row.get("video_duration_ms"),
             video_url=self._storage.work_video_url(row.storage_path)
                 if row.storage_path and status == "approved" else None,
             is_video=row.video_timestamp_ms is not None or row.mime_type in VIDEO_EXTENSIONS,
@@ -833,6 +838,7 @@ class SqlAlchemyWorkRepository:
                 w.title,
                 w.description,
                 w.media,
+                w.video_duration_ms,
                 coalesce(
                     (select jsonb_agg(jsonb_build_object('url', wl.url, 'label', wl.label) order by wl.position)
                      from work_links wl where wl.work_id = w.work_id),
@@ -881,6 +887,7 @@ class SqlAlchemyWorkRepository:
                 description=r.description,
                 links=r.links,
                 **delivery_media(self._storage, r.storage_path, r.get("watermark_prefix"), r.media),
+                video_duration_ms=r.get("video_duration_ms"),
                 mime_type=r.mime_type,
                 like_count=r.like_count,
                 liked_by_me=r.liked,
@@ -1187,7 +1194,7 @@ class SqlAlchemyWorkRepository:
                            w.type_id, t.name_en, t.name_ar, w.title, w.description,
                            coalesce((select jsonb_agg(jsonb_build_object('url', wl.url, 'label', wl.label) order by wl.position)
                                      from work_links wl where wl.work_id = w.work_id), '[]'::jsonb) as links,
-                           w.storage_path, w.mime_type, w.created_at, w.media,
+                           w.storage_path, w.mime_type, w.created_at, w.media, w.video_duration_ms,
                            page.similarity_score,
                            likes.like_count, likes.liked,
                            exists(select 1 from work_saves s where s.work_id = w.work_id
@@ -1224,6 +1231,7 @@ class SqlAlchemyWorkRepository:
                 description=r.description,
                 links=r.links,
                 **delivery_media(self._storage, r.storage_path, r.get("watermark_prefix"), r.media),
+                video_duration_ms=r.get("video_duration_ms"),
                 mime_type=r.mime_type,
                 like_count=r.like_count,
                 liked_by_me=r.liked,

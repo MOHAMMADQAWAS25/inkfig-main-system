@@ -7,25 +7,53 @@ from src.entities.exceptions.works import InvalidWorkVideoError
 from src.entities.work_video_rules import MAX_VIDEO_BYTES, MAX_VIDEO_SECONDS, MIN_VIDEO_SECONDS
 
 
-def prepare_video_embedding_clip(data: bytes, mime_type: str) -> bytes:
-    clip, _ = _prepare(data, mime_type, sample_for_review=False)
-    return clip
-
-
-def prepare_video_for_screening(data: bytes, mime_type: str) -> tuple[bytes, list[VideoFrame]]:
-    return _prepare(data, mime_type, sample_for_review=True)
-
-
-def _prepare(data: bytes, mime_type: str, *, sample_for_review: bool) -> tuple[bytes, list[VideoFrame]]:
-    import av
-
+def _container_format(data: bytes, mime_type: str) -> str:
     if not 0 < len(data) <= MAX_VIDEO_BYTES:
         raise InvalidWorkVideoError(f"file_size_out_of_range bytes={len(data)} max_bytes={MAX_VIDEO_BYTES}")
     is_mp4 = mime_type == "video/mp4" and data[4:8] == b"ftyp"
     is_webm = mime_type == "video/webm" and data[:4] == b"\x1a\x45\xdf\xa3"
     if not (is_mp4 or is_webm):
         raise InvalidWorkVideoError("container_signature_or_mime_mismatch")
-    format_name = "mov" if is_mp4 else "webm"
+    return "mov" if is_mp4 else "webm"
+
+
+def _duration_ms(duration: int | None, time_base: int) -> int:
+    if duration is None:
+        raise InvalidWorkVideoError("video_duration_missing")
+    seconds = duration / time_base
+    if not MIN_VIDEO_SECONDS <= seconds <= MAX_VIDEO_SECONDS:
+        raise InvalidWorkVideoError(f"video_duration_out_of_range seconds={seconds}")
+    # Match the player badge's round-up, including sub-millisecond fractions.
+    return (duration * 1000 + time_base - 1) // time_base
+
+
+def read_video_duration_ms(data: bytes, mime_type: str) -> int:
+    """Header-only probe for existing files and pre-duration retry checkpoints."""
+    import av
+
+    try:
+        with av.open(BytesIO(data), mode="r", format=_container_format(data, mime_type),
+                     options={"enable_drefs": "0"}) as source:
+            if not source.streams.video:
+                raise InvalidWorkVideoError("video_stream_missing")
+            return _duration_ms(source.duration, av.time_base)
+    except (av.FFmpegError, OSError, ValueError, OverflowError) as error:
+        raise InvalidWorkVideoError("video_metadata_unreadable") from error
+
+
+def prepare_video_embedding_clip(data: bytes, mime_type: str) -> bytes:
+    clip, _, _ = _prepare(data, mime_type, sample_for_review=False)
+    return clip
+
+
+def prepare_video_for_screening(data: bytes, mime_type: str) -> tuple[bytes, list[VideoFrame], int]:
+    return _prepare(data, mime_type, sample_for_review=True)
+
+
+def _prepare(data: bytes, mime_type: str, *, sample_for_review: bool) -> tuple[bytes, list[VideoFrame], int]:
+    import av
+
+    format_name = _container_format(data, mime_type)
     deadline = monotonic() + 7
     output = BytesIO()
     samples: list[VideoFrame] = []
@@ -35,13 +63,9 @@ def _prepare(data: bytes, mime_type: str, *, sample_for_review: bool) -> tuple[b
             duration = source.duration
             if not streams:
                 raise InvalidWorkVideoError("video_stream_missing")
-            if duration is None:
-                raise InvalidWorkVideoError("video_duration_missing")
-            duration_seconds = duration / av.time_base
-            if not MIN_VIDEO_SECONDS <= duration_seconds <= MAX_VIDEO_SECONDS:
-                raise InvalidWorkVideoError(f"video_duration_out_of_range seconds={duration_seconds}")
+            duration_ms = _duration_ms(duration, av.time_base)
             stream = streams[0]
-            if stream.codec_context.name not in ({"h264"} if is_mp4 else {"vp8", "vp9", "av1"}):
+            if stream.codec_context.name not in ({"h264"} if format_name == "mov" else {"vp8", "vp9", "av1"}):
                 raise InvalidWorkVideoError(f"unsupported_video_codec codec={stream.codec_context.name}")
             short, long = sorted((stream.width, stream.height))
             if short < 2 or short > 1080 or long > 1920:
@@ -88,4 +112,4 @@ def _prepare(data: bytes, mime_type: str, *, sample_for_review: bool) -> tuple[b
                 target.mux(encoded.encode())
     except (av.FFmpegError, OSError, ValueError, OverflowError) as error:
         raise InvalidWorkVideoError(f"media_processing_error exception_type={type(error).__name__} errno={getattr(error, 'errno', None)}") from error
-    return output.getvalue(), samples
+    return output.getvalue(), samples, duration_ms

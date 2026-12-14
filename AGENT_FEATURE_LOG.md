@@ -7367,3 +7367,68 @@ SAM build from tracked sources and direct Lambda code updates in eu-west-1. Exis
 ### Notes
 
 The release commit skips CI to avoid duplicate deployments. Verify the remote main revision after pushing.
+
+## 2026-12-14 - Stored duration for video badges
+
+### Request
+
+Remove idle video transfers on a new branch. Keep missing durations hidden and leave backfill and release for later.
+
+### Changes
+
+- Duration is extracted from the original during validation and stored in the publication or private review transaction. Old checkpoints can probe the downloaded header. Added manual, repeatable original-media backfill.
+- No permission, playback eligibility or storage visibility changes.
+
+### Repositories
+
+- `inkfig-main-system` stores and returns duration.
+- `inkfig-user-FE` renders it without probing media.
+
+### Files
+
+- `migrations/20261214_040_work_video_duration.sql` and `src/infrastructure/db/postgres/models/work.py` add persistence.
+- `src/infrastructure/integrations/work_video.py`, `src/app/services/work_service.py`, `src/app/services/video_content_screening.py` and `src/interface/dependencies/works.py` deliver the original duration.
+- `src/entities/dto/` and `src/infrastructure/repositories/` carry duration through listings and decisions.
+- `scripts/backfill_video_durations.py`, `src/infrastructure/integrations/r2_video_storage.py` and `EC2_MIGRATION.md` support offline operations.
+- `tests/test_video_duration.py` and related upload, SQL and screening tests verify the new contract.
+- `docs/collaboration/tasks/INKFIG-VIDEO-DURATION-029.md` records the test setup and release instructions.
+
+### API
+
+- `GET /api/v1/feed`, `GET /api/v1/works` and work details, profile, likes, saves, search, related and content-review results include nullable video_duration_ms.
+- `GET /api/v1/exhibitions/{exhibition_id}/submissions` and leaderboard results follow the same contract. Existing scopes, filters, validation and errors remain.
+- `POST /api/v1/works/{work_id}/publish` uses server metadata. No new client input.
+
+### Database
+
+- Migration: `20261214_040_work_video_duration.sql` (not run)
+- Add nullable integer public.works.video_duration_ms, default NULL. Check positive values for video MIME types only. Refresh security-invoker visible_works with the existing predicate. No indexes or foreign keys. Backfill is manual. Roll back app code while retaining this additive schema.
+
+### Permissions and scope
+
+- Backend enforces works.upload, profile.read_own, reports.manage, exhibitions.participate and exhibitions.manage where applicable. Existing public, owner and reviewer scopes are unchanged. No new roles.
+
+### Frontend
+
+- Existing cards render stored duration, preserve hover playback and hide missing badges. No route, language or navigation changes.
+
+### Verification
+
+- [passed] python -m pytest (300 passed, 2 opt-in DB tests skipped) and python -m mypy src tests
+- [passed] npm test (126 Node and 582 Vitest) and npm run build
+- [passed] Chrome mobile scrolling, desktop hover and missing-data checks. See task handoff.
+- [not run] PostgreSQL migration, duration job, live uploads or deployment per request.
+
+### Deployment
+
+- No deployment. Apply migration before main backend, then release web. Existing settings suffice. No automatic duration backfill.
+
+### Git
+
+- Branch: `perf/video-duration-1214`
+- Commit: `c1ff488`
+- Push: successful
+
+### Notes
+
+Local browser measurements used a fixed API fixture with public media. The old site stays unchanged.

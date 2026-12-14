@@ -21,7 +21,7 @@ from src.infrastructure.integrations.voyage_embeddings import (
     VoyageMultimodalEmbeddingClient,
 )
 from src.infrastructure.integrations.work_media import ArtworkMediaProcessor, review_thumbnail
-from src.infrastructure.integrations.work_video import prepare_video_embedding_clip, prepare_video_for_screening
+from src.infrastructure.integrations.work_video import prepare_video_embedding_clip, prepare_video_for_screening, read_video_duration_ms
 from src.infrastructure.repositories.personalized_feed_repository import SqlAlchemyPersonalizedFeedRepository
 from src.infrastructure.repositories.work_repository import SqlAlchemyWorkRepository
 from src.infrastructure.repositories.work_tag_repository import SqlAlchemyWorkTagRepository
@@ -68,4 +68,5 @@ def get_work_service(
         VideoContentScreening(embeddings, moderator, prepare_video_for_screening),
         storage if isinstance(storage, R2VideoWorkStorage) else None,
         thumbnail_renderer=review_thumbnail,
+        duration_reader=read_video_duration_ms,
     )

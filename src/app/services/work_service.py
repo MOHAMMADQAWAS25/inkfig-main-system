@@ -82,6 +82,7 @@ class WorkService:
         video_screening: VideoContentScreening | None = None,
         review_videos: ReviewVideoStorage | None = None,
         thumbnail_renderer: Callable[[bytes], bytes] | None = None,
+        duration_reader: Callable[[bytes, str], int] | None = None,
     ) -> None:
         self._repository, self._storage, self._bucket = repository, storage, bucket
         self._embedding_provider = embedding_provider
@@ -90,6 +91,7 @@ class WorkService:
         self._tag_service = tag_service
         self._personalized_feed = personalized_feed
         self._video_processor = video_processor
+        self._duration_reader = duration_reader
         self._poster_processor = poster_processor
         self._staged_videos = staged_videos
         self._photo_screening, self._review_storage = photo_screening, review_storage
@@ -539,6 +541,11 @@ class WorkService:
             await original_storage.delete_object(path)
         return CONTENT_REVIEW_BUCKET
 
+    async def _probe_duration(self, data: bytes, mime: str) -> int:
+        if self._duration_reader is None:
+            raise WorkVideoIndexUnavailableError
+        return await asyncio.to_thread(self._duration_reader, data, mime)
+
     async def _publish_video(
         self, work_id: UUID, user_id: UUID, path: str, exhibition_id: UUID | None = None,
     ) -> Literal["pending_review"] | None:
@@ -579,15 +586,17 @@ class WorkService:
                         ):
                             raise VideoPublicationInProgressError
                     embedding, review_match = checkpoint.clip_embedding, checkpoint.match
+                    duration_ms = checkpoint.duration_ms or await self._probe_duration(data, mime)
                     if review_match is not None and exhibition_id is None:
                         bucket = await self._stage_flagged_video(path, data, mime, original_storage)
                         if not await self._repository.hold_screened_video(
-                            work_id, user_id, token, provider.model_name, checkpoint, bucket,
+                            work_id, user_id, token, provider.model_name, checkpoint, bucket, duration_ms,
                         ):
                             raise VideoPublicationInProgressError
                         release = False
                         return "pending_review"
                 else:
+                    duration_ms = await self._probe_duration(data, mime)
                     existing = await self._repository.video_checkpoint(work_id, token, digest, provider.model_name)
                     if existing is None:
                         clip = await asyncio.to_thread(processor, data, mime)
@@ -608,7 +617,7 @@ class WorkService:
                 else:
                     thumbnail = await poster.prepare(poster_path(path))
             if not await self._repository.publish_video(
-                work_id, user_id, thumbnail, embedding, provider.model_name, token, review_match,
+                work_id, user_id, thumbnail, embedding, provider.model_name, token, duration_ms, review_match,
             ):
                 raise VideoPublicationInProgressError
             release = False  # Successful publication removes the claim in its transaction.

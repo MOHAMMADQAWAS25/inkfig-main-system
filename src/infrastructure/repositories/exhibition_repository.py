@@ -79,6 +79,7 @@ class SqlAlchemyExhibitionRepository:
                 "image_url": media["image_url"],
                 "preview_sizes": (media.get("media") or {}).get("sizes"),
                 "video_url": media["video_url"],
+                "video_duration_ms": row.get("video_duration_ms") if media["video_url"] else None,
                 "artist_avatar_url": self.works.profile_avatar_url(row["avatar_object_path"]),
             })
         first = rows[0]
@@ -467,7 +468,7 @@ class SqlAlchemyExhibitionRepository:
             (
                 await self.session.execute(
                     text(f"""
-            select s.*,w.title,w.description,w.storage_path,w.media,w.upload_exhibition_id,t.name_en type_name_en,t.name_ar type_name_ar,p.full_name artist_name,
+            select s.*,w.title,w.description,w.storage_path,w.media,w.video_duration_ms,w.upload_exhibition_id,t.name_en type_name_en,t.name_ar type_name_ar,p.full_name artist_name,
                    a.account_status as participant_status,
                    case when s.status='removed' then '{{}}'::jsonb
                         else {rating_state_sql()} end as rating,
@@ -524,6 +525,8 @@ class SqlAlchemyExhibitionRepository:
             media: dict[str, Any] = delivery_media(self.works, row["storage_path"], row.get("watermark_prefix"), row.get("media")) if available else {
                 "image_url": "", "video_url": None,
             }
+            if not media["video_url"]:
+                data["video_duration_ms"] = None
             if scope == "mine" and row["status"] == "removed":
                 data["status"] = "deleted"
                 data["archived_preview"] = True

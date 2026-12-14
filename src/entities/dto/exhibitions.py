@@ -156,6 +156,7 @@ class Submission(BaseModel):
     image_url: str
     preview_sizes: list[ImageSize] | None = None
     video_url: str | None = None
+    video_duration_ms: int | None = None
     status: str
     rejection_reason: str | None
     created_at: datetime

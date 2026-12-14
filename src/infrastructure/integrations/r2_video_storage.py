@@ -131,6 +131,9 @@ class R2VideoWorkStorage(SupabaseWorkStorage):
     def _read(self, path: str, limit: int) -> bytes:
         return self._read_private(self._staging_key(path), limit)
 
+    async def read_review_source(self, path: str) -> bytes:
+        return await asyncio.to_thread(self._read_private, self._review_key(path), MAX_VIDEO_BYTES)
+
     async def read_review_poster(self, path: str) -> bytes:
         return await asyncio.to_thread(
             self._read_private, self._review_key(poster_path(path)), MAX_VIDEO_POSTER_BYTES,

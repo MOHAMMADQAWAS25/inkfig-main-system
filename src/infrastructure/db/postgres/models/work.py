@@ -7,6 +7,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    Integer,
     String,
     Text,
     UniqueConstraint,
@@ -48,6 +49,7 @@ class WorkModel(Base):
     storage_path: Mapped[str] = mapped_column(String(512), unique=True, nullable=False)
     mime_type: Mapped[str] = mapped_column(String(80), nullable=False)
     file_size: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    video_duration_ms: Mapped[int | None] = mapped_column(Integer)
     media: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     upload_exhibition_id: Mapped[UUID | None] = mapped_column(PostgresUUID(as_uuid=True))
     photo_upload_key: Mapped[UUID | None] = mapped_column(PostgresUUID(as_uuid=True))

@@ -78,11 +78,11 @@ class WorkRepository(Protocol):
     ) -> bool: ...
     async def hold_screened_video(
         self, work_id: UUID, owner_id: UUID, token: UUID, model: str,
-        checkpoint: VideoScreeningCheckpoint, bucket: str,
+        checkpoint: VideoScreeningCheckpoint, bucket: str, duration_ms: int,
     ) -> bool: ...
     async def publish_video(
         self, work_id: UUID, owner_id: UUID, media: ImageMedia,
-        embedding: list[float], model_name: str, token: UUID,
+        embedding: list[float], model_name: str, token: UUID, duration_ms: int,
         review_match: VideoReviewMatch | None = None,
     ) -> bool: ...
     async def upload_state(self, work_id: UUID, owner_id: UUID) -> WorkUploadState | None: ...

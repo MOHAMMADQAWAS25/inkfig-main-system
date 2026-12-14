@@ -200,15 +200,16 @@ class FakeWorkRepository:
 
     async def hold_screened_video(
         self, work_id: UUID, owner_id: UUID, token: UUID, model: str,
-        checkpoint: VideoScreeningCheckpoint, bucket: str,
+        checkpoint: VideoScreeningCheckpoint, bucket: str, duration_ms: int,
     ) -> bool:
         raise NotImplementedError
 
     async def publish_video(
         self, work_id: UUID, owner_id: UUID, media: ImageMedia,
-        embedding: list[float], model_name: str, token: UUID,
+        embedding: list[float], model_name: str, token: UUID, duration_ms: int,
         review_match: VideoReviewMatch | None = None,
     ) -> bool:
+        self.saved_duration = duration_ms
         await self.save_media(work_id, media)
         await self.save_embedding(work_id, embedding, model_name)
         return await self.publish(work_id, owner_id)
@@ -1131,7 +1132,8 @@ async def test_video_publication_claim_and_checkpoint_survive_storage_failure(
         return b"sample"
 
     service = WorkService(repository, storage, "works", embedding_provider=provider,
-                          staged_videos=staged, video_processor=processor, poster_processor=process)
+                          staged_videos=staged, video_processor=processor, poster_processor=process,
+                          duration_reader=lambda *_: 4321)
     owner = uuid4()
     request = upload_request("video/mp4").model_copy(update={"video_upload_key": uuid4(), "poster_size": 200})
     draft = await service.prepare_upload(owner, request)
@@ -1149,3 +1151,4 @@ async def test_video_publication_claim_and_checkpoint_survive_storage_failure(
     assert repository.published
     embed_call.assert_awaited_once()
     assert staged.publish_video_media.await_count == 2
+    assert repository.saved_duration == 4321
