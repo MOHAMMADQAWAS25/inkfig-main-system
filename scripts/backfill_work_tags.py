@@ -12,7 +12,7 @@ from sqlalchemy import text
 from src.app.services.work_tag_service import WorkTagService
 from src.infrastructure.config.settings import get_settings
 from src.infrastructure.db.postgres.session import get_session_factory
-from src.infrastructure.integrations.supabase_storage import SupabaseWorkStorage
+from src.infrastructure.integrations.r2_video_storage import work_storage
 from src.infrastructure.integrations.voyage_embeddings import VoyageMultimodalEmbeddingClient
 from src.infrastructure.repositories.work_repository import SqlAlchemyWorkRepository
 from src.infrastructure.repositories.work_tag_repository import (
@@ -32,9 +32,7 @@ async def run(
         settings.voyage_api_key, settings.voyage_secret_id,
         settings.voyage_model, settings.voyage_embedding_dimension,
     )
-    storage = SupabaseWorkStorage(
-        settings.supabase_url, settings.supabase_secret_key, settings.works_bucket
-    )
+    storage = work_storage(settings)
     reports: list[dict[str, object]] = []
     errors: list[str] = []
     rescored = 0
@@ -57,7 +55,7 @@ async def run(
                 join public.user_accounts owner on owner.user_id = w.owner_user_id
                     and owner.account_status = 'active'
                 left join public.work_embeddings e on e.work_id = w.work_id
-                where w.status = 'published'
+                where w.status = 'published' and w.work_id in (select work_id from inkfig_internal.regular_work_ids)
                     and (
                         (cast(:rescore_before as timestamptz) is null
                             and (w.tags_scored_at is null or w.tags_reviewed))

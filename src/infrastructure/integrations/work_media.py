@@ -99,9 +99,10 @@ class ArtworkMediaProcessor:
         self._validate_dimensions = validate_dimensions
 
     async def validate_exhibition_logo(self, path: str) -> None:
-        from src.entities.dto.exhibitions import ExhibitionError
+        await self.validate_logo_bytes(path, await self._storage.download_image(path))
 
-        data = await self._storage.download_image(path)
+    async def validate_logo_bytes(self, path: str, data: bytes) -> None:
+        from src.entities.dto.exhibitions import ExhibitionError
 
         def validate() -> None:
             if len(data) > 2 * 1024 * 1024:

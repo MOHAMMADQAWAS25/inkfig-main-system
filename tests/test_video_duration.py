@@ -36,6 +36,7 @@ def test_metadata_probe_rejects_invalid_media() -> None:
 @pytest.mark.parametrize(("bucket", "method"), [
     (R2_PUBLISHED_BUCKET, "read_published_source"),
     (R2_STAGING_BUCKET, "read_review_source"),
+    (R2_STAGING_BUCKET, "read_private_source"),
     ("works", "download_image"),
     (CONTENT_REVIEW_BUCKET, "private"),
 ])
@@ -43,7 +44,7 @@ async def test_backfill_uses_original_in_correct_bucket(bucket: str, method: str
     storage = AsyncMock(spec=R2VideoWorkStorage)
     review = AsyncMock()
     path = ("r2-video/" if method.startswith("read_") else "") + "original.mp4"
-    source = Source(uuid4(), path, bucket, "video/mp4", "published")
+    source = Source(uuid4(), path, bucket, "video/mp4", "draft" if method == "read_review_source" else "published")
     reader = review.download_image if method == "private" else getattr(storage, method)
     reader.return_value = b"source"
     assert await original(source, storage, review, "works") == b"source"

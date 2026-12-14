@@ -45,6 +45,9 @@ class FakeWorkRepository:
         embedding: list[float], model_name: str, flags: dict[str, float],
     ) -> Literal["published", "pending_review"] | None:
         self.published = not flags
+        if self.published:
+            self.tag_attempts += 1
+            await self.publish(work_id, owner_id)
         return "published" if self.published else "pending_review"
 
     async def pending_review_path(self, work_id: UUID) -> str | None:
@@ -129,7 +132,8 @@ class FakeWorkRepository:
             if key in self.photo_keys:
                 return False
             self.photo_keys[key] = work_id
-            self.photo_states[work_id] = WorkUploadState(path, keyed_photo=True)
+            self.photo_states[work_id] = WorkUploadState(path, keyed_photo=True, bucket=bucket,
+                                                         exhibition_id=data.exhibition_id, mime_type=data.mime_type)
         self.created = (work_id, owner_id, path)
         self.path = path
         return True
@@ -272,8 +276,9 @@ class FakeWorkRepository:
         del work_id, owner_id
         return self.owned_path
 
-    async def published_original_path(self, work_id: UUID, owner_id: UUID) -> str | None:
-        return await self.owned_storage_path(work_id, owner_id)
+    async def published_original_path(self, work_id: UUID, owner_id: UUID) -> tuple[str, str] | None:
+        path = await self.owned_storage_path(work_id, owner_id)
+        return (path, "works") if path else None
 
     async def delete_owned(self, work_id: UUID, owner_id: UUID) -> bool:
         del work_id, owner_id
@@ -351,6 +356,9 @@ class FakeWorkStorage:
 
     async def photo_object_exists(self, path: str) -> bool:
         return await self.object_exists(path)
+
+    async def archive_public(self, path: str) -> None:
+        await self.delete_object(path)
 
     async def delete_object(self, path: str) -> None:
         self.deleted_path = path
@@ -955,7 +963,11 @@ def test_requested_artwork_input_limits() -> None:
 async def test_photo_retry_reuses_owner_draft_and_reconciles_storage(for_exhibition: bool) -> None:
     repository = FakeWorkRepository()
     storage = FakeWorkStorage(exists=False)
-    service = WorkService(repository, storage, "works")
+    screening = AsyncMock()
+    screening.scan.return_value = ([0.2], {})
+    service = WorkService(repository, FakeWorkStorage() if for_exhibition else storage, "works",
+                          review_storage=storage if for_exhibition else None,
+                          photo_screening=screening if for_exhibition else None)
     owner = uuid4()
     request = upload_request().model_copy(update={
         "photo_upload_key": uuid4(), "exhibition_id": uuid4() if for_exhibition else None,
@@ -1006,7 +1018,15 @@ async def test_keyed_photo_claim_prevents_overlapping_processing(exhibition: boo
     provider = FakeEmbeddingProvider()
     embed = AsyncMock(return_value=[0.2])
     monkeypatch.setattr(provider, "embed_image", embed)
-    service = WorkService(repository, storage, "works", embedding_provider=provider, media_processor=media)
+    screening = AsyncMock()
+    screening.scan.return_value = ([0.2], {})
+    async def prepare_private(path: str, data: bytes) -> ImageMedia:
+        return await prepare(path)
+    media.prepare_bytes.side_effect = prepare_private
+    service = WorkService(repository, FakeWorkStorage() if exhibition else storage, "works",
+                          embedding_provider=provider, media_processor=media, private_processor=media,
+                          review_storage=storage if exhibition else None,
+                          photo_screening=screening if exhibition else None)
     owner = uuid4()
     draft = await service.prepare_upload(owner, upload_request().model_copy(update={
         "photo_upload_key": uuid4(), "exhibition_id": uuid4() if exhibition else None,
@@ -1022,8 +1042,13 @@ async def test_keyed_photo_claim_prevents_overlapping_processing(exhibition: boo
         finish.set()
         await first
     await service.publish(draft.work_id, owner)
-    media.prepare.assert_awaited_once()
-    embed.assert_awaited_once()
+    if exhibition:
+        media.prepare_bytes.assert_awaited_once()
+        screening.scan.assert_awaited_once()
+        embed.assert_not_awaited()
+    else:
+        media.prepare.assert_awaited_once()
+        embed.assert_awaited_once()
     assert repository.tag_attempts == 1
 
 

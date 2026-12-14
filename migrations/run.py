@@ -41,6 +41,8 @@ async def run() -> None:
             )
             if applied:
                 continue
+            if migration.name == "20261007_010_delete_orphaned_work_storage.py":
+                raise RuntimeError("Legacy storage cleanup needs separate operator review. No automatic deletion.")
             async with connection.transaction():
                 if migration.suffix == ".sql":
                     await connection.execute(migration.read_text(encoding="utf-8"))
@@ -62,13 +64,9 @@ async def run() -> None:
             "and table_name = any($1::text[])",
             ["work_types", "works", "work_likes", "work_embeddings"],
         )
-        bucket_ready = await connection.fetchval(
-            "select exists(select 1 from storage.buckets "
-            "where id = 'works' and public = true)"
-        )
-        if not tables_ready or not bucket_ready:
+        if not tables_ready:
             raise RuntimeError("Works database migration verification failed.")
-        print("Verified works tables and public storage bucket.")
+        print("Verified works tables.")
     finally:
         await connection.close()
 

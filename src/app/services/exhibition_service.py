@@ -223,7 +223,7 @@ class ExhibitionService:
             await self.media.validate_exhibition_logo(path)
             old = await self.repository.banner(exhibition_id, path, logo=True)
         else:
-            await self.media.prepare(path)
-            old = await self.repository.banner(exhibition_id, path)
+            media = await self.media.prepare(path)
+            old = await self.repository.banner(exhibition_id, path, widths=[size.w for size in media.sizes])
         if old and old != path:
             await self.storage.delete_object(old)

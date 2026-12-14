@@ -1,4 +1,4 @@
-from src.infrastructure.repositories.exhibition_media import delivery_media, exhibition_media_sql
+from src.infrastructure.repositories.exhibition_media import delivery_media, exhibition_media_sql, private_submission_media
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
@@ -138,7 +138,8 @@ class SqlAlchemyExhibitionRepository:
     def exhibition(self, row: RowMapping) -> Exhibition:
         data: dict[str, Any] = dict(row)
         path = data.pop("banner_path")
-        widths = data.pop("banner_widths", None)
+        widths = data.pop("banner_widths", None) or data.pop("r2_banner_widths", None)
+        data.pop("r2_banner_widths", None)
         logo = data.pop("logo_path", None)
         now = datetime.now(UTC)
         return Exhibition(
@@ -468,12 +469,11 @@ class SqlAlchemyExhibitionRepository:
             (
                 await self.session.execute(
                     text(f"""
-            select s.*,w.title,w.description,w.storage_path,w.media,w.video_duration_ms,w.upload_exhibition_id,t.name_en type_name_en,t.name_ar type_name_ar,p.full_name artist_name,
+            select s.*,w.title,w.description,w.storage_path,w.storage_bucket,w.media,w.video_duration_ms,w.upload_exhibition_id,t.name_en type_name_en,t.name_ar type_name_ar,p.full_name artist_name,
                    a.account_status as participant_status,
                    case when s.status='removed' then '{{}}'::jsonb
                         else {rating_state_sql()} end as rating,
-                   coalesce({exhibition_media_sql("s.work_id", "s.exhibition_id")},
-                            {exhibition_media_sql("s.work_id")}) as watermark_prefix,
+                   {exhibition_media_sql("s.work_id", "s.exhibition_id")} as watermark_prefix,
                    p.avatar_object_path as artist_avatar_path,
                    {_DUPLICATE_MATCH if scope == "manage" else ""}
                    {"exists(select 1 from public.work_content_reviews r where r.work_id=s.work_id and r.scope='exhibition' and r.status='pending')" if scope == "manage" else "false"} as possible_explicit_content,
@@ -503,6 +503,7 @@ class SqlAlchemyExhibitionRepository:
             .mappings()
             .all()
         )
+        private = await private_submission_media(self.works, rows) if scope != "public" else {}
         result = []
         for row in rows:
             data = dict(row)
@@ -522,7 +523,7 @@ class SqlAlchemyExhibitionRepository:
             available = bool(row["storage_path"]) and (scope != "history" or data.get("participant_status") == "active")
             if not available:
                 data["description"] = ""
-            media: dict[str, Any] = delivery_media(self.works, row["storage_path"], row.get("watermark_prefix"), row.get("media")) if available else {
+            media: dict[str, Any] = private.get(row["storage_path"]) or delivery_media(self.works, row["storage_path"], row.get("watermark_prefix"), row.get("media")) if available else {
                 "image_url": "", "video_url": None,
             }
             if not media["video_url"]:
@@ -741,18 +742,19 @@ class SqlAlchemyExhibitionRepository:
             for r in rows
         ]
 
-    async def banner(self, exhibition_id: UUID, path: str | None, *, logo: bool = False) -> str | None:
+    async def banner(self, exhibition_id: UUID, path: str | None, *, logo: bool = False, widths: list[int] | None = None) -> str | None:
         await self.lock(exhibition_id)
         column = "logo_path" if logo else "banner_path"
+        sizes = "" if logo or self.banner_variants else ", r2_banner_widths=cast(:widths as integer[])"
         old = await self.session.scalar(
             text(f"select {column} from exhibitions where exhibition_id=:id"),
             {"id": exhibition_id},
         )
         await self.session.execute(
             text(
-                f"update exhibitions set {column}=:path,updated_at=now() where exhibition_id=:id"
+                f"update exhibitions set {column}=:path{sizes},updated_at=now() where exhibition_id=:id"
             ),
-            {"id": exhibition_id, "path": path},
+            {"id": exhibition_id, "path": path, "widths": widths},
         )
         await self.session.commit()
         return old

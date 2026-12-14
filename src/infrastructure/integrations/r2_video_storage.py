@@ -1,4 +1,6 @@
 import asyncio
+
+import httpx
 from datetime import UTC, datetime
 from functools import cached_property
 from io import BytesIO
@@ -25,8 +27,8 @@ def _sign_exhibition_preview(settings: Settings, key: str, now: datetime) -> str
     from botocore.awsrequest import AWSRequest  # type: ignore[import-not-found,import-untyped]
     from botocore.credentials import Credentials  # type: ignore[import-not-found,import-untyped]
 
-    # Give all API instances the same URL for a key within each signing window.
-    signing_time = now.replace(minute=now.minute // 15 * 15, second=0, microsecond=0)
+    # Use the actual signing second so no URL is prematurely expired.
+    signing_time = now.replace(microsecond=0)
     url = (
         f"https://{settings.r2_account_id}.r2.cloudflarestorage.com/"
         f"{STAGING_BUCKET}/exhibition-media/{quote(key, safe='/')}"
@@ -35,7 +37,7 @@ def _sign_exhibition_preview(settings: Settings, key: str, now: datetime) -> str
     request.context["timestamp"] = signing_time.strftime("%Y%m%dT%H%M%SZ")
     signer: Any = S3SigV4QueryAuth(
         Credentials(settings.r2_access_key_id, settings.r2_secret_access_key),
-        "s3", "auto", expires=3600,
+        "s3", "auto", expires=300,
     )
     signer._modify_request_before_signing(request)
     canonical = signer.canonical_request(request)
@@ -188,7 +190,7 @@ class R2VideoWorkStorage(SupabaseWorkStorage):
                 self._client().put_object(
                     Bucket=STAGING_BUCKET, Key=f"exhibition-media/{key}", Body=content,
                     ContentType=media_type,
-                    CacheControl="private, max-age=900" if "/previews/" in key else "private, max-age=60",
+                    CacheControl="private, max-age=240" if "/previews/" in key else "private, max-age=60",
                 )
             await asyncio.to_thread(put)
         except (BotoCoreError, ClientError) as error:
@@ -227,8 +229,48 @@ class R2VideoWorkStorage(SupabaseWorkStorage):
             return _sign_exhibition_preview(self._settings, key, datetime.now(UTC))
         return str(self._exhibition_signer.generate_presigned_url(
             "get_object", Params={"Bucket": STAGING_BUCKET, "Key": f"exhibition-media/{key}"},
-            ExpiresIn=3600,
+            ExpiresIn=300,
         ))
+
+    @property
+    def legacy_review_bucket(self) -> str | None:
+        return self._settings.works_bucket if self._settings.media_storage_mode == "legacy" else None
+
+    def legacy_video_preview(self, path: str) -> str:
+        if not self.legacy_review_bucket or not path.startswith(R2_VIDEO_PREFIX):
+            raise StorageUploadError
+        return str(self._exhibition_signer.generate_presigned_url(
+            "get_object", Params={"Bucket": R2_PUBLISHED_BUCKET, "Key": path}, ExpiresIn=60,
+        ))
+
+    def original_url(self, path: str) -> str:
+        return str(self._exhibition_signer.generate_presigned_url(
+            "get_object", Params={"Bucket": STAGING_BUCKET, "Key": f"exhibition-originals/{path}"},
+            ExpiresIn=60,
+        ))
+
+    async def read_private_source(self, path: str) -> bytes:
+        if path.startswith(R2_VIDEO_PREFIX):
+            return await asyncio.to_thread(self._read_private, f"exhibition-originals/{path}", MAX_VIDEO_BYTES)
+        return await self.private_photos().download_image(path)
+
+    async def store_exhibition_video(self, path: str, video: bytes, mime: str) -> ImageMedia:
+        # Copy the validated bytes away from the still-writable signed upload key.
+        thumbnail = poster_path(path)
+        raw = await asyncio.to_thread(self._read, thumbnail, MAX_VIDEO_POSTER_BYTES)
+        jpeg, width, height, color = await asyncio.to_thread(_encode_poster, raw)
+
+        def store() -> None:
+            client = self._client()
+            for key, content, kind in [(thumbnail, jpeg, "image/jpeg"), (path, video, mime)]:
+                client.put_object(Bucket=STAGING_BUCKET, Key=f"exhibition-originals/{key}",
+                                  Body=content, ContentType=kind, CacheControl="private, no-store")
+
+        try:
+            await asyncio.to_thread(store)
+        except (BotoCoreError, ClientError) as error:
+            raise StorageUploadError from error
+        return ImageMedia(url=thumbnail, width=width, height=height, dominantColor=color, sizes=[])
 
     async def publish_video_media(self, path: str, video: bytes, mime: str) -> ImageMedia:
         thumbnail = poster_path(path)
@@ -239,7 +281,7 @@ class R2VideoWorkStorage(SupabaseWorkStorage):
             client = self._client()
             for key, content, content_type in [(thumbnail, jpeg, "image/jpeg"), (path, video, mime)]:
                 client.put_object(Bucket=R2_PUBLISHED_BUCKET, Key=key, Body=content,
-                                  ContentType=content_type, CacheControl="public, max-age=60")
+                                  ContentType=content_type, CacheControl="public, max-age=60, s-maxage=2592000")
 
         try:
             await asyncio.to_thread(upload)
@@ -272,7 +314,7 @@ class R2VideoWorkStorage(SupabaseWorkStorage):
         try:
             return await asyncio.to_thread(
                 lambda: str(self._client().generate_presigned_url(
-                    "get_object", Params={"Bucket": STAGING_BUCKET, "Key": self._review_key(path)}, ExpiresIn=600
+                    "get_object", Params={"Bucket": STAGING_BUCKET, "Key": self._review_key(path)}, ExpiresIn=60
                 ))
             )
         except (BotoCoreError, ClientError) as error:
@@ -287,7 +329,7 @@ class R2VideoWorkStorage(SupabaseWorkStorage):
                 client.copy_object(
                     Bucket=R2_PUBLISHED_BUCKET, Key=key,
                     CopySource={"Bucket": STAGING_BUCKET, "Key": self._review_key(key)},
-                    MetadataDirective="REPLACE", CacheControl="public, max-age=60",
+                    MetadataDirective="REPLACE", CacheControl="public, max-age=60, s-maxage=2592000",
                     ContentType=mime if key == path else "image/jpeg",
                 )
             response = client.get_object(Bucket=STAGING_BUCKET, Key=self._review_key(thumbnail))
@@ -313,6 +355,59 @@ class R2VideoWorkStorage(SupabaseWorkStorage):
         except (BotoCoreError, ClientError) as error:
             raise StorageDeleteError from error
 
+    async def purge_video_paths(self, paths: list[str]) -> None:
+        zone, token = self._settings.cloudflare_zone_id, self._settings.cf_media_purge_token
+        if not zone or not token:
+            raise StorageDeleteError
+        async with httpx.AsyncClient(timeout=10) as client:
+            for offset in range(0, len(paths), 25):
+                result = await client.post(f"https://api.cloudflare.com/client/v4/zones/{zone}/purge_cache",
+                                           headers={"Authorization": f"Bearer {token}"},
+                                           json={"files": [self.public_url(key) for key in paths[offset:offset + 25]]})
+                if not result.is_success or not result.json().get("success"):
+                    raise StorageDeleteError
+
+    async def archive_public(self, path: str) -> None:
+        if not path.startswith(R2_VIDEO_PREFIX):
+            await super().archive_public(path)
+            return
+        paths = [path, poster_path(path)]
+
+        def archive() -> None:
+            client = self._client()
+            poster = poster_path(path)
+            found: set[str] = set()
+            for bucket, prefix in ((R2_PUBLISHED_BUCKET, ""), (STAGING_BUCKET, "retired/")):
+                listing = client.list_objects_v2(Bucket=bucket, Prefix=prefix + poster + ".feed-")
+                if listing.get("IsTruncated"):
+                    raise StorageDeleteError
+                found.update(item["Key"].removeprefix(prefix) for item in listing.get("Contents", []))
+            paths.extend(sorted(found))
+            for key in paths:
+                dest = "retired/" + key
+                try:
+                    source = client.get_object(Bucket=R2_PUBLISHED_BUCKET, Key=key)
+                except ClientError as error:
+                    if error.response["Error"]["Code"] != "NoSuchKey":
+                        raise
+                    self._read_private(dest, MAX_VIDEO_BYTES)
+                    continue
+                with source["Body"] as body:
+                    client.copy_object(Bucket=STAGING_BUCKET, Key=dest,
+                                       CopySource={"Bucket": R2_PUBLISHED_BUCKET, "Key": key},
+                                       MetadataDirective="REPLACE", CacheControl="private, no-store")
+                    if self._read_private(dest, MAX_VIDEO_BYTES) != body.read():
+                        raise StorageDeleteError
+        try:
+            await asyncio.to_thread(archive)
+            await self.purge_video_paths(paths)
+            await self.delete_object(path)
+            for variant in paths[2:]:
+                await asyncio.to_thread(self._client().delete_object, Bucket=R2_PUBLISHED_BUCKET, Key=variant)
+            await self.purge_video_paths(paths)
+        except (BotoCoreError, ClientError, httpx.HTTPError, ValueError, StorageUploadError, WorkNotFoundError) as error:
+            raise StorageDeleteError from error
+
     async def delete_object(self, path: str) -> None:
         if not path.startswith(R2_VIDEO_PREFIX):
             await super().delete_object(path)
@@ -331,6 +426,9 @@ class R2VideoWorkStorage(SupabaseWorkStorage):
 
 
 def work_storage(settings: Settings) -> SupabaseWorkStorage:
+    if settings.media_storage_mode == "r2":
+        from src.infrastructure.integrations.r2_images import R2ImageStorage
+        return R2ImageStorage(settings)
     if all((settings.r2_account_id, settings.r2_access_key_id,
             settings.r2_secret_access_key, settings.r2_media_base_url)):
         return R2VideoWorkStorage(settings)

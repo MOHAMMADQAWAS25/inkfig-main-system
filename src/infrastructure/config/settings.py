@@ -1,4 +1,5 @@
 from functools import lru_cache
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -8,6 +9,9 @@ class Settings(BaseSettings):
     environment: str = "local"
     api_prefix: str = "/api/v1"
     cors_origins: list[str] = ["http://localhost:5173"]
+    media_storage_mode: Literal["legacy", "r2"] = "legacy"
+    cf_media_purge_token: str = ""
+    cloudflare_zone_id: str = ""
     supabase_url: str = ""
     supabase_secret_key: str = ""
     database_url: str = ""

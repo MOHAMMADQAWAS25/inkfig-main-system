@@ -7,16 +7,14 @@ from sqlalchemy import text
 
 from src.infrastructure.config.settings import get_settings
 from src.infrastructure.db.postgres.session import get_database_session
-from src.infrastructure.integrations.supabase_storage import SupabaseWorkStorage
+from src.infrastructure.integrations.r2_video_storage import work_storage
 from src.infrastructure.integrations.work_media import ArtworkMediaProcessor
 from src.infrastructure.repositories.work_repository import SqlAlchemyWorkRepository
 
 
 async def run() -> None:
     settings = get_settings()
-    storage = SupabaseWorkStorage(
-        settings.supabase_url, settings.supabase_secret_key, settings.works_bucket
-    )
+    storage = work_storage(settings)
     processor = ArtworkMediaProcessor(storage)
     failures = 0
     after = "00000000-0000-0000-0000-000000000000"
@@ -27,7 +25,7 @@ async def run() -> None:
                 await session.execute(
                     text(
                         "select work_id, storage_path from works where media is null "
-                        "and status = 'published' and work_id > cast(:after as uuid) "
+                        "and work_id in (select work_id from inkfig_internal.regular_work_ids) and mime_type like 'image/%' and status = 'published' and work_id > cast(:after as uuid) "
                         "order by work_id limit 25"
                     ),
                     {"after": after},
