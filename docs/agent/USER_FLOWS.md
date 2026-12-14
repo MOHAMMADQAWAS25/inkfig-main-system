@@ -1,5 +1,7 @@
 # Main-system end-to-end flows
 
+2026-12-14 Logo/name changes, review decisions, pending videos and participation changes queue submission IDs after commit. Only a complete private render replaces the old prefix. Gallery access still checks eligibility and the current logo.
+
 2026-12-14 [R2 transfer](../collaboration/tasks/INKFIG-R2-CUTOVER-043.md) - Route artwork originals, variants, video posters, banners, logos and moderation through the selected storage adapter. Archive hidden regular media privately and purge the public keys. Require approval and server-side release time for watermarked exhibition delivery.
 Updated: 2026-11-15. [API](API_OVERVIEW.md), [exhibitions](../exhibitions.md).
 

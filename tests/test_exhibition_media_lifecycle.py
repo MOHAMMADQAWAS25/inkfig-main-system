@@ -19,7 +19,7 @@ def test_pending_video_is_queued_without_leaking_its_watermarked_copy() -> None:
             "create table user_accounts(user_id text,account_status text)",
             "create table exhibition_submissions(submission_id text,exhibition_id text,work_id text,user_id text,status text)",
             "create table exhibition_blocks(exhibition_id text,user_id text)",
-            "create table exhibition_media(submission_id text,logo_path text,object_prefix text,ready bool,retry_at text,render_version integer, exhibition_name text)",
+            "create table exhibition_media(submission_id text,logo_path text,object_prefix text,ready bool,retry_at text,render_version integer, exhibition_name text,cleanup_prefix text)",
         ):
             db.execute(text(ddl))
         db.execute(text("insert into exhibitions values ('event','2026-12-01','banner.webp','2026-12-02','Exhibition 2026')"))
@@ -32,7 +32,7 @@ def test_pending_video_is_queued_without_leaking_its_watermarked_copy() -> None:
         assert candidate["submission_id"] == "v"
 
         selector = text(f"select {exhibition_media_sql(':work_id')}")
-        db.execute(text("insert into exhibition_media values ('v','banner.webp','v/marked',true,'2026-12-01',4,'Exhibition 2026')"))
+        db.execute(text("insert into exhibition_media values ('v','banner.webp','v/marked',true,'2026-12-01',4,'Exhibition 2026',null)"))
         assert db.execute(selector, {"work_id": "video"}).scalar() is None
         assert not db.execute(text(CANDIDATE)).mappings().one()["current_render"]
         db.execute(text("update exhibition_media set render_version=10 where submission_id='v'"))
@@ -55,7 +55,7 @@ def test_pending_video_is_queued_without_leaking_its_watermarked_copy() -> None:
         db.execute(text("update exhibition_media set exhibition_name='Renamed exhibition',render_version=12 where submission_id='v'"))
         db.execute(text("update exhibition_submissions set status='approved' where submission_id='i'"))
         assert db.execute(selector, {"work_id": "image"}).scalar() == ""
-        db.execute(text("insert into exhibition_media values ('i','banner.webp','i/marked',true,'2026-12-01',10,'Renamed exhibition')"))
+        db.execute(text("insert into exhibition_media values ('i','banner.webp','i/marked',true,'2026-12-01',10,'Renamed exhibition',null)"))
         preview_job = db.execute(text(CANDIDATE)).mappings().one()
         assert preview_job["submission_id"] == "i" and preview_job["current_render"]
         assert db.execute(selector, {"work_id": "image"}).scalar() == "i/marked"
@@ -71,7 +71,7 @@ def test_pending_video_is_queued_without_leaking_its_watermarked_copy() -> None:
         contextual = text(f"select {exhibition_media_sql(':work_id', ':event')}")
         new_event = {"work_id": "video", "event": "new-event"}
         assert db.execute(contextual, new_event).scalar() is None
-        db.execute(text("insert into exhibition_media values ('new-v','new.webp','new-v/marked',true,'2026-12-01',4,'Next exhibition')"))
+        db.execute(text("insert into exhibition_media values ('new-v','new.webp','new-v/marked',true,'2026-12-01',4,'Next exhibition',null)"))
         assert db.execute(contextual, new_event).scalar() is None
         assert db.execute(selector, {"work_id": "video"}).scalar() == "v/marked/previews"
         now = "2026-12-02"
@@ -89,8 +89,10 @@ def test_pending_video_is_queued_without_leaking_its_watermarked_copy() -> None:
         db.execute(text("update exhibition_submissions set status='rejected' where submission_id='v'"))
         assert db.execute(selector, {"work_id": "video"}).scalar() is None
         db.execute(text("delete from exhibition_submissions where submission_id='i'"))
-        cleanup = db.execute(text(CANDIDATE)).mappings().one()
-        assert cleanup["stale"] and cleanup["object_prefix"] == "i/marked"
+        cleanups = db.execute(text(CANDIDATE)).mappings().all()
+        assert [(item["stale"], item["object_prefix"]) for item in cleanups] == [
+            (True, "i/marked"), (True, "v/marked"),
+        ]
         db.execute(text("delete from exhibition_media where submission_id='i'"))
         cleanup = db.execute(text(CANDIDATE)).mappings().one()
         assert cleanup["stale"] and cleanup["object_prefix"] == "v/marked"

@@ -1,5 +1,7 @@
 # Main-system decisions
 
+2026-12-14 [Watermarks](../collaboration/tasks/INKFIG-WATERMARK-SQS-045.md) use Standard SQS with a configurable concurrency cap of five. EventBridge reconciles missed jobs every 15 minutes.
+
 2026-12-14 [R2 transfer](../collaboration/tasks/INKFIG-R2-CUTOVER-043.md) - Preserve mixed legacy storage by default. Enable the R2 setting only after verified copy and before public R2 retirement.
 Updated: 2026-11-15. Current source wins over old feature-log implementation notes.
 

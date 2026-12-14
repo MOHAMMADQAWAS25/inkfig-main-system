@@ -1,4 +1,5 @@
 from src.infrastructure.repositories.exhibition_media import delivery_media, exhibition_media_sql, public_media_sql, private_submission_media
+from src.infrastructure.integrations.watermark_queue import notify_media_change
 import json
 from collections.abc import Awaitable, Callable
 import logging
@@ -478,7 +479,7 @@ class SqlAlchemyWorkRepository:
             exhibition_id = model.upload_exhibition_id
             if exhibition_id is not None:
                 # The upload draft already records the permanent bucket for its selected mode.
-                await self._exhibitions.stage_upload_submission(exhibition_id, owner_id, work_id)
+                submission = await self._exhibitions.stage_upload_submission(exhibition_id, owner_id, work_id)
                 if review_match is not None:
                     await self._record_video_match(model, "exhibition", review_match)
             model.video_duration_ms = duration_ms
@@ -493,6 +494,7 @@ class SqlAlchemyWorkRepository:
                 "DELETE FROM public.video_publication_claims WHERE work_id = :id AND token = :token"
             ), {"id": work_id, "token": token})
         if exhibition_id is not None:
+            await notify_media_change(submission=submission)
             await publish_exhibition_updates(self._session, exhibition_id, owner_id)
         return True
 

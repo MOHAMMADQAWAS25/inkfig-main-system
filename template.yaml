@@ -3,6 +3,12 @@ Transform: AWS::Serverless-2016-10-31
 Description: InkFig Main System FastAPI Lambda
 
 Parameters:
+  WatermarkConcurrency:
+    Type: Number
+    Default: 5
+    MinValue: 2
+    MaxValue: 1000
+    Description: Maximum concurrent exhibition renders from SQS.
   MediaStorageMode:
     Type: String
     AllowedValues: [legacy, r2]
@@ -100,6 +106,21 @@ Globals:
         WEBSOCKET_MANAGEMENT_ENDPOINT: !Sub "https://${NotificationWebSocketApiId}.execute-api.${AWS::Region}.amazonaws.com/production"
 
 Resources:
+  WatermarkDeadLetters:
+    Type: AWS::SQS::Queue
+    Properties:
+      SqsManagedSseEnabled: true
+      MessageRetentionPeriod: 1209600
+
+  WatermarkQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      SqsManagedSseEnabled: true
+      VisibilityTimeout: 630
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt WatermarkDeadLetters.Arn
+        maxReceiveCount: 5
+
   ExhibitionMediaWorker:
     Type: AWS::Serverless::Function
     Properties:
@@ -107,11 +128,30 @@ Resources:
       Handler: src.infrastructure.integrations.exhibition_media_worker.handler
       Timeout: 105
       MemorySize: 2048
+      Environment:
+        Variables:
+          WATERMARK_QUEUE_URL: !Ref WatermarkQueue
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action:
+                - sqs:SendMessage
+                - sqs:ReceiveMessage
+                - sqs:DeleteMessage
+                - sqs:GetQueueAttributes
+              Resource: !GetAtt WatermarkQueue.Arn
       Events:
+        WatermarkJobs:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt WatermarkQueue.Arn
+            BatchSize: 1
+            ScalingConfig:
+              MaximumConcurrency: !Ref WatermarkConcurrency
         ProcessExhibitionMedia:
           Type: Schedule
           Properties:
-            Schedule: rate(1 minute)
+            Schedule: rate(15 minutes)
 
   HttpApi:
     Type: AWS::Serverless::HttpApi
@@ -154,12 +194,18 @@ Resources:
       FunctionName: !Sub "${AWS::StackName}-api"
       CodeUri: .
       Handler: src.lambda_handler.handler
+      Environment:
+        Variables:
+          WATERMARK_QUEUE_URL: !Ref WatermarkQueue
       Tags:
         Project: !Ref ProjectName
         Service: main-system
         Environment: !Ref Environment
       Policies:
         - Statement:
+            - Effect: Allow
+              Action: sqs:SendMessage
+              Resource: !GetAtt WatermarkQueue.Arn
             - Effect: Allow
               Action:
                 - secretsmanager:GetSecretValue

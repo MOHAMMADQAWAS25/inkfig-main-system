@@ -4,6 +4,8 @@ Start with [instructions](../../AGENTS.md) and [active handoff](../collaboration
 
 ## Latest operational checkpoint
 
+2026-12-14 [Watermark SQS](../collaboration/tasks/INKFIG-WATERMARK-SQS-045.md) requires migration 045, the main SAM stack and no frontend changes.
+
 2026-12-14 [Exhibition edits](../collaboration/tasks/INKFIG-EXHIBITION-EDIT-044.md) live. Migration 044 enables own metadata edits for supervisor, admin and system_administrator. Existing R2 settings unchanged.
 
 2026-12-14 [R2 activation](../collaboration/tasks/INKFIG-R2-CUTOVER-043.md) supersedes preparation below. Both stacks live on R2 with schema 043. Legacy public copies remain accessible pending approval. Writes resumed. Use R2-compatible rollback only.

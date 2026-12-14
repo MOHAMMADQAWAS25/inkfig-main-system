@@ -21,6 +21,7 @@ from src.infrastructure.integrations.notification_realtime import (
     publish_exhibition_updates,
 )
 from src.infrastructure.integrations.supabase_storage import SupabaseWorkStorage
+from src.infrastructure.integrations.watermark_queue import notify_media_change
 
 
 # Project this scalar only on the manager page. The submission order, not the
@@ -314,6 +315,8 @@ class SqlAlchemyExhibitionRepository:
             raise ExhibitionError(404, "Exhibition not found.")
         result = self.exhibition(row)
         await self.session.commit()
+        if exhibition_id:
+            await notify_media_change(exhibition=exhibition_id)
         return result
 
     async def lock(self, exhibition_id: UUID) -> None:
@@ -351,7 +354,7 @@ class SqlAlchemyExhibitionRepository:
             )
         await self.check_capacity(exhibition_id, user_id)
 
-    async def stage_upload_submission(self, exhibition_id: UUID, user_id: UUID, work_id: UUID) -> None:
+    async def stage_upload_submission(self, exhibition_id: UUID, user_id: UUID, work_id: UUID) -> UUID:
         await self.validate_upload(exhibition_id, user_id)
         submission = await self.session.scalar(
             text("""insert into exhibition_submissions(exhibition_id, work_id, user_id)
@@ -363,6 +366,7 @@ class SqlAlchemyExhibitionRepository:
         )
         if submission is None:
             raise ExhibitionError(409, "Start a new upload from the exhibition to participate.")
+        return submission
 
     async def review_counts(self, exhibition_id: UUID) -> dict[str, int]:
         row = (await self.session.execute(text("""
@@ -401,6 +405,7 @@ class SqlAlchemyExhibitionRepository:
         await self.decision_notification(exhibition_id, row.submission_id, actor,
                                          "submission_removed", reason, f"removed:{row.submission_id}")
         await self.session.commit()
+        await notify_media_change(submission=row.submission_id)
         await publish_exhibition_updates(self.session, exhibition_id, row.user_id, notification=True)
 
     async def submissions(
@@ -591,6 +596,7 @@ class SqlAlchemyExhibitionRepository:
         await self.record_decision(submission_id, actor, decision, reason)
         await self.decision_notification(exhibition_id, submission_id, actor, decision, reason, f"submission:{submission_id}:{status}:{found}")
         await self.session.commit()
+        await notify_media_change(submission=submission_id)
         await publish_exhibition_updates(self.session, exhibition_id, previous["user_id"], notification=True)
 
     async def withdraw(
@@ -642,6 +648,8 @@ class SqlAlchemyExhibitionRepository:
                 409, "Only pending or approved submissions can be withdrawn."
             )
         await self.session.commit()
+        if row["status"] == "pending":
+            await notify_media_change(submission=submission_id)
         await publish_exhibition_updates(self.session, exhibition_id, actor)
 
     async def review_withdrawal(
@@ -684,7 +692,8 @@ class SqlAlchemyExhibitionRepository:
             where submission_id=:submission
         """), {**params, "accepted": status == "approved"})
         await self.session.commit()
-
+        if status == "approved":
+            await notify_media_change(submission=submission_id)
         await publish_exhibition_updates(self.session, exhibition_id, record["user_id"], notification=True)
 
     async def block(
@@ -717,6 +726,7 @@ class SqlAlchemyExhibitionRepository:
                 params,
             )
         await self.session.commit()
+        await notify_media_change(exhibition=exhibition_id, participant=user_id)
 
     async def blocks(
         self, exhibition_id: UUID, limit: int, cursor: int
@@ -757,4 +767,6 @@ class SqlAlchemyExhibitionRepository:
             {"id": exhibition_id, "path": path, "widths": widths},
         )
         await self.session.commit()
+        if logo and path != old:
+            await notify_media_change(exhibition=exhibition_id)
         return old

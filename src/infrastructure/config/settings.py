@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     voyage_embedding_dimension: int = 1024
     voyage_min_similarity: float = 0.20
     websocket_management_endpoint: str = ""
+    watermark_queue_url: str = ""
 
     model_config = SettingsConfigDict(
         env_file=".env",
