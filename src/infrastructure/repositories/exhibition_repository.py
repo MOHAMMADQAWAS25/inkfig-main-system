@@ -39,6 +39,7 @@ _DUPLICATE_MATCH = """
             join public.work_embeddings other on other.model_name = src.model_name
                 and other.work_id <> src.work_id
             join public.exhibition_submissions prev on prev.work_id = other.work_id
+                and prev.status = 'approved'
             join public.exhibitions event on event.exhibition_id = prev.exhibition_id
             join public.works artwork on artwork.work_id = prev.work_id
                 and artwork.status = 'published'

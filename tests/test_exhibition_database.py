@@ -480,7 +480,9 @@ async def check_duplicate_matches(
             values (:id, cast(:vector as extensions.vector), :model)
         """), {"id": key, "vector": vector, "model": model})
 
-    async def earlier(event: UUID, x: int, y: int, model: str = "duplicate-test") -> UUID:
+    async def earlier(
+        event: UUID, x: int, y: int, model: str = "duplicate-test", *, status: str = "approved",
+    ) -> UUID:
         key = uuid4()
         await session.execute(text("""
             insert into works(work_id,owner_user_id,type_id,title,storage_path,mime_type,file_size,status)
@@ -488,22 +490,30 @@ async def check_duplicate_matches(
         """), {"id": key, "user": student, "type": type_id, "path": f"{student}/{key}.jpg"})
         await embed(key, x, y, model)
         await session.execute(text("""
-            insert into exhibition_submissions(exhibition_id, work_id, user_id, created_at)
-            values (:event, :id, :user, now() - interval '4 days')
-        """), {"event": event, "id": key, "user": student})
+            insert into exhibition_submissions(exhibition_id, work_id, user_id, created_at, status)
+            values (:event, :id, :user, now() - interval '4 days', :status)
+        """), {"event": event, "id": key, "user": student, "status": status})
         return key
 
     await embed(work, 1, 0)
     await earlier(current, 1, 0, "other-model")
     await earlier(current, 1, 1)
+    await earlier(current, 1, 0, status="pending")
     assert (await repository.submissions(current, manager, "manage", 1, 0))[0].possible_duplicate is None
     boundary = await earlier(current, 4, 3)
     match = (await repository.submissions(current, manager, "manage", 1, 0))[0].possible_duplicate
     assert match and match.work_id == boundary and match.similarity == pytest.approx(0.80)
-    strongest = await earlier(past, 1, 0)
-    match = (await repository.submissions(current, manager, "manage", 1, 0))[0].possible_duplicate
-    assert match and match.work_id == strongest and match.exhibition_id == past
-    assert match.exhibition_name == "Rollback-only past exhibition"
+    strongest = await earlier(past, 1, 0, status="pending")
+    for status in ("approved", "rejected", "approved"):
+        await session.execute(text("""
+            update exhibition_submissions set status=:status, rejection_reason=:reason
+            where work_id=:id
+        """), {"id": strongest, "status": status, "reason": "Off topic" if status == "rejected" else None})
+        match = (await repository.submissions(current, manager, "manage", 1, 0))[0].possible_duplicate
+        assert match and match.work_id == (boundary if status == "rejected" else strongest)
+        if status == "approved":
+            assert match.exhibition_id == past
+            assert match.exhibition_name == "Rollback-only past exhibition"
     mine = await repository.submissions(current, student, "mine", 1, 0)
     assert "possible_duplicate" not in mine[0].model_dump()
     await session.execute(text("delete from exhibition_submissions where work_id=:id"), {"id": strongest})
