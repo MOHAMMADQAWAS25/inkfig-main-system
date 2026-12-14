@@ -1044,13 +1044,12 @@ class SqlAlchemyWorkRepository:
         await self._session.commit()
         await publish_notifications_changed(self._session, recipient_id)
 
-    async def update_owned(
-        self, work_id: UUID, owner_id: UUID, data: UpdateWorkRequest
+    async def update_metadata(
+        self, work_id: UUID, actor_id: UUID, data: UpdateWorkRequest
     ) -> bool:
         model = await self._session.scalar(
             select(WorkModel).where(
                 WorkModel.work_id == work_id,
-                WorkModel.owner_user_id == owner_id,
                 WorkModel.status == "published",
             ).with_for_update()
         )
@@ -1064,8 +1063,28 @@ class SqlAlchemyWorkRepository:
             """),
             {"work": work_id},
         )
-        if exhibition_work and not await self._exhibitions.allowed(owner_id, "exhibition_works.edit"):
-            raise ExhibitionError(403, "You do not have permission to edit exhibition works.")
+        if model.owner_user_id == actor_id:
+            if exhibition_work and not await self._exhibitions.allowed(actor_id, "exhibition_works.edit"):
+                raise ExhibitionError(403, "You do not have permission to edit exhibition works.")
+        else:
+            # Resolve staff permissions against current account and role data, even for
+            # previously issued tokens. Do not disclose inaccessible work IDs.
+            permission = "exhibition_works.edit_any" if exhibition_work else "works.edit_any"
+            if not await self._exhibitions.allowed(actor_id, permission):
+                return False
+            if exhibition_work:
+                eligible = await self._session.scalar(text("""
+                    select exists(select 1 from exhibition_submissions s
+                        join works w on w.work_id=s.work_id and w.owner_user_id=s.user_id
+                        where s.work_id=:work and s.status in ('pending','approved')
+                          and (w.upload_exhibition_id is null or s.exhibition_id=w.upload_exhibition_id))
+                """), {"work": work_id})
+            else:
+                eligible = await self._session.scalar(text("""
+                    select exists(select 1 from inkfig_internal.regular_work_ids where work_id=:work)
+                """), {"work": work_id})
+            if not eligible:
+                return False
         secondary = data.secondary_type_id
         if "secondary_type_id" not in data.model_fields_set and model.secondary_type_id != data.type_id:
             secondary = model.secondary_type_id

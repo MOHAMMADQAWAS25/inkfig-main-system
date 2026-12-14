@@ -1,5 +1,7 @@
 # Main-system decisions
 
+2026-12-15 - [INKFIG-STAFF-ARTWORK-EDITS-048](../collaboration/tasks/INKFIG-STAFF-ARTWORK-EDITS-048.md). Use existing submission and history membership to classify legacy exhibition entries independently of public badges. Keep owner checks and removal privileges separate.
+
 2026-12-15 - [INKFIG-ACCOUNT-RESTRICTIONS-031](../collaboration/tasks/INKFIG-ACCOUNT-RESTRICTIONS-031.md). The global submission block only stops new entries and retries. It does not hide existing entries or affect votes. Keep the single-event block separate and retain its visibility and voting behavior.
 
 2026-12-14 — Reuse the decision log with a participant filter. Keep mine and manager scopes compatible. Participant history excludes reviewer identities.

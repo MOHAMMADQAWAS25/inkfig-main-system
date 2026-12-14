@@ -851,7 +851,7 @@ class WorkService:
     async def update(
         self, work_id: UUID, user_id: UUID, data: UpdateWorkRequest
     ) -> None:
-        if not await self._repository.update_owned(work_id, user_id, data):
+        if not await self._repository.update_metadata(work_id, user_id, data):
             raise WorkNotFoundError
 
     async def delete(self, work_id: UUID, user_id: UUID) -> None:

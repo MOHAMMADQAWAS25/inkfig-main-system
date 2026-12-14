@@ -268,10 +268,10 @@ class FakeWorkRepository:
         self.saved = saved
         return True
 
-    async def update_owned(
-        self, work_id: UUID, owner_id: UUID, data: UpdateWorkRequest
+    async def update_metadata(
+        self, work_id: UUID, actor_id: UUID, data: UpdateWorkRequest
     ) -> bool:
-        del work_id, owner_id
+        del work_id, actor_id
         self.updated = data
         return True
 
