@@ -1,5 +1,7 @@
 # Screens supported by the main backend
 
+2026-12-15 - [INKFIG-ARTWORK-CATALOG-049](../collaboration/tasks/INKFIG-ARTWORK-CATALOG-049.md). Active categories come from the API. Cached choices can persist for up to five minutes. No web bundle change.
+
 2026-12-15 - [INKFIG-STAFF-ARTWORK-EDITS-048](../collaboration/tasks/INKFIG-STAFF-ARTWORK-EDITS-048.md). Shared metadata editor on profiles and artwork details, exhibition gallery, leaderboard and review menus. No file replacement or moderation actions in the editor.
 
 2026-12-15 - [INKFIG-ACCOUNT-RESTRICTIONS-031](../collaboration/tasks/INKFIG-ACCOUNT-RESTRICTIONS-031.md). System Administration user row restrictions dialog covers all five controls. The reviewer menu adds all exhibitions for administrator roles. Reports retains its existing reporter restriction.

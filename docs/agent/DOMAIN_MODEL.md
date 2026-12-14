@@ -1,5 +1,7 @@
 # Main domain model
 
+2026-12-15 - [INKFIG-ARTWORK-CATALOG-049](../collaboration/tasks/INKFIG-ARTWORK-CATALOG-049.md). Migration 049 resets both category fields across all works, including unpublished entries. It does not change automatic tags or embeddings.
+
 2026-12-15 - [INKFIG-STAFF-ARTWORK-EDITS-048](../collaboration/tasks/INKFIG-STAFF-ARTWORK-EDITS-048.md). works.edit_any grants Admin and System Administrator public editing. exhibition_works.edit_any also grants Supervisor exhibition editing. Existing exhibition_works.edit still governs owners.
 
 2026-12-15 - [INKFIG-ACCOUNT-RESTRICTIONS-031](../collaboration/tasks/INKFIG-ACCOUNT-RESTRICTIONS-031.md). User migration 031 adds publishing_blocked and participation_blocked on user_accounts with independent actor and time fields. Both default false. The main API reads locked rows during admission and publication.
@@ -15,8 +17,8 @@ Updated: 2026-11-15. SQL migrations/DTOs/repositories remain authoritative.
 See [migrations](../../migrations), [DTOs](../../src/entities/dto).
 
 ## Core relationships
-- work_types: system catalog/category; one type per work. Current UI categories include
-  Digital Art, Hand Art, Video, Audio, Animation, Games, Interactive, VR/AR, Other.
+- work_types: one primary category and an optional distinct secondary category per work.
+  See migration 049 for the bilingual catalog at the time of the switch.
   Category existence is not proof its media publishing format is supported.
 - works: UUID, owner -> user_accounts, type, title/description, storage path,
   MIME/status/time, media dimensions/variants and external links.
