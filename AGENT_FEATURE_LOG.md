@@ -7242,3 +7242,69 @@ No deployment requested or performed. No environment or migration steps for this
 ### Notes
 
 See the branch handoff for local startup timings and limits. Cold requests that need deferred clients can still incur first-use overhead.
+
+
+## 2026-12-14 - Profile LCP, exhibition stability and smaller moderation previews
+
+### Request
+
+Fix the profile regression, capture exhibition shifts, reduce thumbnail transfers and push only to the existing performance branch.
+
+### Changes
+
+- Prioritize visible profile tiles, briefly defer offscreen media and video metadata, and reserve toolbar space during loading.
+- Reuse authorized variants on report rows, approved reviews and profile editing. Resize held media on demand without public writes.
+- Preserve full details, permission checks, tab isolation and the existing upload flow.
+
+### Repositories
+
+- `inkfig-user-FE` implements presentation and loading changes.
+- `inkfig-main-system` provides reviewer-only thumbnails and approved preview sizes.
+
+### Files
+
+- `src/features/profile/ProfilePage.tsx`, `src/features/works/ArtworkThumbnail.tsx` and `src/features/exhibitions/ExhibitionsPage.tsx` plus navbar and toolbar components handle loading.
+- `src/features/admin/AdminReportsPage.tsx`, `src/features/reports/ContentReviewQueue.tsx` and `src/features/reports/contentReviewApi.ts` select previews.
+- `src/interface/api/routes/works.py`, `src/interface/dependencies/works.py`, `src/app/services/work_service.py`, `src/entities/dto/content_review.py`, `src/entities/repositories/works.py` and `src/infrastructure/repositories/work_repository.py` implement the review contract.
+- `src/infrastructure/integrations/work_media.py` and `src/infrastructure/integrations/r2_video_storage.py` process private previews. Updated `EC2_MIGRATION.md` and the task 022 handoff.
+- Tests in `tests/test_review_thumbnails.py`, `tests/test_work_service.py`, `tests/mobile-profile.test.tsx`, `tests/exhibitions.test.tsx` and `tests/report-live.test.tsx`.
+
+### API
+
+- `GET /api/v1/works/content-review` adds optional preview_sizes and has_private_thumbnail.
+- `GET /api/v1/works/content-review/{work_id}/thumbnail` accepts a UUID and returns bounded WebP with private, no-store. Missing or no longer pending gives 404, unavailable media gives 503. Authentication and permission failures give 401/403.
+
+### Database
+
+No migration required. Read existing media metadata and recheck pending public-upload review, owner, draft, non-exhibition status and private bucket on each request.
+
+### Permissions and scope
+
+Backend enforces reports.manage or system.manage. No new grants. Profile ownership and report scope unchanged.
+
+### Frontend
+
+Profile, exhibition details and admin reports changed. Reuse existing localization, dialog controls, errors and fallback states.
+
+### Verification
+
+- [passed] npm test -- --maxWorkers=3 --reporter=dot (126 Node and 581 Vitest)
+- [passed] npm run build (existing chunk warning)
+- [passed] python -B -m pytest -q -rs --tb=short -p no:cacheprovider (292 passed)
+- [not run] Two opt-in integration checks were disabled. No real private session test.
+- [passed] python -B -m mypy src tests and read-only zero-row review SQL checks
+- [passed] Five mobile runs per build and page. Profile LCP 4016 to 2608 ms, exhibition CLS 0.14354 to 0.
+
+### Deployment
+
+None requested. For a future release deploy the main API before the frontend. No configuration changes.
+
+### Git
+
+- Branch: `perf/feed-lambda-1214`
+- Commit: `c07ef06`
+- Push: successful
+
+### Notes
+
+The profile used a simulated local session. Variable video metadata transfers affect total bytes. See INKFIG-FEED-LAMBDA-022 for the full measurement method.
