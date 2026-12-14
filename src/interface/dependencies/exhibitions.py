@@ -23,7 +23,7 @@ def get_exhibition_service(
     )
     works = work_storage(settings)
     return ExhibitionService(
-        SqlAlchemyExhibitionRepository(session, banners, works),
+        SqlAlchemyExhibitionRepository(session, banners, works, banner_variants=bool(settings.supabase_url)),
         banners,
         ArtworkMediaProcessor(banners),
     )

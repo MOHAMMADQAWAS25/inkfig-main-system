@@ -9,6 +9,7 @@ from sqlalchemy.engine import RowMapping
 from sqlalchemy.ext.asyncio import AsyncSession
 from src.infrastructure.repositories.exhibition_rating_sql import rating_state_sql
 
+from src.entities.dto.media import ImageSize
 from src.entities.dto.exhibitions import (
     Exhibition,
     ExhibitionError,
@@ -70,12 +71,13 @@ class SqlAlchemyExhibitionRepository:
         for row in rows:
             if row["work_id"] is None:
                 continue
-            media = delivery_media(self.works, row["storage_path"], row.get("watermark_prefix"))
+            media = delivery_media(self.works, row["storage_path"], row.get("watermark_prefix"), row.get("media"))
             items.append({key: row[key] for key in (
                 "rank", "work_id", "average", "vote_count", "leaderboard_score", "title", "artist_name",
                 "type_name_en", "type_name_ar",
             )} | {
                 "image_url": media["image_url"],
+                "preview_sizes": (media.get("media") or {}).get("sizes"),
                 "video_url": media["video_url"],
                 "artist_avatar_url": self.works.profile_avatar_url(row["avatar_object_path"]),
             })
@@ -90,8 +92,10 @@ class SqlAlchemyExhibitionRepository:
         session: AsyncSession,
         banners: SupabaseWorkStorage,
         works: SupabaseWorkStorage,
+        *, banner_variants: bool = False,
     ) -> None:
         self.session, self.banners, self.works = session, banners, works
+        self.banner_variants = banner_variants
 
     async def pending_counts(self) -> dict[str, Any]:
         rows = (await self.session.execute(text("""
@@ -133,12 +137,15 @@ class SqlAlchemyExhibitionRepository:
     def exhibition(self, row: RowMapping) -> Exhibition:
         data: dict[str, Any] = dict(row)
         path = data.pop("banner_path")
+        widths = data.pop("banner_widths", None)
         logo = data.pop("logo_path", None)
         now = datetime.now(UTC)
         return Exhibition(
             **data,
             logo_url=self.banners.public_url(logo) if logo else None,
             banner_url=self.banners.public_url(path) if path else None,
+            banner_sizes=[ImageSize(w=w, url=self.banners.public_url(f"{path}.feed-{w}.webp"))
+                          for w in sorted(widths)] if path and widths else None,
             participation_open=data["participation_opens_at"]
             <= now
             < data["participation_closes_at"],
@@ -192,6 +199,20 @@ class SqlAlchemyExhibitionRepository:
         if counts_changed:
             await publish_exhibition_updates(self.session, exhibition_id)
 
+    def _banner_columns(self) -> str:
+        # Supabase stores banner derivatives without a media column. Read only
+        # exact sibling keys, including nonstandard widths for small originals.
+        if not self.banner_variants:
+            return ""
+        return """, array(
+            select substring(o.name from '[.]feed-([1-9][0-9]{0,4})[.]webp$')::integer
+            from storage.objects o
+            where o.bucket_id = 'exhibition-banners'
+              and o.name like exhibitions.banner_path || '.feed-%.webp'
+              and starts_with(o.name, exhibitions.banner_path || '.feed-')
+              and substr(o.name, length(exhibitions.banner_path)+1) ~ '^[.]feed-[1-9][0-9]{0,4}[.]webp$'
+        ) as banner_widths"""
+
     async def list_exhibitions(
         self, limit: int, cursor: int, period: str = "all"
     ) -> list[Exhibition]:
@@ -204,7 +225,7 @@ class SqlAlchemyExhibitionRepository:
             (
                 await self.session.execute(
                     text(
-                        f"select * from exhibitions where {condition} order by event_at {order},exhibition_id {order} limit :limit offset :cursor"
+                        f"select *{self._banner_columns()} from exhibitions where {condition} order by event_at {order},exhibition_id {order} limit :limit offset :cursor"
                     ),
                     {"limit": limit, "cursor": cursor},
                 )
@@ -218,7 +239,7 @@ class SqlAlchemyExhibitionRepository:
         row = (
             (
                 await self.session.execute(
-                    text("select * from exhibitions where exhibition_id=:id"),
+                    text(f"select *{self._banner_columns()} from exhibitions where exhibition_id=:id"),
                     {"id": exhibition_id},
                 )
             )
@@ -446,7 +467,7 @@ class SqlAlchemyExhibitionRepository:
             (
                 await self.session.execute(
                     text(f"""
-            select s.*,w.title,w.description,w.storage_path,w.upload_exhibition_id,t.name_en type_name_en,t.name_ar type_name_ar,p.full_name artist_name,
+            select s.*,w.title,w.description,w.storage_path,w.media,w.upload_exhibition_id,t.name_en type_name_en,t.name_ar type_name_ar,p.full_name artist_name,
                    a.account_status as participant_status,
                    case when s.status='removed' then '{{}}'::jsonb
                         else {rating_state_sql()} end as rating,
@@ -500,7 +521,7 @@ class SqlAlchemyExhibitionRepository:
             available = bool(row["storage_path"]) and (scope != "history" or data.get("participant_status") == "active")
             if not available:
                 data["description"] = ""
-            media: dict[str, Any] = delivery_media(self.works, row["storage_path"], row.get("watermark_prefix")) if available else {
+            media: dict[str, Any] = delivery_media(self.works, row["storage_path"], row.get("watermark_prefix"), row.get("media")) if available else {
                 "image_url": "", "video_url": None,
             }
             if scope == "mine" and row["status"] == "removed":
@@ -514,6 +535,7 @@ class SqlAlchemyExhibitionRepository:
                     exhibition_upload=row["upload_exhibition_id"] is not None,
                     **data,
                     image_url=media["image_url"],
+                    preview_sizes=(media.get("media") or {}).get("sizes"),
                     video_url=media["video_url"],
                     artist_avatar_url=self.works.profile_avatar_url(avatar_path),
                 )

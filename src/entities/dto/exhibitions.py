@@ -3,6 +3,7 @@ from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator, model_validator
+from src.entities.dto.media import ImageSize
 from src.entities.dto.exhibition_ratings import RatingState
 
 
@@ -67,6 +68,7 @@ class Exhibition(ExhibitionFields):
     exhibition_id: UUID
     creator_user_id: UUID
     banner_url: str | None = None
+    banner_sizes: list[ImageSize] | None = None
     logo_url: str | None = None
     created_at: datetime
     participation_open: bool = False
@@ -152,6 +154,7 @@ class Submission(BaseModel):
     type_name_en: str = ""
     type_name_ar: str = ""
     image_url: str
+    preview_sizes: list[ImageSize] | None = None
     video_url: str | None = None
     status: str
     rejection_reason: str | None

@@ -12,7 +12,7 @@ def test_leaderboard_ranks_before_pagination_and_excludes_invalid_votes() -> Non
         driver.create_function("now", 0, lambda: "2026-11-01")
         for ddl in (
             "create table exhibitions(exhibition_id text,creator_user_id text,event_at text,event_ends_at text, logo_path text)",
-            "create table works(work_id text,owner_user_id text,status text,title text,storage_path text,type_id text)",
+            "create table works(work_id text,owner_user_id text,status text,title text,storage_path text,type_id text,media text)",
             "create table user_accounts(user_id text,account_status text,is_active bool,email_verified_at text)",
             "create table user_profiles(user_id text,full_name text,avatar_object_path text)",
             "create table work_types(type_id text,name_en text,name_ar text)",
@@ -32,7 +32,7 @@ def test_leaderboard_ranks_before_pagination_and_excludes_invalid_votes() -> Non
         db.execute(text("insert into user_profiles values ('owner','Artist',null)"))
         db.execute(text("insert into exhibition_blocks values ('e','blocked')"))
         for work in ("a", "b", "c", "d", "e", "unrated", "invalid", "rejected", "private"):
-            db.execute(text("insert into works values (:w,'owner',:status,:w,:w,'art')"), {"w": work, "status": "draft" if work == "private" else "published"})
+            db.execute(text("insert into works values (:w,'owner',:status,:w,:w,'art',null)"), {"w": work, "status": "draft" if work == "private" else "published"})
             db.execute(text("insert into exhibition_submissions values ('e',:w,'owner',:status,'2026-10-01',:w)"), {"w": work, "status": "rejected" if work == "rejected" else "approved"})
         for work, voter, score in (
             ("a", "v1", 5), ("b", "v1", 4), ("b", "v2", 5),
