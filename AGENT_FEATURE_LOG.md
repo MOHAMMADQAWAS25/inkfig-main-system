@@ -7784,3 +7784,85 @@ Applied 045 then released the main stack directly in eu-west-1. SAM sets WATERMA
 ### Notes
 
 The regional Lambda concurrency quota was ten at release. The queue limit reserves no capacity. The SQS mapping did not report LastProcessingResult, so verification used actual message metrics and worker logs.
+
+
+## 2026-12-14 - Resubmit rejected exhibition entries
+
+### Request
+
+Let participants correct rejected submissions while keeping previous decisions available to reviewers.
+
+### Changes
+
+- Each retry is a new pending work and submission linked to the latest rejected attempt. Withdrawing the pending child reopens the rejected parent's retry slot.
+- Keep independent private media and reuse analysis including any content flag, or replace the file through standard upload screening. Public visibility, approved-only duplicate detection, voting, and regular posting stay unchanged.
+
+### Repositories
+
+- `inkfig-main-system` adds validation, lineage, R2 copying and migration 046.
+- `inkfig-user-FE` adds prefill, comparison, localized errors and replacement uploads.
+
+### Files
+
+- `EC2_MIGRATION.md` documents operational requirements.
+- `migrations/20261214_046_exhibition_resubmissions.sql` adds lineage.
+- `src/app/services/exhibition_service.py` supports the resubmission contract.
+- `src/app/services/work_service.py` supports the resubmission contract.
+- `src/entities/dto/exhibitions.py` supports the resubmission contract.
+- `src/entities/dto/works.py` supports the resubmission contract.
+- `src/entities/repositories/exhibitions.py` supports the resubmission contract.
+- `src/infrastructure/db/postgres/models/work.py` supports the resubmission contract.
+- `src/infrastructure/integrations/r2_images.py` copies private keys.
+- `src/infrastructure/repositories/exhibition_repository.py` supports the resubmission contract.
+- `src/infrastructure/repositories/resubmissions.py` creates independent retries and queries history.
+- `src/infrastructure/repositories/work_repository.py` supports the resubmission contract.
+- `src/interface/api/routes/exhibitions.py` supports the resubmission contract.
+- `tests/test_exhibition_resubmissions.py` covers retry behavior.
+- `docs/agent/` and `docs/collaboration/tasks/INKFIG-EXHIBITION-RESUBMIT-046.md` record behavior and operations.
+
+### API
+
+- `GET /api/v1/exhibitions/{id}/submissions/{sid}/attempts` returns private ordered history for mine or manage. Reviewer names are manager-only.
+- `POST /api/v1/exhibitions/{id}/submissions/{sid}/resubmit` accepts title, description, categories and links. Returns 201 with submission_id. Rejects unauthorized, wrong owner, stale or unchanged requests (403/404/409/422).
+- `POST /api/v1/works/uploads` supports resubmitted_from_id with exhibition_id. Publication repeats eligibility checks. Private lists include attempt links.
+
+### Database
+
+- Migration: `20261214_046_exhibition_resubmissions.sql` in main. Nullable self FK with ON DELETE SET NULL, single-child partial unique index, positive attempt_number default 1, media_replaced default false and draft source UUID. No data backfill. Retain additive columns on rollback.
+
+### Permissions and scope
+
+- Active verified participants with works.upload and exhibitions.participate may resubmit their own latest rejection within the same open exhibition. Blocked accounts and participants at ten active entries cannot submit.
+- Backend enforces ownership and exhibitions.manage for reviewers (supervisors, admins, system administrators). No organization subdivisions apply.
+
+### Frontend
+
+- My Submissions, review and history, detail popups and /:language/upload support retry and comparison across Arabic/English, mobile/desktop. The form displays loading and failure states and prevents unchanged submissions. No Flutter changes.
+
+### Verification
+
+- `[passed] python -m mypy src tests`
+- `[passed] python -m pytest -q` 358 passed, 2 skipped. Includes isolated PostgreSQL race, block, eligibility, metadata and visibility cases.
+- `[passed] npm.cmd test` 126 Node and 608 Vitest tests after integrating partner changes.
+- `[passed] npm.cmd run build` TypeScript and Vite. Bundle size warning remains.
+- `[passed] Playwright` 72 mock-data layout checks including RTL and LTR.
+- `[not run] production participant upload` avoid creating live art or changing decisions.
+
+- `[passed] sam validate --lint, sam build and package` main backend. CloudFormation UPDATE_COMPLETE.
+- `[passed] live smoke` both health endpoints, feed, exhibition list and public gallery returned 200. Anonymous attempt and retry calls returned 401. Four historic rejection chains were readable in a read-only database check.
+- `[passed] live Chrome` English and Arabic home and exhibitions loaded index-Lg1wzdCE.js with zero page errors.
+- `[not run] separate lint command` no frontend lint script.
+
+### Deployment
+
+- Applied and verified migration 046, then published the main SAM stack and Cloudflare frontend b4f3e9e2-f798-4be5-a742-400d5357b769. No new settings. Direct release, CI suppressed.
+
+### Git
+
+- Branch: `feat/exhibition-resubmit-1214` to `main`
+- Commit: `16bc76d`
+- Push: successful
+
+### Notes
+
+Byte equality catches renamed identical originals. Re-encoding can change bytes. No historic attempts are synthesized.
