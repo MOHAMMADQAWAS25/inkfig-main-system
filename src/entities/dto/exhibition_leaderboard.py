@@ -16,6 +16,7 @@ class LeaderboardItem(BaseModel):
     image_url: str
     preview_sizes: list[ImageSize] | None = None
     video_url: str | None = None
+    video_duration_ms: int | None = None
     type_name_en: str
     type_name_ar: str
     average: float

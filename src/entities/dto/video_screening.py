@@ -27,3 +27,4 @@ class VideoReviewMatch:
 class VideoScreeningCheckpoint:
     clip_embedding: list[float]
     match: VideoReviewMatch | None
+    duration_ms: int | None = None  # Absent on pre-migration retry checkpoints.

@@ -21,6 +21,7 @@ class ContentReviewItem(BaseModel):
     preview_sizes: list[ImageSize] | None = None
     has_private_thumbnail: bool = False
     video_url: str | None = None
+    video_duration_ms: int | None = None
     is_video: bool = False
     video_timestamp_ms: int | None = None
     status: ContentReviewStatus

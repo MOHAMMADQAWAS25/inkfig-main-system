@@ -28,7 +28,8 @@ def test_records_original_timestamps_for_each_sampled_interval(seconds: int, exp
             frame.pts = index
             output.mux(track.encode(frame))
         output.mux(track.encode())
-    clip, frames = prepare_video_for_screening(source.getvalue(), "video/mp4")
+    clip, frames, duration = prepare_video_for_screening(source.getvalue(), "video/mp4")
+    assert duration == seconds * 1000
     assert clip[4:8] == b"ftyp"
     assert [frame.timestamp_ms for frame in frames] == expected
     assert all(frame.jpeg.startswith(b"\xff\xd8") for frame in frames)
@@ -73,9 +74,10 @@ async def test_stops_at_the_first_qualifying_sample(
 ) -> None:
     provider = Provider(first_score, second_score)
     service = VideoContentScreening(provider, provider,
-        lambda _bytes, _mime: (b"clip", [VideoFrame(0, b"first"), VideoFrame(2000, b"second")]))
+        lambda _bytes, _mime: (b"clip", [VideoFrame(0, b"first"), VideoFrame(2000, b"second")], 3456))
     result, frames = await service.scan(b"source", "video/mp4")
     assert provider.checked == ([b"first"] if first_score >= 0.50 else [b"first", b"second"])
+    assert result.duration_ms == 3456
     assert result.clip_embedding == [0.3, 0.7]
     assert [frame.timestamp_ms for frame in frames] == [0, 2000]
     if expected is None:
@@ -99,7 +101,7 @@ async def test_only_sends_samples_through_first_hit_to_rekognition(match_index: 
         {"rekognition:Violence": 0.51, "rekognition:Explicit": 0.8} if i == match_index else {}
         for i in range(10)
     ]
-    service = VideoContentScreening(provider, moderator, lambda *_: (b"clip", samples))
+    service = VideoContentScreening(provider, moderator, lambda *_: (b"clip", samples, 20000))
     result, vectors = await service.scan(b"source", "video/mp4")
     count = 10 if match_index is None else match_index + 1
     assert [call.args[0] for call in moderator.review_flags.call_args_list] == [
@@ -130,3 +132,7 @@ async def test_retry_discards_an_old_screening_decision() -> None:
     checkpoint = await repo.video_screening_checkpoint(*ids, "digest", "model")
     assert checkpoint is not None
     assert checkpoint.match == VideoReviewMatch(2000, 0.60, "rekognition:Violence")
+    assert checkpoint.duration_ms is None
+    lookup.return_value.moderation_result["duration_ms"] = 4567
+    resumed = await repo.video_screening_checkpoint(*ids, "digest", "model")
+    assert resumed is not None and resumed.duration_ms == 4567

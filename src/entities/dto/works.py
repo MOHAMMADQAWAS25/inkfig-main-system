@@ -146,6 +146,7 @@ class WorkResponse(BaseModel):
     links: list[WorkLinkResponse]
     image_url: str
     video_url: str | None = None
+    video_duration_ms: int | None = None
     media: ImageMedia | None = None
     mime_type: str
     like_count: int

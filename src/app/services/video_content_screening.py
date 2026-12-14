@@ -16,7 +16,7 @@ class VideoFrameProvider(Protocol):
 class VideoContentScreening:
     def __init__(
         self, provider: VideoFrameProvider | None, moderator: ImageModerator,
-        prepare: Callable[[bytes, str], tuple[bytes, list[VideoFrame]]],
+        prepare: Callable[[bytes, str], tuple[bytes, list[VideoFrame], int]],
     ) -> None:
         self.provider = provider
         self.moderator = moderator
@@ -35,7 +35,7 @@ class VideoContentScreening:
         provider = self.provider
         if provider is None:
             raise RuntimeError("Video indexing requires Voyage.")
-        clip, frames = await asyncio.to_thread(self.prepare, data, mime)
+        clip, frames, duration_ms = await asyncio.to_thread(self.prepare, data, mime)
         if not frames:
             raise ValueError("No video frames available for moderation.")
         async with asyncio.TaskGroup() as tasks:
@@ -46,4 +46,4 @@ class VideoContentScreening:
             VideoFrameEmbedding(frame.timestamp_ms, vector)
             for frame, vector in zip(frames, vectors.result(), strict=True)
         ]
-        return VideoScreeningCheckpoint(clip_task.result(), review.result()), embeddings
+        return VideoScreeningCheckpoint(clip_task.result(), review.result(), duration_ms), embeddings

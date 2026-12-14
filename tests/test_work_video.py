@@ -4,7 +4,7 @@ import av
 import pytest
 
 from src.entities.exceptions.works import InvalidWorkVideoError
-from src.infrastructure.integrations.work_video import prepare_video_embedding_clip
+from src.infrastructure.integrations.work_video import prepare_video_embedding_clip, read_video_duration_ms
 
 
 @pytest.mark.parametrize(("mime", "container", "codec"), [
@@ -24,6 +24,7 @@ def test_video_normalization(mime: str, container: str, codec: str) -> None:
             frame.pts = index
             output.mux(stream.encode(frame))
         output.mux(stream.encode())
+    assert read_video_duration_ms(original.getvalue(), mime) == 2000
     clip = prepare_video_embedding_clip(original.getvalue(), mime)
     assert clip[4:8] == b"ftyp"
     with av.open(BytesIO(clip), mode="r") as normalized:
