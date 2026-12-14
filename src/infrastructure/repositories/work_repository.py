@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.entities.dto.content_review import (
     CONTENT_REJECTION_REASON, CONTENT_REVIEW_BUCKET, ContentReviewItem, ContentReviewStatus,
 )
+from src.entities.dto.exhibitions import ExhibitionError
 from src.entities.dto.feed import FeedCardResponse, FeedPosition
 from src.entities.dto.media import ImageMedia
 from src.entities.dto.video_screening import (
@@ -1016,6 +1017,16 @@ class SqlAlchemyWorkRepository:
         )
         if model is None:
             return False
+        # Public membership flags omit unreleased, rejected and former submissions.
+        exhibition_work = model.upload_exhibition_id is not None or await self._session.scalar(
+            text("""
+                select exists(select 1 from exhibition_submissions where work_id=:work)
+                    or exists(select 1 from exhibition_submission_history where work_id=:work)
+            """),
+            {"work": work_id},
+        )
+        if exhibition_work and not await self._exhibitions.allowed(owner_id, "exhibition_works.edit"):
+            raise ExhibitionError(403, "You do not have permission to edit exhibition works.")
         secondary = data.secondary_type_id
         if "secondary_type_id" not in data.model_fields_set and model.secondary_type_id != data.type_id:
             secondary = model.secondary_type_id
@@ -1059,8 +1070,6 @@ class SqlAlchemyWorkRepository:
             .with_for_update()
         )
         if path is not None:
-            from src.entities.dto.exhibitions import ExhibitionError
-
             protected = await self._session.scalar(
                 text(
                     "select not exists(select 1 from inkfig_internal.regular_work_ids where work_id=:work)"
