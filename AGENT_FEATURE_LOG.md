@@ -8044,3 +8044,72 @@ Let administrators restrict public posting and all exhibition submissions indepe
 ### Notes
 
 Unrelated main migration 047 for work type deletion was outside scope. The web build retains the large chunk warning.
+
+
+## 2026-12-15 - Staff artwork editing
+
+### Request
+
+Allow administrators to edit public and exhibition artwork details and supervisors to edit exhibition artwork details.
+
+### Changes
+
+- Reuse the metadata editor and apply separate current grants to edits of another artist's work.
+- Keep owner rules, media, artist, moderation status, approval, votes and deletion permissions unchanged.
+
+### Repositories
+
+- `inkfig-main-system` enforces scope in the update transaction and supplies migration 048.
+- `inkfig-user-FE` shares the editor across artwork, profile and exhibition menus.
+
+### Files
+
+- `migrations/20261215_048_staff_artwork_edits.sql` adds two permissions and five grants.
+- `src/infrastructure/repositories/work_repository.py`, `src/entities/repositories/works.py`, `src/app/services/work_service.py` implement metadata updates.
+- `tests/test_exhibition_work_edit.py`, `tests/test_work_service.py` cover default grants, cross-scope checks and owners.
+- `src/features/works/WorkEditDialog.tsx`, `src/features/works/workEditAccess.ts`, `src/features/works/ArtworkPage.tsx`, `src/features/profile/ProfilePage.tsx`, `src/styles.css` share the editor.
+- `src/features/exhibitions/ExhibitionWorkMenu.tsx`, `ExhibitionArtworkPopup.tsx`, `MyExhibitionSubmissionsPage.tsx` integrate review and gallery actions.
+- `tests/artwork-page.test.tsx`, `tests/artwork-image-protection.test.tsx`, `tests/foundation.test.mjs` cover web behavior and editor extraction.
+- Both repositories update `docs/agent/` and `docs/collaboration/tasks/INKFIG-STAFF-ARTWORK-EDITS-048.md`.
+
+### API
+
+- `PATCH /api/v1/works/{work_id}` keeps title, description, type_id, optional secondary_type_id and links, existing type and link validation, 204 on success, 401 for missing authentication, 403 for missing route or owner exhibition authorization, 404 for out-of-scope staff requests and 422 for invalid metadata.
+
+### Database
+
+- Migration: `20261215_048_staff_artwork_edits.sql`
+- Idempotent inserts in permissions and role_permissions. No column, index, constraint, foreign key, default or artwork backfill changes. Roll back clients and backend before revoking these new grants.
+
+### Permissions and scope
+
+- The existing works.upload route guard remains. The backend checks active, verified accounts and current role grants for non-owner updates.
+- Admin and System Administrator receive works.edit_any for published regular posts. Both plus Supervisor receive exhibition_works.edit_any for current pending or approved entries. Legacy and historical membership cannot use the regular grant.
+- Owners retain the existing exhibition_works.edit requirement on exhibition works. No user backend changes.
+
+### Frontend
+
+- Use Edit post from the three-dot menus in profiles, artwork details, gallery, leaderboard or reviewer controls. English and Arabic use the same form. Fetch missing details on demand, disable busy actions and show load or validation errors. Never copy private media URLs into the public detail cache.
+
+### Verification
+
+- [passed] mypy src tests, pytest -q (382 passed, 4 skipped), sam validate --lint, sam build, sam package
+- [passed] npm run build and npm test (126 Node and 632 Vitest tests)
+- [passed] Chrome with mock APIs for public admin and pending supervisor edits including two types.
+- [passed] Verified migration ledger and five database grants.
+- [passed] CloudFormation UPDATE_COMPLETE, both health endpoints returned 200, anonymous PATCH 401. Cloudflare build index-o6TcYXVo.js verified on live English and Arabic home, exhibition and administrator redirects with no page errors. Chrome also exercised the Arabic mobile review popup locally.
+- [not run] Signed-in production edits to actual artworks, to avoid changing content.
+
+### Deployment
+
+- Applied only main migration 048. Direct AWS SAM release and Cloudflare Workers deployment. No settings changes.
+
+### Git
+
+- Branch: `feat/staff-artwork-edits-1215` to `main`
+- Commit: `fa26c49`
+- Push: successful
+
+### Notes
+
+Existing sessions may need a new sign-in to display the grants. Unrelated migration 047 was pending and left untouched.
