@@ -199,3 +199,21 @@ def test_transfer_checks_video_and_every_required_watermarked_size() -> None:
         validate_links(refs, files)
     files.add((PRIVATE,"exhibition-media/x/previews/474.webp"))
     validate_links(refs, files)
+
+
+def test_transfer_refuses_missing_durable_moderation_files() -> None:
+    from scripts.private_exhibition_media import validate_links
+    refs = dict(avatars=[], shows=[], renders=[], works=[
+        dict(status="draft", pending_review=True, exhibition=False, bucket="works-review",
+             path="x.png", mime="image/png"),
+        dict(status="draft", pending_review=True, exhibition=False, bucket=PRIVATE,
+             path="r2-video/v.mp4", mime="video/mp4"),
+    ])
+    files = {("works-review", "x.png"), (PRIVATE, "uploads/r2-video/v.mp4")}
+    with pytest.raises(ValueError, match="moderation original"):
+        validate_links(refs, files)
+    files.add((PRIVATE, "content-review/r2-video/v.mp4"))
+    with pytest.raises(ValueError, match="moderation poster"):
+        validate_links(refs, files)
+    files.add((PRIVATE, "content-review/r2-video/v.mp4.poster.jpg"))
+    validate_links(refs, files)

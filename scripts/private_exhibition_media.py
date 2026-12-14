@@ -19,7 +19,9 @@ REQUIRED = "20261214_042_two_artwork_categories.sql"
 SCHEMA = Path(__file__).with_name("043_private_exhibition_media.sql")
 WORKS = """
 select work_id::text as id, storage_path as path, storage_bucket as bucket, mime_type as mime,
-       status, media, upload_exhibition_id is not null
+       status, media, exists(select 1 from public.work_content_reviews r
+           where r.work_id=w.work_id and r.scope='public' and r.status='pending') as pending_review,
+       upload_exhibition_id is not null
        or exists(select 1 from exhibition_submissions s where s.work_id=w.work_id)
        or exists(select 1 from exhibition_submission_history h where h.work_id=w.work_id) as exhibition
 from public.works w order by work_id
@@ -93,6 +95,15 @@ def validate_links(refs: Record, keys: set[tuple[str, str]]) -> None:
             if path:
                 check(("exhibition-banners", path) in keys, "Missing exhibition asset")
     for work in refs["works"]:
+        if work.get("pending_review"):
+            check(work["status"] == "draft" and not work["exhibition"], "Inconsistent pending moderation record")
+            path = work["path"]
+            bucket = PRIVATE if path.startswith("r2-video/") else "works-review"
+            check(work["bucket"] == bucket, "Unexpected moderation storage")
+            key = "content-review/" + path if bucket == PRIVATE else path
+            check((bucket, key) in keys, "Missing moderation original")
+            if work["mime"].startswith("video/"):
+                check((bucket, key + ".poster.jpg") in keys, "Missing moderation poster")
         if work["status"] != "published":
             continue
         path, bucket = work["path"], work["bucket"]
@@ -230,7 +241,7 @@ async def change_refs(db: Any, before: Record, after: Record) -> None:
     async with db.transaction():
         await db.execute("set local lock_timeout = '5s'")
         await db.execute("lock table works, exhibitions, exhibition_submissions, exhibition_submission_history, "
-                         "exhibition_media, user_profiles in share row exclusive mode")
+                         "exhibition_media, user_profiles, work_content_reviews in share row exclusive mode")
         check(await records(db) == before, "References changed. Keep the write freeze and reconcile.")
         for old, new in zip(before["works"], after["works"], strict=True):
             if old != new:
