@@ -7173,3 +7173,72 @@ Branch review only. No deployment or configuration changes. For a future authori
 ### Notes
 
 Seven video posters lack resized variants. Lambda investigation and the video duration plan are documented with the frontend handoff. No changes to the user backend.
+
+## 2026-12-14 - Defer main imports and document the future EC2 switch
+
+### Request
+
+Prioritize visible home artwork and start one personalized feed query early. Reduce startup overhead in both Lambda apps and document a future main API move. Branch review only.
+
+### Changes
+
+- R2 and notification client imports run on first use. The ASGI server is now a development dependency. EC2 is documented only.
+- No deployment, migration, data changes, storage changes or AWS configuration changes. Authentication, ranking and moderation rules are unchanged.
+
+### Repositories
+
+- `inkfig-user-FE` starts the initial request early and prioritizes home cards.
+- `inkfig-main-system` trims the Lambda build and records the EC2 plan.
+- `inkfig-user-system` trims the Lambda build and separates development dependencies.
+
+### Files
+
+- `requirements-dev.txt` Include the local ASGI runner.
+- `requirements.txt` Keep Uvicorn out of the deployment ZIP.
+- `src/infrastructure/integrations/notification_realtime.py` Load AWS client on demand.
+- `src/infrastructure/integrations/r2_video_storage.py` Defer signing and S3 imports to use.
+- `EC2_MIGRATION.md` Document the future switch and rollback.
+- `tests/test_lambda_startup.py` Smoke-test the Lambda health event in isolation.
+- `docs/collaboration/tasks/INKFIG-FEED-LAMBDA-022.md` records measurements and manual checks.
+- `docs/agent/PROJECT_STATE.md` links to the handoff.
+
+### API
+
+No API changes. GET /api/v1/feed still uses the existing cookie-aware request and pagination contract.
+
+### Database
+
+No migration required. No schema or data changes.
+
+### Permissions and scope
+
+Existing backend authentication, role and permission checks remain authoritative. Guest and signed-in viewers use distinct query keys. No new permissions.
+
+### Frontend
+
+Only plain homepage entry starts an early request. Filtered URLs continue using their scoped request. Card dimensions and controls remain mounted, with priority based on the number of columns. Existing retry, empty state, languages and navigation remain in place.
+
+### Verification
+
+- [passed] npm.cmd run build
+- [passed] npm.cmd test (126 Node and 577 Vitest)
+- [passed] python -B -m pytest -q -rs --tb=short -p no:cacheprovider (291 main, 157 user)
+- [not run] Two main opt-in database tests were skipped to avoid database access.
+- [passed] python -B -m mypy src tests (both services, separate local cache directories)
+- [passed] sam build (both services, separate before and after directories)
+- [passed] Six alternating mobile runs per version with one feed request each. Median LCP 4018 to 2438 ms.
+- [not run] AWS Init Duration after the change requires a separately authorized deployment.
+
+### Deployment
+
+No deployment requested or performed. No environment or migration steps for this change. Local development and CI use requirements-dev.txt. Keep the main migration checklist current. The user backend stays on Lambda.
+
+### Git
+
+- Branch: `perf/feed-lambda-1214`
+- Commit: `0662bb3`
+- Push: successful to feature branch only
+
+### Notes
+
+See the branch handoff for local startup timings and limits. Cold requests that need deferred clients can still incur first-use overhead.
