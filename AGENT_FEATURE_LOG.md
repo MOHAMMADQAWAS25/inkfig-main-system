@@ -7470,3 +7470,67 @@ Feature branch artwork-categories.
 
 ### Notes
 [Task handoff](docs/collaboration/tasks/INKFIG-ARTWORK-CATEGORIES-001.md).
+
+## 2026-12-14 - Private exhibition media and renewable previews
+
+### Request
+
+Protect unreleased and rejected media, keep exhibition originals private and renew expired watermarks. Prepare and test on a branch only.
+
+### Changes
+
+- Exclude legacy submission history from regular posts and require approved, started, unblocked exhibition release. Remove original fallback. Store exhibition photos, variants, video and posters privately. Add verified backup, staged transfer, archive and CDN invalidation.
+- Keep cached approved regular works, regular rejection deletion, existing permissions and after-end visibility unchanged.
+
+### Repositories
+
+- `inkfig-main-system` enforces storage, signing, archival and visibility.
+- `inkfig-user-FE` renews links in the existing views.
+
+### Files
+
+- `src/app/services/work_service.py`, work ports, routes and dependencies handle private uploads, owner downloads and removal.
+- `src/infrastructure/repositories/exhibition_media.py`, exhibition, work and related repositories select authorized media.
+- `src/infrastructure/integrations/supabase_storage.py`, `r2_video_storage.py` and `exhibition_media_worker.py` handle private objects, signing, watermarked previews and purging.
+- `scripts/backup_exhibition_media.py`, `private_exhibition_media.py`, `hide_regular_work.py`, related backfills, `template.yaml`, `.github/workflows/deploy.yml`, `EC2_MIGRATION.md` and `docs/PRIVATE_MEDIA.md` cover operations.
+- `tests/test_private_media.py` and related contract tests verify behavior.
+
+### API
+
+- `GET /api/v1/works/{work_id}` uses optional exhibition_id. Public list and detail media are marked only for released exhibitions. Missing renders give no original.
+- `GET /api/v1/exhibitions/{exhibition_id}/submissions/{submission_id}/artwork` uses scope mine or manage. No privilege escalation on renewal.
+- `POST /api/v1/works/uploads` and `POST /api/v1/works/{work_id}/publish` preserve exhibition context. `DELETE /api/v1/works/{work_id}` and moderator deletion protect exhibition entries and fail on unverified regular archival. No new public routes.
+
+### Database
+
+- Migration: `20261214_042_private_exhibition_media.sql` (not run). Adds a history work_id index and regular_work_ids view. Replaces visible_works predicate. No new columns, defaults or foreign keys. Separate manual copy, verification, switch and revocation. Keep private references on recovery.
+
+### Permissions and scope
+
+- Backend validates ownership, works.upload, works.delete_any, exhibitions.participate, exhibitions.manage and reports.manage for the applicable actions. Visitors get released watermarks only. No new role grants.
+
+### Frontend
+
+- Feed, profile, detail, exhibition gallery, leaderboard, submissions and report previews renew on failure. Private access denial retains the unavailable state. No new routes or localization changes.
+
+### Verification
+
+- [passed] python -m pytest -q -rs (318 passed, 2 optional DB checks skipped)
+- [passed] python -m mypy src tests scripts/hide_regular_work.py
+- [passed] sam validate and sam build
+- [passed] Read-only visibility comparison, video range and decode checks, verified 117-file local snapshot.
+- [not run] Live cutover, expiry and purge tests require approval and supported cache controls.
+
+### Deployment
+
+- No release authorized. After prerequisites, web then main backend. Main pushes run workflows including pending backend migrations. Set CLOUDFLARE_ZONE_ID and CF_MEDIA_PURGE_TOKEN before release. Private transfer requires separate operator steps.
+
+### Git
+
+- Branch: `security/exhibition-media-1214`
+- Commit: `03402fe`
+- Push: successful
+
+### Notes
+
+Supabase Free lacks manual purge. R2 lifecycle still needs confirmation. Keep the release paused. See INKFIG-MEDIA-PRIVACY-042.

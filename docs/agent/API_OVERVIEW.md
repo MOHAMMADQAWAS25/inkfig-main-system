@@ -48,3 +48,5 @@ Keep401/403, scoped404, conflict409, validation422 and storage/provider503 disti
 Do not replace backend errors with invented client schemas. JWT/WebSocket/notification
 contracts are shared with user-system; REST remains canonical after invalidations.
 - Root /health and prefixed /health are infrastructure checks, not DB-feature certification.
+
+- 2026-12-14 branch only [INKFIG-MEDIA-PRIVACY-042](../collaboration/tasks/INKFIG-MEDIA-PRIVACY-042.md). Renew public media via GET /works/{id} with the original exhibition_id if present. Keep mine/manage scope on the private submission artwork endpoint.

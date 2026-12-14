@@ -42,3 +42,5 @@ See [migrations](../../migrations), [DTOs](../../src/entities/dto).
   Delete event: banner/membership/ratings, preserve artists' original work.
 - DB transactions do not make external storage deletion transactional; retain retry/error semantics.
 - API approval/withdrawal/reporter restriction/global ban are different concepts.
+
+- 2026-12-14 branch only [INKFIG-MEDIA-PRIVACY-042](../collaboration/tasks/INKFIG-MEDIA-PRIVACY-042.md). 042 separates regular_work_ids from all submission and history links. Exhibition release requires approval, no block and start time. Original media remains private.

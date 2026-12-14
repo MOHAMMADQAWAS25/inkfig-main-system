@@ -45,3 +45,5 @@ Updated: 2026-11-15. [API](API_OVERVIEW.md), [exhibitions](../exhibitions.md).
 ## Cross-service recovery
 User JWT/refresh/notification tickets belong to user-system. Main emits signals after
 commits; socket delivery failure must not undo saved decisions. REST/open/reconnect recovers.
+
+- 2026-12-14 branch only [INKFIG-MEDIA-PRIVACY-042](../collaboration/tasks/INKFIG-MEDIA-PRIVACY-042.md). Owners and reviewers request 60-second private previews. Visitors receive 300-second marked links after release. Regular removal requires verified archive and purge.

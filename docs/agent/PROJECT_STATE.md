@@ -4,6 +4,8 @@ Start with [instructions](../../AGENTS.md) and [active handoff](../collaboration
 
 ## Latest operational checkpoint
 
+2026-12-14 [Private media](../collaboration/tasks/INKFIG-MEDIA-PRIVACY-042.md) on security/exhibition-media-1214. Branch only. Release blocked on Supabase purge and R2 retention checks. No migration or deploy.
+
 2026-12-14 [Stored video duration](../collaboration/tasks/INKFIG-VIDEO-DURATION-029.md) on perf/video-duration-1214. Reviewed locally and pushed for approval. Main backend migration 040 required before release. Duration backfill manual. No merge or deployment.
 
 2026-12-14 direct release of 0406aa0 from perf/feed-lambda-1214. Main API and exhibition media worker released directly from the PC. Includes deferred SDK imports, preview sizes and authenticated review thumbnails. sam build, two Lambda SHA-256 and status checks and GET /health (HTTP 200, production).

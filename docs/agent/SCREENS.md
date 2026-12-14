@@ -13,3 +13,5 @@ No UI is rendered by this repository. Implementation is in
 - Leaderboard: counted-vote ranking, category filtering, pages and no-vote empty state.
 - Error/empty/loading/localization/responsive rendering belongs to frontend, not API mocks.
 - Reports/admin-user UI depends on user-system, not a main-system reports endpoint.
+
+- 2026-12-14 branch only [INKFIG-MEDIA-PRIVACY-042](../collaboration/tasks/INKFIG-MEDIA-PRIVACY-042.md). Feed, profile, exhibition, review and detail media renew failed signed URLs without list polling. Keep original access context and responsive sizes.

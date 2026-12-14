@@ -33,3 +33,5 @@ Updated: 2026-11-15. Current source wins over old feature-log implementation not
 - 2026-11-15 owner workflow: independent checkouts, approved direct-main, bounded memory,
   issue/task claims, explicit manual operational approval. Supersedes full-log rereads,
   not append-only preservation. [Workflow](../collaboration/WORKFLOW.md).
+
+- 2026-12-14 branch only [INKFIG-MEDIA-PRIVACY-042](../collaboration/tasks/INKFIG-MEDIA-PRIVACY-042.md). Never substitute an exhibition original for a missing watermark. Verify private copies before revocation. Supabase Free blocks manual CDN purge.
