@@ -3,8 +3,6 @@ import json
 import logging
 from uuid import UUID
 
-import boto3  # type: ignore[import-untyped]
-from botocore.exceptions import ClientError  # type: ignore[import-untyped]
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -28,6 +26,9 @@ async def publish_exhibitions_changed(session: AsyncSession, exhibition_id: UUID
     """))).scalars().all()
     if not connections:
         return
+    import boto3  # type: ignore[import-untyped]
+    from botocore.exceptions import ClientError  # type: ignore[import-untyped]
+
     client = boto3.client("apigatewaymanagementapi", endpoint_url=endpoint)
     payload = json.dumps({"type": "exhibitions.changed", "exhibition_id": str(exhibition_id)}).encode()
     stale = []
@@ -85,6 +86,9 @@ async def publish_notifications_changed(session: AsyncSession, user_id: UUID) ->
     )
     if not connections:
         return
+    import boto3  # type: ignore[import-untyped]
+    from botocore.exceptions import ClientError  # type: ignore[import-untyped]
+
     client = boto3.client("apigatewaymanagementapi", endpoint_url=endpoint)
     stale: list[str] = []
     payload = json.dumps({"type": "notifications.changed"}).encode()

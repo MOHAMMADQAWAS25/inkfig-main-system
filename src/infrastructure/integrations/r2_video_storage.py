@@ -5,11 +5,6 @@ from io import BytesIO
 from typing import Any
 from urllib.parse import quote
 
-import boto3  # type: ignore[import-not-found,import-untyped]
-from botocore.auth import S3SigV4QueryAuth  # type: ignore[import-not-found,import-untyped]
-from botocore.awsrequest import AWSRequest  # type: ignore[import-not-found,import-untyped]
-from botocore.credentials import Credentials  # type: ignore[import-not-found,import-untyped]
-from botocore.config import Config  # type: ignore[import-not-found,import-untyped]
 from botocore.exceptions import BotoCoreError, ClientError  # type: ignore[import-not-found,import-untyped]
 from PIL import Image
 
@@ -26,6 +21,10 @@ STAGING_BUCKET = "inkfig-video-staging"
 
 
 def _sign_exhibition_preview(settings: Settings, key: str, now: datetime) -> str:
+    from botocore.auth import S3SigV4QueryAuth  # type: ignore[import-not-found,import-untyped]
+    from botocore.awsrequest import AWSRequest  # type: ignore[import-not-found,import-untyped]
+    from botocore.credentials import Credentials  # type: ignore[import-not-found,import-untyped]
+
     # Give all API instances the same URL for a key within each signing window.
     signing_time = now.replace(minute=now.minute // 15 * 15, second=0, microsecond=0)
     url = (
@@ -62,6 +61,9 @@ class R2VideoWorkStorage(SupabaseWorkStorage):
         self._settings = settings
 
     def _client(self) -> Any:
+        import boto3  # type: ignore[import-not-found,import-untyped]
+        from botocore.config import Config  # type: ignore[import-not-found,import-untyped]
+
         settings = self._settings
         return boto3.client(
             "s3", endpoint_url=f"https://{settings.r2_account_id}.r2.cloudflarestorage.com",

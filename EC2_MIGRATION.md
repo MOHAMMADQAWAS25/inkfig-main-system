@@ -1,0 +1,45 @@
+# Main API migration checklist
+
+**Planning only · 2026-12-14.** Keep both APIs on Lambda until the owner authorizes a switch. This checklist covers the main API only. The user API, its authentication and avatar jobs, and its WebSocket gateway remain on AWS Lambda/API Gateway. Maintain this file whenever a dependency, route, worker, setting, limit or release step changes.
+
+## Current entry points and triggers
+
+- `template.yaml` maps HTTP API root and proxy routes, plus GET /api/v1/feed, to `src.lambda_handler.handler` (Mangum, lifespan disabled). The main API is Python 3.12 x86_64 with 512 MB and a 30-second timeout. Preserve the external routes, prefix, forwarded scheme, TLS, Cookie and Authorization headers and OPTIONS handling.
+- On EC2 run the existing ASGI app `src.main:app` under a supervised server behind TLS termination. Install runtime requirements plus the compatible pinned Uvicorn server from requirements-dev.txt, excluding test tools. Verify PyAV codecs, Pillow, Arabic reshaping, bidi, bundled fonts, writable temporary space and outbound connectivity on the target Linux architecture. Do not run Mangum as the ASGI server.
+- The separate `ExhibitionMediaWorker` Lambda runs every minute, with 2,048 MB and 105 seconds available. Its `src.infrastructure.integrations.exhibition_media_worker.run_worker` processes at most one eligible job per invocation, with a PostgreSQL advisory transaction lock, retry state, stale object cleanup and R2 watermark/preview writes. Check queue age, memory, temporary space and retries separately from API latency.
+- Safest first cutover keeps the scheduled Lambda running unchanged. If later moving the worker too, install a separate supervised one-shot timer invoking that async function in its own process. Verify the lock, limit, retries, shutdown and pending-video processing. Pause the original schedule and drain its in-flight work before enabling the replacement. Never start a timer in every web worker. Do not schedule migrations or media backfills as startup tasks.
+
+## Configuration inventory
+
+Supply values securely per environment. The following are names only. Reconcile against `src/infrastructure/config/settings.py`, `template.yaml` and the web build workflow before cutover.
+
+| Purpose | Names |
+|---|---|
+| App and browser | APP_NAME, ENVIRONMENT, API_PREFIX, CORS_ORIGINS |
+| Authentication shared with the user API | JWT_SECRET, JWT_ISSUER, ACCESS_COOKIE_NAME |
+| PostgreSQL and Supabase Storage | DATABASE_URL, SUPABASE_URL, SUPABASE_SECRET_KEY, WORKS_BUCKET |
+| Cloudflare R2 | R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_MEDIA_BASE_URL |
+| Voyage | VOYAGE_SECRET_ID, VOYAGE_API_KEY, VOYAGE_MODEL, VOYAGE_EMBEDDING_DIMENSION, VOYAGE_MIN_SIMILARITY |
+| WebSocket delivery | WEBSOCKET_MANAGEMENT_ENDPOINT |
+| SDK region for EC2 | AWS_DEFAULT_REGION |
+| Web build | VITE_MAIN_API_BASE_URL, VITE_USER_API_BASE_URL |
+
+- Prefer the existing secret lookup over distributing a raw Voyage key. Do not copy Lambda runtime credentials. Leave AWS_LAMBDA_FUNCTION_NAME unset on EC2. In `src/infrastructure/db/postgres/session.py` Lambda uses NullPool and other environments use a pre-ping pool. Size the combined connection budget across web processes and the worker against the Supabase pooler. Keep engines and sessions local to the correct process and event loop.
+- Stage and published R2 bucket names are currently constants in `work_video_rules.py` and `r2_video_storage.py`. Verify both mappings and scoped object permissions. Externalize the names together only if target buckets differ. Preserve signed URL expiry, watermark selection, storage CORS and private media behavior.
+
+## Access, limits and operations
+
+- Replace Lambda execution-role permissions with a least-privilege EC2 instance profile. Mirror secretsmanager:GetSecretValue for the main Voyage secret, rekognition:DetectModerationLabels in the intended region and execute-api:ManageConnections scoped to the user WebSocket API and stage for POST to connections. Scope log/metric publishing separately if needed. Use managed instance credentials and restrict inbound traffic to the proxy/load balancer. Check outbound TLS/DNS, database connectivity, Supabase, R2, Voyage and AWS service endpoints. Do not move the user gateway.
+- Preserve the configured feed throttle of 20 requests per second with burst 40 at the edge or gateway. Inventory any additional effective gateway quotas before bypassing it. Preserve pagination (default 20, maximum 50 for GET /feed), authentication, moderation, role checks and error codes. Keep the signed upload flow. Validate request body limits at proxy and application layers, including any encoded payload overhead. Current work and banner declarations allow up to 10 MiB, videos 6 MiB and 1–20 seconds, video posters 512 KiB. These are media limits, not a universal HTTP body limit.
+- Align application, proxy, load balancer and client timeouts. Check the current 30-second API budget against Voyage calls (30-second HTTPX timeout), R2, Supabase and moderation retries. Keep long-running work isolated. Avoid blind retries of mutating requests.
+- Allow only the intended frontend origins with credentials. Confirm SameSite, domain and Secure cookie behavior across both APIs and test preflight. Keep the current main API hostname and path if possible, with a valid regional certificate and reversible DNS or routing change. If the endpoint changes, update VITE_MAIN_API_BASE_URL and rebuild the web client. Leave VITE_USER_API_BASE_URL alone.
+- Apply gzip or Brotli at one proxy layer for eligible text and JSON with correct Vary handling. Preserve private/no-store, Vary on Cookie and Authorization, byte ranges and already compressed media. Never shared-cache personalized feed responses.
+- Use a service manager with restart on failure, bounded backoff, startup on boot, health checks and graceful connection draining. Set log rotation and metrics for CPU, memory, connections, p95, errors, worker backlog and restarts. Redact tokens and signed URLs. Validate restart and instance replacement before traffic.
+- Split future main releases from the current GitHub Actions SAM deployment. Review the existing migration and media backfill steps separately, keep a single migration owner and avoid automatic replays. Retain the pinned Lambda release and stack for rollback.
+
+## Verification and rollback
+
+1. In isolation run tests, mypy and a Linux ASGI smoke test. Check /health and /api/v1/health. Health returns app status only, so separately verify database access, a guest feed and a personalized feed with valid and expired cookies.
+2. Verify search, pagination, saved/liked state, role restrictions, WebSocket notifications, signed access, moderation, exhibition previews and video playback. Test writes only with authorized staging data. Exercise failure and retry paths, peak concurrency, restart and the worker lock.
+3. Before cutover record current DNS target, TTL, gateway mapping, web configuration, release IDs and scheduler state. Compare latency, error rate, resource usage and DB connections with Lambda. Agree rollback criteria and perform a small canary before increasing traffic.
+4. To revert, reroute to the retained Lambda gateway, restore the previous web endpoint/build if changed, and drain EC2. If the worker moved, stop its timer and drain before resuming the Lambda schedule. Verify both health paths, authenticated feed, CORS, uploads and queue progress. Preserve shared data and objects. No schema change is required by this plan.
