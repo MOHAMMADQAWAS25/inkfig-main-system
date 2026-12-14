@@ -1,5 +1,7 @@
 # Main API overview
 
+2026-12-14 — GET /api/v1/exhibitions/{id}/submissions accepts current and my_history scopes with cursor and status. First pages include unfiltered current and history counts. Both require exhibitions.participate and filter by authenticated owner.
+
 2026-12-14 (046) Owner or manager reads GET /exhibitions/{eid}/submissions/{sid}/attempts?scope=mine|manage. POST /exhibitions/{eid}/submissions/{sid}/resubmit accepts work metadata for retained private media. Replacement uploads send resubmitted_from_id to POST /works/uploads.
 
 2026-12-14 [Exhibition edits](../collaboration/tasks/INKFIG-EXHIBITION-EDIT-044.md) - PATCH /api/v1/works/{work_id} requires works.upload and ownership. Exhibition uploads, legacy submissions and historical entries also require exhibition_works.edit. Missing extra permission returns 403.

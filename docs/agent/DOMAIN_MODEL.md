@@ -1,5 +1,7 @@
 # Main domain model
 
+2026-12-14 — Count history by decision ID. The same submission can have multiple decisions. A pending withdrawal stays in current until decided.
+
 2026-12-14 (046) Migration 046 links each new pending attempt to its rejected predecessor. Only one immediate child can exist. Removing a pending child releases its slot.
 
 2026-12-14 Migration 045 adds a nullable cleanup_prefix to exhibition_media for unfinished or retired private derivatives. retry_at serves as a 3-minute processing lease.

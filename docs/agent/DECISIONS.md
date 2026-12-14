@@ -1,5 +1,7 @@
 # Main-system decisions
 
+2026-12-14 — Reuse the decision log with a participant filter. Keep mine and manager scopes compatible. Participant history excludes reviewer identities.
+
 2026-12-14 (046) Independent private R2 objects keep rejection history readable and isolate cleanup. Retained bytes reuse analysis and reopen any exhibition content flag. Replacements use normal screening.
 
 2026-12-14 [Watermarks](../collaboration/tasks/INKFIG-WATERMARK-SQS-045.md) use Standard SQS with a configurable concurrency cap of five. EventBridge reconciles missed jobs every 15 minutes.

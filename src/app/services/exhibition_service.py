@@ -146,17 +146,31 @@ class ExhibitionService:
         cursor: int,
         status: str | None = None,
     ) -> SubmissionPage:
-        if scope in ("manage", "history", "withdrawals"):
+        reviewer = scope in ("manage", "history", "withdrawals")
+        if reviewer:
             await self.authorize(actor, "exhibitions.manage")
-        elif scope == "mine":
-            await self.authorize(actor, "exhibitions.participate")
+        elif scope in ("mine", "current", "my_history"):
+            actor = await self.authorize(actor, "exhibitions.participate")
+        elif scope != "public":
+            raise ExhibitionError(422, "Unknown submission list.")
+        if scope == "current" and status not in (None, "pending", "approved", "withdrawal_pending"):
+            raise ExhibitionError(422, "Select a current submission status.")
+        if scope == "my_history" and status not in (
+            None, "submission_approved", "submission_rejected", "withdrawal_approved",
+            "withdrawal_rejected", "work_removed",
+        ):
+            raise ExhibitionError(422, "Select a submission decision.")
         await self.repository.get(exhibition_id)
         rows = await self.repository.submissions(
             exhibition_id, actor, scope, limit + 1, cursor, status
         )
+        counts = None
+        if cursor == 0 and reviewer:
+            counts = await self.repository.review_counts(exhibition_id)
+        elif cursor == 0 and scope in ("current", "my_history") and actor is not None:
+            counts = await self.repository.participant_counts(exhibition_id, actor)
         return SubmissionPage(
-            counts=await self.repository.review_counts(exhibition_id)
-            if scope in ("manage", "history", "withdrawals") and cursor == 0 else None,
+            counts=counts,
             items=rows[:limit],
             next_cursor=cursor + limit if len(rows) > limit else None,
         )

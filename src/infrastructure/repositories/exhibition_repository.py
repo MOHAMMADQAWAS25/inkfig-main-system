@@ -424,6 +424,18 @@ class SqlAlchemyExhibitionRepository:
             raise ExhibitionError(409, "Start a new upload from the exhibition to participate.")
         return submission
 
+    async def participant_counts(self, exhibition_id: UUID, owner: UUID) -> dict[str, int]:
+        row = (await self.session.execute(text("""
+            select count(*) as current,
+                   (select count(*) from exhibition_submission_history h
+                    where h.exhibition_id=:id and h.participant_id=:owner) as history
+            from exhibition_submissions s join works w on w.work_id=s.work_id
+            join user_accounts a on a.user_id=s.user_id
+            where s.exhibition_id=:id and s.user_id=:owner and s.status in ('pending','approved')
+              and a.account_status='active' and w.status='published'
+        """), {"id": exhibition_id, "owner": owner})).one()
+        return dict(row._mapping)
+
     async def review_counts(self, exhibition_id: UUID) -> dict[str, int]:
         row = (await self.session.execute(text("""
             select count(*) filter(where s.status='pending') pending,
@@ -484,6 +496,10 @@ class SqlAlchemyExhibitionRepository:
         works = "inkfig_internal.visible_works" if scope == "public" else "public.works"
         sort = "s.created_at desc,s.submission_id desc"
         filter_field = "s.status"
+        history = scope in ("history", "my_history")
+        if scope == "current":
+            condition = "s.user_id=cast(:viewer as uuid) and s.status in ('pending','approved')"
+            filter_field = "(case when s.status='approved' and s.withdrawal_status='pending' then 'withdrawal_pending' else s.status end)"
         if scope == "withdrawals":
             condition = "s.status='approved' and s.withdrawal_status='pending'"
             sort = "s.withdrawal_requested_at desc,s.submission_id desc"
@@ -506,10 +522,12 @@ class SqlAlchemyExhibitionRepository:
                   and h.action='withdrawal_approved'
                   and not exists(select 1 from exhibition_submissions x where x.submission_id=h.submission_id)
             )"""
-        if scope == "history":
-            source = """(
+        if history:
+            # Scope before ordering and pagination. A decision always has its own
+            # date and reasons, even when the submission was later removed.
+            source = f"""(
                 select h.history_id,h.action,h.created_at,h.submission_id,h.exhibition_id,h.work_id,
-                       h.participant_id user_id,actor.full_name actor_name,h.work_title,
+                       h.participant_id user_id,{"actor.full_name" if scope == "history" else "null::text"} actor_name,h.work_title,
                        coalesce(current_entry.status,'removed') status,
                        case when h.action='submission_rejected' then h.reason end rejection_reason,
                        case when h.action='work_removed' then h.reason end removal_reason,
@@ -517,21 +535,22 @@ class SqlAlchemyExhibitionRepository:
                        case when h.action='withdrawal_rejected' then 'rejected' end withdrawal_status,
                        case when h.action like 'withdrawal_%' then h.reason end withdrawal_review_reason
                 from exhibition_submission_history h
-                left join user_profiles actor on actor.user_id=h.actor_id
+                {"left join user_profiles actor on actor.user_id=h.actor_id" if scope == "history" else ""}
                 left join exhibition_submissions current_entry on current_entry.submission_id=h.submission_id
                 where h.exhibition_id=:id
+                  {"and h.participant_id=cast(:viewer as uuid)" if scope == "my_history" else ""}
             )"""
             sort = "s.created_at desc,s.history_id desc"
             filter_field = "s.action"
         # Keep the decision readable if separate site-wide moderation later
         # deletes the artwork. Only active, published media can be previewed.
-        join = "left join" if scope == "history" else "join"
+        join = "left join" if history else "join"
         rows = (
             (
                 await self.session.execute(
                     text(f"""
             select s.*,w.title,w.description,w.storage_path,w.storage_bucket,w.media,w.video_duration_ms,w.upload_exhibition_id,t.name_en type_name_en,t.name_ar type_name_ar,p.full_name artist_name,
-                   {"lineage.resubmitted_from_id, coalesce(lineage.attempt_number,1) attempt_number, child.submission_id next_submission_id," if scope in ("mine","history") else ""}
+                   {"lineage.resubmitted_from_id, coalesce(lineage.attempt_number,1) attempt_number, child.submission_id next_submission_id," if scope == "mine" or history else ""}
                    a.account_status as participant_status,
                    case when s.status='removed' then '{{}}'::jsonb
                         else {rating_state_sql()} end as rating,
@@ -541,7 +560,7 @@ class SqlAlchemyExhibitionRepository:
                    {"exists(select 1 from public.work_content_reviews r where r.work_id=s.work_id and r.scope='exhibition' and r.status='pending')" if scope == "manage" else "false"} as possible_explicit_content,
                    {"(select video_timestamp_ms from public.work_content_reviews r where r.work_id=s.work_id and r.scope='exhibition' and r.status='pending')" if scope == "manage" else "null"} as content_flag_timestamp_ms
                    from {source} s
-            {"left join exhibition_submissions lineage on lineage.submission_id=s.submission_id left join exhibition_submissions child on child.resubmitted_from_id=lineage.submission_id" if scope in ("mine","history") else ""}
+            {"left join exhibition_submissions lineage on lineage.submission_id=s.submission_id left join exhibition_submissions child on child.resubmitted_from_id=lineage.submission_id" if scope == "mine" or history else ""}
             {join} {works} w on w.work_id=s.work_id and w.status='published'
             {join} user_profiles p on p.user_id=s.user_id
             {join} work_types t on t.type_id=w.type_id
@@ -549,7 +568,7 @@ class SqlAlchemyExhibitionRepository:
             {join} user_accounts owner on owner.user_id=w.owner_user_id
             join exhibitions e on e.exhibition_id=s.exhibition_id
             where s.exhibition_id=:id and {condition}
-            {"and a.account_status='active'" if scope != "history" else ""}
+            {"and a.account_status='active'" if not history else ""}
             and (cast(:status as text) is null or {filter_field}=:status)
             {"and not exists(select 1 from exhibition_blocks b where b.exhibition_id=s.exhibition_id and b.user_id=s.user_id)" if scope == "public" else ""}
             order by {sort} limit :limit offset :cursor
@@ -581,11 +600,18 @@ class SqlAlchemyExhibitionRepository:
                     "withdrawal_review_reason",
                 ):
                     data[key] = None
-            if scope == "history":
+            if history:
                 data["title"] = data.pop("work_title")
                 for key in ("description", "artist_name", "type_name_en", "type_name_ar"):
                     data[key] = data[key] or ""
-            available = bool(row["storage_path"]) and (scope != "history" or data.get("participant_status") == "active")
+            if scope == "my_history":
+                data["status"] = {
+                    "submission_approved": "approved", "submission_rejected": "rejected",
+                    "withdrawal_approved": "deleted", "withdrawal_rejected": "approved",
+                    "work_removed": "deleted",
+                }[row["action"]]
+                data["archived_preview"] = data["status"] == "deleted"
+            available = bool(row["storage_path"]) and (not history or data.get("participant_status") == "active")
             if not available:
                 data["description"] = ""
             media: dict[str, Any] = private.get(row["storage_path"]) or delivery_media(self.works, row["storage_path"], row.get("watermark_prefix"), row.get("media")) if available else {
