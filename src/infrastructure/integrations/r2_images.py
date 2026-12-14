@@ -107,6 +107,32 @@ class R2ImageStorage(R2VideoWorkStorage):
         return ([key] if image == key else [key, image]) + [v["Key"] for v in listing.get("Contents", [])
                         if re.fullmatch(re.escape(image) + r"[.]feed-[0-9]+[.]webp", v["Key"])]
 
+    async def clone_exhibition(self, source: str, destination: str) -> list[str]:
+        """Only copy permanent private objects. Never copy a presigned upload or public rendition."""
+        prefix = "exhibition-originals/" if source.startswith(R2_VIDEO_PREFIX) else "private/images/"
+
+        def clone() -> list[str]:
+            copied: list[str] = []
+            try:
+                for key in self._paths(PRIVATE, prefix + source):
+                    target = prefix + destination + key[len(prefix + source):]
+                    self.objects.client.copy_object(
+                        Bucket=PRIVATE, Key=target, CopySource={"Bucket": PRIVATE, "Key": key},
+                        MetadataDirective="COPY",
+                    )
+                    copied.append(target)
+                return copied
+            except Exception as error:
+                for target in copied:
+                    self.objects.delete(PRIVATE, target)
+                raise StorageUploadError from error
+
+        return await asyncio.to_thread(clone)
+
+    async def discard_clone(self, keys: list[str]) -> None:
+        for key in keys:
+            await asyncio.to_thread(self.objects.delete, PRIVATE, key)
+
     async def delete_object(self, path: str) -> None:
         if path.startswith(R2_VIDEO_PREFIX):
             await super().delete_object(path)

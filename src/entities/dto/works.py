@@ -62,6 +62,8 @@ class WorkUploadState:
     exhibition_id: UUID | None = None
     content_pending: bool = False
     mime_type: str | None = None
+    compare_source_path: str | None = None
+    resubmitted_from_id: UUID | None = None
 
 
 class WorkCategorySelection(BaseModel):
@@ -76,6 +78,14 @@ class WorkCategorySelection(BaseModel):
 
 
 class CreateWorkUploadRequest(WorkCategorySelection):
+    resubmitted_from_id: UUID | None = None
+
+    @model_validator(mode="after")
+    def require_exhibition_for_retry(self) -> "CreateWorkUploadRequest":
+        if self.resubmitted_from_id and not self.exhibition_id:
+            raise ValueError("A resubmission requires an exhibition.")
+        return self
+
     exhibition_id: UUID | None = None
     title: str = Field(min_length=3, max_length=60)
     description: str = Field(default="", max_length=1000)

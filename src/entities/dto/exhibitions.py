@@ -132,7 +132,23 @@ class DuplicateMatch(BaseModel):
     similarity: float = Field(ge=0.80, le=1)
 
 
+class SubmissionAttempt(BaseModel):
+    submission_id: UUID
+    attempt_number: int
+    status: str
+    rejection_reason: str | None
+    reviewer_name: str | None
+    reviewed_at: datetime | None
+    created_at: datetime
+    media_replaced: bool
+    resubmitted_from_id: UUID | None
+    next_submission_id: UUID | None
+
+
 class Submission(BaseModel):
+    attempt_number: int = Field(default=1, exclude_if=lambda value: value == 1)
+    resubmitted_from_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
+    next_submission_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     history_id: int | None = Field(default=None, exclude_if=lambda value: value is None)
     action: str | None = Field(default=None, exclude_if=lambda value: value is None)
     actor_name: str | None = Field(default=None, exclude_if=lambda value: value is None)

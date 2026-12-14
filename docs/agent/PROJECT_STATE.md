@@ -4,6 +4,8 @@ Start with [instructions](../../AGENTS.md) and [active handoff](../collaboration
 
 ## Latest operational checkpoint
 
+2026-12-14 [Exhibition resubmission](../collaboration/tasks/INKFIG-EXHIBITION-RESUBMIT-046.md) requires main migration 046 before API and web. Rejections retain their original media and decision.
+
 2026-12-14 [Watermark SQS](../collaboration/tasks/INKFIG-WATERMARK-SQS-045.md) requires migration 045, the main SAM stack and no frontend changes.
 
 2026-12-14 [Exhibition edits](../collaboration/tasks/INKFIG-EXHIBITION-EDIT-044.md) live. Migration 044 enables own metadata edits for supervisor, admin and system_administrator. Existing R2 settings unchanged.

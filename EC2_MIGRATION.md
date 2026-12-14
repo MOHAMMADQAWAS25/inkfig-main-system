@@ -1,5 +1,7 @@
 # Main API migration checklist
 
+Exhibition retries (046) require the existing private R2 read, write, list and cleanup access, including server-side copies for originals, posters and sizes. Keep the existing queue consumer. Verify retries retain content warnings and private media. No new environment variables or worker triggers.
+
 **Planning only · 2026-12-14.** Keep both APIs on Lambda until the owner authorizes a switch. This checklist covers the main API only. The user API, its authentication and avatar jobs, and its WebSocket gateway remain on AWS Lambda/API Gateway. Maintain this file whenever a dependency, route, worker, setting, limit or release step changes.
 
 ## Current entry points and triggers

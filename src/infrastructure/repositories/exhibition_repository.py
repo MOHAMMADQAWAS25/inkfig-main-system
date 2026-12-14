@@ -10,6 +10,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.infrastructure.repositories.exhibition_rating_sql import rating_state_sql
 
 from src.entities.dto.media import ImageSize
+from src.entities.dto.works import UpdateWorkRequest
+from src.entities.dto.exhibitions import SubmissionAttempt
+from src.infrastructure.repositories import resubmissions
 from src.entities.dto.exhibitions import (
     Exhibition,
     ExhibitionError,
@@ -354,8 +357,61 @@ class SqlAlchemyExhibitionRepository:
             )
         await self.check_capacity(exhibition_id, user_id)
 
-    async def stage_upload_submission(self, exhibition_id: UUID, user_id: UUID, work_id: UUID) -> UUID:
+    async def attempts(self, exhibition: UUID, source: UUID, owner: UUID | None) -> list[SubmissionAttempt]:
+        return await resubmissions.attempts(self, exhibition, source, owner)
+
+    async def resubmit(self, exhibition: UUID, source: UUID, owner: UUID, data: UpdateWorkRequest) -> UUID:
+        return await resubmissions.reuse_media(self, exhibition, source, owner, data)
+
+    async def require_rejected(self, exhibition: UUID, user: UUID, source: UUID) -> RowMapping:
+        if not await self.allowed(user, "works.upload"):
+            raise ExhibitionError(403, "You do not have permission to perform this action.")
+        row = (await self.session.execute(text("""
+            select s.status,s.attempt_number,w.work_id,w.storage_path,w.storage_bucket,w.media,
+                   exists(select 1 from exhibition_submissions c where c.resubmitted_from_id=s.submission_id) superseded
+            from exhibition_submissions s join works w on w.work_id=s.work_id and w.owner_user_id=s.user_id
+            where s.submission_id=:sid and s.exhibition_id=:eid and s.user_id=:uid and w.status='published'
+            for update of s, w
+        """), {"sid": source, "eid": exhibition, "uid": user})).mappings().first()
+        if row is None:
+            raise ExhibitionError(404, "Submission not found.")
+        if row["status"] != "rejected" or row["superseded"]:
+            raise ExhibitionError(409, "Only the latest rejected attempt can be resubmitted.")
+        return row
+
+    async def metadata_changed(self, previous: UUID, current: UUID) -> bool:
+        return bool(await self.session.scalar(text("""
+            with info as (
+                select w.work_id, trim(w.title) title, trim(coalesce(w.description,'')) description,
+                       w.type_id, w.secondary_type_id,
+                       (select jsonb_agg(jsonb_build_array(l.url, trim(coalesce(l.label,''))) order by l.position)
+                        from work_links l where l.work_id=w.work_id) links
+                from works w where w.work_id in (:old,:new)
+            )
+            select (p.title,p.description,p.type_id,p.secondary_type_id,p.links) is distinct from
+                   (c.title,c.description,c.type_id,c.secondary_type_id,c.links)
+            from info p, info c where p.work_id=:old and c.work_id=:new
+        """), {"old": previous, "new": current}))
+
+    async def stage_upload_submission(self, exhibition_id: UUID, user_id: UUID, work_id: UUID,
+                                      *, reused: bool = False) -> UUID:
         await self.validate_upload(exhibition_id, user_id)
+        source = await self.session.scalar(text("""
+            select resubmission_source_id from works where work_id=:work and owner_user_id=:owner
+              and upload_exhibition_id=:eid and status='draft'
+        """), {"work": work_id, "owner": user_id, "eid": exhibition_id})
+        if source:
+            parent = await self.require_rejected(exhibition_id, user_id, source)
+            new_id = await self.session.scalar(text("""
+                insert into exhibition_submissions(exhibition_id, work_id, user_id, resubmitted_from_id,
+                                                    attempt_number, media_replaced)
+                values (:eid,:work,:owner,:source,:attempt,:replaced)
+                on conflict do nothing returning submission_id
+            """), {"eid": exhibition_id, "work": work_id, "owner": user_id, "source": source,
+                   "attempt": parent["attempt_number"] + 1, "replaced": not reused})
+            if new_id is None:
+                raise ExhibitionError(409, "Only the latest rejected attempt can be resubmitted.")
+            return new_id
         submission = await self.session.scalar(
             text("""insert into exhibition_submissions(exhibition_id, work_id, user_id)
                 select upload_exhibition_id, work_id, owner_user_id from works
@@ -475,6 +531,7 @@ class SqlAlchemyExhibitionRepository:
                 await self.session.execute(
                     text(f"""
             select s.*,w.title,w.description,w.storage_path,w.storage_bucket,w.media,w.video_duration_ms,w.upload_exhibition_id,t.name_en type_name_en,t.name_ar type_name_ar,p.full_name artist_name,
+                   {"lineage.resubmitted_from_id, coalesce(lineage.attempt_number,1) attempt_number, child.submission_id next_submission_id," if scope in ("mine","history") else ""}
                    a.account_status as participant_status,
                    case when s.status='removed' then '{{}}'::jsonb
                         else {rating_state_sql()} end as rating,
@@ -484,6 +541,7 @@ class SqlAlchemyExhibitionRepository:
                    {"exists(select 1 from public.work_content_reviews r where r.work_id=s.work_id and r.scope='exhibition' and r.status='pending')" if scope == "manage" else "false"} as possible_explicit_content,
                    {"(select video_timestamp_ms from public.work_content_reviews r where r.work_id=s.work_id and r.scope='exhibition' and r.status='pending')" if scope == "manage" else "null"} as content_flag_timestamp_ms
                    from {source} s
+            {"left join exhibition_submissions lineage on lineage.submission_id=s.submission_id left join exhibition_submissions child on child.resubmitted_from_id=lineage.submission_id" if scope in ("mine","history") else ""}
             {join} {works} w on w.work_id=s.work_id and w.status='published'
             {join} user_profiles p on p.user_id=s.user_id
             {join} work_types t on t.type_id=w.type_id
@@ -514,6 +572,8 @@ class SqlAlchemyExhibitionRepository:
             data = dict(row)
             avatar_path = data.pop("artist_avatar_path", None)
             if scope == "public":
+                data.pop("resubmitted_from_id", None)
+                data.pop("attempt_number", None)
                 for key in (
                     "withdrawal_status",
                     "withdrawal_reason",

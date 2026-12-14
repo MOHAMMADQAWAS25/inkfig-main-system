@@ -1,5 +1,7 @@
 # Screens supported by the main backend
 
+2026-12-14 (046) My Submissions offers Resubmit for eligible latest rejections. The blue attempt badge opens private comparisons in submissions, review and history. It can coexist with duplicate and content warnings.
+
 2026-12-14 [R2 transfer](../collaboration/tasks/INKFIG-R2-CUTOVER-043.md) - The web app follows server upload instructions and refreshes a failed signed URL in its original access scope. No new screens or Flutter changes.
 No UI is rendered by this repository. Implementation is in
 [frontend router](../../../inkfig-user-FE/src/app/AppRouter.tsx) and

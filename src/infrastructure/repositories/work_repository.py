@@ -266,6 +266,7 @@ class SqlAlchemyWorkRepository:
             file_size=data.file_size,
             status="draft",
             upload_exhibition_id=data.exhibition_id,
+            resubmission_source_id=data.resubmitted_from_id,
             photo_upload_key=data.photo_upload_key,
         )
         if data.video_upload_key is not None:
@@ -289,6 +290,8 @@ class SqlAlchemyWorkRepository:
                 return False
         if data.exhibition_id is not None:
             await self._exhibitions.validate_upload(data.exhibition_id, owner_id)
+            if data.resubmitted_from_id:
+                await self._exhibitions.require_rejected(data.exhibition_id, owner_id, data.resubmitted_from_id)
         if data.photo_upload_key is None and data.video_upload_key is None:
             self._session.add(WorkModel(**values))
             await self._session.flush()
@@ -510,7 +513,7 @@ class SqlAlchemyWorkRepository:
     async def upload_state(self, work_id: UUID, owner_id: UUID) -> WorkUploadState | None:
         async with self._session.begin():
             row = (await self._session.execute(
-                select(WorkModel.storage_path, WorkModel.status, WorkModel.upload_exhibition_id,
+                select(WorkModel.storage_path, WorkModel.status, WorkModel.upload_exhibition_id, WorkModel.resubmission_source_id,
                        WorkModel.photo_upload_key, WorkModel.file_size, WorkModel.storage_bucket, WorkModel.mime_type).where(
                     WorkModel.work_id == work_id,
                     WorkModel.owner_user_id == owner_id,
@@ -525,15 +528,21 @@ class SqlAlchemyWorkRepository:
             )).one_or_none()
             if row is None:
                 return None
+            compare_path = None
             if row.status == "draft" and row.upload_exhibition_id is not None:
                 await self._exhibitions.validate_upload(row.upload_exhibition_id, owner_id)
+                if row.resubmission_source_id:
+                    parent = await self._exhibitions.require_rejected(row.upload_exhibition_id, owner_id, row.resubmission_source_id)
+                    if not await self._exhibitions.metadata_changed(parent["work_id"], work_id):
+                        compare_path = parent["storage_path"]
             pending = await self._session.scalar(text("""
                 SELECT EXISTS (SELECT 1 FROM public.work_content_reviews
                                WHERE work_id=:id AND scope='public' AND status='pending')
             """), {"id": work_id}) if row.status == "draft" else False
             return WorkUploadState(row.storage_path, row.status == "published",
                                    row.photo_upload_key is not None, row.file_size, row.storage_bucket,
-                                   row.upload_exhibition_id, bool(pending), row.mime_type)
+                                   row.upload_exhibition_id, bool(pending), row.mime_type, compare_path,
+                                   row.resubmission_source_id)
 
     async def claim_photo(self, work_id: UUID, stage: Literal["publish", "index"]) -> UUID | None:
         token = uuid4()

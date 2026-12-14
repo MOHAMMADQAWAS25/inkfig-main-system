@@ -17,7 +17,20 @@ from src.entities.repositories.exhibitions import ExhibitionRepository
 from src.entities.repositories.works import WorkMediaProcessor, WorkStorage
 
 
+from src.entities.dto.exhibitions import SubmissionAttempt
+from src.entities.dto.works import UpdateWorkRequest
+
+
 class ExhibitionService:
+    async def attempts(self, actor: UUID | None, exhibition: UUID, source: UUID, mine: bool) -> list[SubmissionAttempt]:
+        user = await self.authorize(actor, "exhibitions.participate" if mine else "exhibitions.manage")
+        return await self.repository.attempts(exhibition, source, user if mine else None)
+
+    async def resubmit(self, actor: UUID | None, exhibition: UUID, source: UUID, data: UpdateWorkRequest) -> UUID:
+        user = await self.authorize(actor, "exhibitions.participate")
+        await self.authorize(user, "works.upload")
+        return await self.repository.resubmit(exhibition, source, user, data)
+
     async def leaderboard(self, exhibition_id: UUID, limit: int, cursor: int, type_id: UUID | None = None) -> ExhibitionLeaderboard:
         exhibition = await self.get(exhibition_id)
         page = await self.repository.leaderboard(exhibition_id, limit, cursor, type_id)

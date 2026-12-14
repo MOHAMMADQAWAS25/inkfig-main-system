@@ -53,6 +53,7 @@ class WorkModel(Base):
     video_duration_ms: Mapped[int | None] = mapped_column(Integer)
     media: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     upload_exhibition_id: Mapped[UUID | None] = mapped_column(PostgresUUID(as_uuid=True))
+    resubmission_source_id: Mapped[UUID | None] = mapped_column(PostgresUUID(as_uuid=True))
     photo_upload_key: Mapped[UUID | None] = mapped_column(PostgresUUID(as_uuid=True))
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="draft")
     created_at: Mapped[datetime] = mapped_column(

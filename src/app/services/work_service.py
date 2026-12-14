@@ -4,6 +4,7 @@ from collections.abc import Callable
 from datetime import datetime
 from hashlib import sha256
 from typing import ClassVar, Literal
+from src.entities.dto.exhibitions import ExhibitionError
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from src.app.services.feed_cursor import (
@@ -182,7 +183,8 @@ class WorkService:
         if extension is None:
             raise UnsupportedWorkFileError
         if data.photo_draft_id is not None and data.photo_upload_key is not None:
-            return await self._recover_photo_upload(user_id, data.photo_upload_key, data.photo_draft_id, data.exhibition_id)
+            return await self._recover_photo_upload(user_id, data.photo_upload_key, data.photo_draft_id,
+                                                    data.exhibition_id, data.resubmitted_from_id)
         video_key = data.video_upload_key
         if video_key is not None and data.poster_size is None:
             raise WorkVideoPosterRequiredError
@@ -205,7 +207,8 @@ class WorkService:
         if created is False and video_key is not None:
             return await self._recover_video_upload(user_id, work_id, data)
         if created is False and data.photo_upload_key is not None:
-            return await self._recover_photo_upload(user_id, data.photo_upload_key, None, data.exhibition_id)
+            return await self._recover_photo_upload(user_id, data.photo_upload_key, None,
+                                                    data.exhibition_id, data.resubmitted_from_id)
         poster_upload_url = None
         if staged_videos is not None and data.poster_size is not None:
             upload_url = await staged_videos.create_video_upload(path, data.mime_type, data.file_size)
@@ -233,6 +236,8 @@ class WorkService:
         if not path.endswith(VIDEO_EXTENSIONS[data.mime_type]) or upload.file_size != data.file_size:
             raise InvalidWorkVideoError(f"draft_metadata_mismatch mime_matches={path.endswith(VIDEO_EXTENSIONS[data.mime_type])} size_matches={upload.file_size == data.file_size} declared_bytes={data.file_size} draft_bytes={upload.file_size}")
         raw = path.startswith(R2_VIDEO_PREFIX)
+        if upload.resubmitted_from_id != data.resubmitted_from_id:
+            raise WorkNotFoundError
         if upload.exhibition_id != data.exhibition_id or (upload.exhibition_id and not raw):
             raise StorageUploadError
         if upload.published or upload.content_pending:
@@ -264,12 +269,13 @@ class WorkService:
 
     async def _recover_photo_upload(
         self, user_id: UUID, key: UUID, expected_id: UUID | None, exhibition_id: UUID | None,
+        parent: UUID | None = None,
     ) -> WorkUploadResponse:
         work_id = await self._repository.find_photo_upload(user_id, key)
         if work_id is None or (expected_id is not None and work_id != expected_id):
             raise WorkNotFoundError
         upload = await self._repository.upload_state(work_id, user_id)
-        if upload is None or (not upload.published and upload.exhibition_id != exhibition_id):
+        if upload is None or upload.resubmitted_from_id != parent or (not upload.published and upload.exhibition_id != exhibition_id):
             raise WorkNotFoundError
         state: Literal["uploaded", "published", "pending_review"] | None = (
             "pending_review" if upload.content_pending else "published" if upload.published else None
@@ -307,7 +313,7 @@ class WorkService:
             return None
         path = upload.path
         if is_video_path(path):
-            return await self._publish_video(work_id, user_id, path, upload.exhibition_id)
+            return await self._publish_video(work_id, user_id, path, upload.exhibition_id, upload.compare_source_path)
         if not path.startswith(R2_VIDEO_PREFIX) and not await self._storage.object_exists(path):
             raise WorkNotFoundError
         if self._media_processor is not None:
@@ -344,6 +350,19 @@ class WorkService:
             return self._review_storage
         return self._storage
 
+    async def _check_replacement(self, source: str | None, data: bytes) -> None:
+        if source is None:
+            return
+        read = getattr(self._storage, "read_private_source", None)
+        if read is None:
+            raise StorageUploadError
+        try:
+            previous = await read(source)
+        except Exception as error:
+            raise StorageUploadError from error
+        if previous == data:
+            raise ExhibitionError(422, "Change the artwork or at least one field before resubmitting.")
+
     async def _publish_screened_photo(
         self, work_id: UUID, user_id: UUID, upload: WorkUploadState, screening: PhotoContentScreening,
     ) -> Literal["pending_review"] | None:
@@ -365,6 +384,7 @@ class WorkService:
                     raise WorkNotFoundError
                 original_storage, temporary = self._review_storage, True
             data = await original_storage.download_image(path)
+            await self._check_replacement(upload.compare_source_path, data)
             try:
                 vector, flags = await screening.scan(data)
             except Exception as error:
@@ -587,6 +607,7 @@ class WorkService:
 
     async def _publish_video(
         self, work_id: UUID, user_id: UUID, path: str, exhibition_id: UUID | None = None,
+        compare_source_path: str | None = None,
     ) -> Literal["pending_review"] | None:
         provider, processor, poster = self._embedding_provider, self._video_processor, self._poster_processor
         if provider is None or processor is None or poster is None:
@@ -614,6 +635,7 @@ class WorkService:
                     if not await original_storage.photo_object_exists(poster_path(path)):
                         raise WorkNotFoundError
                 data = await original_storage.download_image(path)
+                await self._check_replacement(compare_source_path, data)
                 digest = sha256(data).hexdigest()
                 review_match: VideoReviewMatch | None = None
                 if self._video_screening is not None:
@@ -664,7 +686,7 @@ class WorkService:
                 raise VideoPublicationInProgressError
             release = False  # Successful publication removes the claim in its transaction.
             return None
-        except (InvalidWorkVideoError, UnsupportedWorkFileError, StorageUploadError,
+        except (ExhibitionError, InvalidWorkVideoError, UnsupportedWorkFileError, StorageUploadError,
                 WorkNotFoundError, VideoPublicationInProgressError, WorkVideoIndexUnavailableError):
             raise
         except asyncio.CancelledError:

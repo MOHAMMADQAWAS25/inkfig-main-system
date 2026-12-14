@@ -26,7 +26,8 @@ from src.interface.dependencies.authentication import get_optional_user
 from src.interface.dependencies.exhibitions import get_exhibition_service
 
 from src.app.services.work_service import WorkService
-from src.entities.dto.works import WorkResponse
+from src.entities.dto.works import WorkResponse, UpdateWorkRequest
+from src.entities.dto.exhibitions import SubmissionAttempt
 from src.entities.exceptions.works import WorkNotFoundError
 from src.interface.dependencies.works import get_work_service
 
@@ -120,6 +121,20 @@ async def submissions(
     response.headers["Cache-Control"] = "private, no-store"
     response.headers["Vary"] = "Cookie, Authorization"
     return await service.submissions(actor, exhibition_id, scope, limit, cursor, status)
+
+
+@router.get("/{exhibition_id}/submissions/{submission_id}/attempts")
+async def submission_attempts(exhibition_id: UUID, submission_id: UUID, service: Service, actor: Actor,
+                              response: Response, scope: Literal["mine", "manage"] = "mine") -> list[SubmissionAttempt]:
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["Vary"] = "Cookie, Authorization"
+    return await service.attempts(actor, exhibition_id, submission_id, scope == "mine")
+
+
+@router.post("/{exhibition_id}/submissions/{submission_id}/resubmit", status_code=201)
+async def resubmit(exhibition_id: UUID, submission_id: UUID, data: UpdateWorkRequest,
+                   service: Service, actor: Actor) -> dict[str, UUID]:
+    return {"submission_id": await service.resubmit(actor, exhibition_id, submission_id, data)}
 
 
 @router.get("/{exhibition_id}/submissions/{submission_id}/artwork", response_model=WorkResponse)
