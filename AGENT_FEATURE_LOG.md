@@ -7432,3 +7432,41 @@ Remove idle video transfers on a new branch. Keep missing durations hidden and l
 ### Notes
 
 Local browser measurements used a fixed API fixture with public media. The old site stays unchanged.
+
+## Artwork category administration
+
+### Request
+Add an Artwork Categories section under System Administration with English and Arabic names.
+
+### Changes
+Added permission-based creation and a bilingual catalog. New categories appear in the existing upload and filter catalog.
+
+### Repositories
+Frontend and Main API. The User API already reads permissions from the shared role mappings.
+
+### Files
+Frontend administration page, tabs, translations and catalog consumers. Main API work-type creation route, repository and permission migration.
+
+### API
+POST /api/v1/works/types creates the category. The existing public GET lists active categories.
+
+### Database
+Apply 20261214_041_create_work_type_permission.sql to grant work_types.create to Admin and System Administrator.
+
+### Permissions and scope
+Category creation. Existing categories remain in their current order.
+
+### Frontend
+Arabic names are on the right in Arabic mode. The English names are on the left.
+
+### Verification
+Backend tests and type checking. Frontend suite, production build and Edge mock API workflow.
+
+### Deployment
+Local only. No production migrations applied.
+
+### Git
+Feature branch artwork-categories.
+
+### Notes
+[Task handoff](docs/collaboration/tasks/INKFIG-ARTWORK-CATEGORIES-001.md).

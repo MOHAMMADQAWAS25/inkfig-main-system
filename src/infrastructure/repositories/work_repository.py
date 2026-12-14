@@ -30,6 +30,7 @@ from src.entities.dto.works import (
     WorkSearchResponse,
     WorkUploadState,
     WorkTypeResponse,
+    CreateWorkTypeRequest,
 )
 from src.infrastructure.db.postgres.models.work import (
     WorkDeletionAuditModel,
@@ -206,6 +207,22 @@ class SqlAlchemyWorkRepository:
             )
             for r in rows
         ]
+
+    async def create_type(self, data: CreateWorkTypeRequest) -> WorkTypeResponse | None:
+        code = data.code
+        if code in (*WORK_TYPE_ORDER, *RETIRED_WORK_TYPE_CODES, "all"):
+            return None
+        type_id = uuid4()
+        created = await self._session.scalar(
+            insert(WorkTypeModel)
+            .values(type_id=type_id, code=code, name_en=data.name_en, name_ar=data.name_ar, is_active=True)
+            .on_conflict_do_nothing(index_elements=[WorkTypeModel.code])
+            .returning(WorkTypeModel.type_id)
+        )
+        await self._session.commit()
+        if created is None:
+            return None
+        return WorkTypeResponse(type_id=type_id, code=code, name_en=data.name_en, name_ar=data.name_ar)
 
     async def create_draft(
         self,

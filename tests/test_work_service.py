@@ -24,6 +24,7 @@ from src.entities.dto.works import (
     WorkResponse,
     WorkSearchResponse,
     WorkTypeResponse,
+    CreateWorkTypeRequest,
 )
 from src.entities.exceptions.works import (
     PhotoPublicationInProgressError,
@@ -104,6 +105,9 @@ class FakeWorkRepository:
         self.deleted = False
         self.moderation: tuple[ModeratedWorkTarget, UUID, str] | None = None
         self.moderation_work: ModeratedWorkTarget | None = None
+
+    async def create_type(self, data: CreateWorkTypeRequest) -> WorkTypeResponse | None:
+        raise AssertionError("Unexpected category creation")
 
     async def list_types(self) -> list[WorkTypeResponse]:
         return []

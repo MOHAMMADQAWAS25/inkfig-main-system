@@ -27,6 +27,7 @@ from src.entities.dto.works import (
     WorkResponse,
     WorkSearchFeedResponse,
     WorkTypeResponse,
+    CreateWorkTypeRequest,
     WorkUploadResponse,
     WorkUploadState,
 )
@@ -100,6 +101,9 @@ class WorkService:
 
     async def list_types(self) -> list[WorkTypeResponse]:
         return await self._repository.list_types()
+
+    async def create_type(self, data: CreateWorkTypeRequest) -> WorkTypeResponse | None:
+        return await self._repository.create_type(data)
 
     async def submission_preview(
         self, exhibition_id: UUID, submission_id: UUID, viewer: UUID, *, owner_only: bool

@@ -1,5 +1,7 @@
 from dataclasses import dataclass
 from datetime import datetime
+import re
+from unicodedata import normalize
 from typing import Literal
 from uuid import UUID
 
@@ -16,6 +18,28 @@ class WorkTypeResponse(BaseModel):
     code: str
     name_en: str
     name_ar: str
+
+
+class CreateWorkTypeRequest(BaseModel):
+    name_en: str = Field(min_length=1, max_length=120)
+    name_ar: str = Field(min_length=1, max_length=120)
+
+    @field_validator("name_en", "name_ar", mode="before")
+    @classmethod
+    def normalize_name(cls, value: object) -> object:
+        return " ".join(value.split()) if isinstance(value, str) else value
+
+    @field_validator("name_en")
+    @classmethod
+    def validate_english_name(cls, value: str) -> str:
+        if not re.search(r"[a-z0-9]", normalize("NFKD", value).lower()):
+            raise ValueError("Enter an English category name.")
+        return value
+
+    @property
+    def code(self) -> str:
+        ascii_name = normalize("NFKD", self.name_en).encode("ascii", "ignore").decode().lower()
+        return re.sub(r"[^a-z0-9]+", "-", ascii_name).strip("-")[:64].rstrip("-")
 
 
 class WorkLinkRequest(BaseModel):

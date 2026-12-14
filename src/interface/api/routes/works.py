@@ -19,6 +19,7 @@ from src.entities.dto.works import (
     WorkResponse,
     WorkSearchFeedResponse,
     WorkTypeResponse,
+    CreateWorkTypeRequest,
     WorkUploadResponse,
 )
 from src.entities.exceptions.works import (
@@ -129,6 +130,18 @@ async def list_types(
     service: Annotated[WorkService, Depends(get_work_service)],
 ) -> list[WorkTypeResponse]:
     return await service.list_types()
+
+
+@router.post("/types", response_model=WorkTypeResponse, status_code=201)
+async def create_type(
+    data: CreateWorkTypeRequest,
+    service: Annotated[WorkService, Depends(get_work_service)],
+    actor: Annotated[UUID, Depends(require_permission("work_types.create"))],
+) -> WorkTypeResponse:
+    created = await service.create_type(data)
+    if created is None:
+        raise HTTPException(409, "This artwork category is already in use or reserved.")
+    return created
 
 
 @router.get("", response_model=WorkFeedResponse)

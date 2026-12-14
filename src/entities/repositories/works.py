@@ -15,6 +15,7 @@ from src.entities.dto.works import (
     WorkResponse,
     WorkSearchResponse,
     WorkTypeResponse,
+    CreateWorkTypeRequest,
 )
 
 
@@ -29,6 +30,7 @@ class WorkRepository(Protocol):
         owner_id: UUID | None,
     ) -> list[FeedCardResponse]: ...
     async def list_types(self) -> list[WorkTypeResponse]: ...
+    async def create_type(self, data: CreateWorkTypeRequest) -> WorkTypeResponse | None: ...
     async def create_draft(
         self,
         work_id: UUID,
