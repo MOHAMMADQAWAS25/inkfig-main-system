@@ -46,6 +46,9 @@ class FakeWorkRepository:
         self.published = not flags
         return "published" if self.published else "pending_review"
 
+    async def pending_review_path(self, work_id: UUID) -> str | None:
+        return None
+
     async def list_content_review(
         self, status: ContentReviewStatus, limit: int, cursor: int,
     ) -> list[tuple[ContentReviewItem, str | None]]:

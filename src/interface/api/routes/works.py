@@ -58,6 +58,22 @@ async def content_review_queue(
     return await service.content_review_queue(status, limit, cursor)
 
 
+@router.get("/content-review/{work_id}/thumbnail", response_class=Response)
+async def content_review_thumbnail(
+    work_id: UUID,
+    service: Annotated[WorkService, Depends(get_work_service)],
+    moderator: Annotated[UUID, Depends(require_permission("reports.manage"))],
+) -> Response:
+    headers = {"Cache-Control": "private, no-store"}
+    try:
+        image = await service.content_review_thumbnail(work_id)
+    except WorkNotFoundError as error:
+        raise HTTPException(404, "Pending content review not found.", headers=headers) from error
+    except (StorageUploadError, UnsupportedWorkFileError) as error:
+        raise HTTPException(503, "Review thumbnail unavailable.", headers=headers) from error
+    return Response(image, media_type="image/webp", headers=headers)
+
+
 @router.patch("/content-review/{work_id}", status_code=204)
 async def decide_content_review(
     work_id: UUID,

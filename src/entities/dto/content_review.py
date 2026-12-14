@@ -4,6 +4,8 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
+from src.entities.dto.media import ImageSize
+
 CONTENT_REVIEW_BUCKET = "works-review"
 CONTENT_REJECTION_REASON = "Your work was removed because it contained explicit content."
 ContentReviewStatus = Literal["pending", "approved", "rejected"]
@@ -16,6 +18,8 @@ class ContentReviewItem(BaseModel):
     artist_name: str
     artist_avatar_url: str | None = None
     image_url: str | None
+    preview_sizes: list[ImageSize] | None = None
+    has_private_thumbnail: bool = False
     video_url: str | None = None
     is_video: bool = False
     video_timestamp_ms: int | None = None

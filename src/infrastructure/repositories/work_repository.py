@@ -596,6 +596,22 @@ class SqlAlchemyWorkRepository:
             await self._session.rollback()
         return "published"
 
+    async def pending_review_path(self, work_id: UUID) -> str | None:
+        # Match the review queue and decision scope. Do not accept storage keys from clients.
+        async with self._session.begin():
+            row = (await self._session.execute(text("""
+                SELECT w.storage_path, w.storage_bucket
+                FROM public.work_content_reviews r
+                JOIN public.works w ON w.work_id=r.work_id AND w.owner_user_id=r.owner_user_id
+                WHERE r.work_id=:id AND r.scope='public' AND r.status='pending'
+                  AND w.status='draft' AND w.upload_exhibition_id IS NULL
+            """), {"id": work_id})).mappings().first()
+        if not row:
+            return None
+        path: str = row.storage_path
+        expected = R2_STAGING_BUCKET if path.startswith(R2_VIDEO_PREFIX) else CONTENT_REVIEW_BUCKET
+        return path if row.storage_bucket == expected else None
+
     async def list_content_review(
         self, status: ContentReviewStatus, limit: int, cursor: int,
     ) -> list[tuple[ContentReviewItem, str | None]]:
@@ -604,7 +620,10 @@ class SqlAlchemyWorkRepository:
                 SELECT r.work_id, r.owner_user_id, r.title, r.status, r.created_at, r.video_timestamp_ms,
                        coalesce(p.full_name, 'InkFig artist') artist_name,
                        p.avatar_object_path AS artist_avatar_path,
-                       w.storage_path, w.storage_bucket, w.mime_type
+                       w.storage_path, w.storage_bucket, w.mime_type,
+                       CASE WHEN r.status='approved' AND w.status='published'
+                                 AND w.upload_exhibition_id IS NULL
+                            THEN w.media->'sizes' END AS preview_sizes
                 FROM public.work_content_reviews r
                 LEFT JOIN public.works w ON w.work_id=r.work_id
                 LEFT JOIN public.user_profiles p ON p.user_id=r.owner_user_id
@@ -616,6 +635,7 @@ class SqlAlchemyWorkRepository:
             title=row.title, artist_name=row.artist_name,
             artist_avatar_url=self._storage.profile_avatar_url(row.artist_avatar_path),
             status=row.status, created_at=row.created_at,
+            preview_sizes=row.preview_sizes or None,
             image_url=self._storage.work_image_url(row.storage_path)
                 if row.storage_path and status == "approved" else None,
             video_url=self._storage.work_video_url(row.storage_path)

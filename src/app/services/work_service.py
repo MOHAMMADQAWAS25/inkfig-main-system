@@ -81,6 +81,7 @@ class WorkService:
         review_storage: WorkStorage | None = None,
         video_screening: VideoContentScreening | None = None,
         review_videos: ReviewVideoStorage | None = None,
+        thumbnail_renderer: Callable[[bytes], bytes] | None = None,
     ) -> None:
         self._repository, self._storage, self._bucket = repository, storage, bucket
         self._embedding_provider = embedding_provider
@@ -93,6 +94,7 @@ class WorkService:
         self._staged_videos = staged_videos
         self._photo_screening, self._review_storage = photo_screening, review_storage
         self._video_screening, self._review_videos = video_screening, review_videos
+        self._thumbnail_renderer = thumbnail_renderer
 
     async def list_types(self) -> list[WorkTypeResponse]:
         return await self._repository.list_types()
@@ -367,6 +369,22 @@ class WorkService:
             except Exception:
                 logging.getLogger(__name__).exception("Private uploaded photo cleanup failed")
 
+    async def content_review_thumbnail(self, work_id: UUID) -> bytes:
+        path = await self._repository.pending_review_path(work_id)
+        if not path:
+            raise WorkNotFoundError
+        if self._thumbnail_renderer is None:
+            raise StorageUploadError
+        if path.startswith(R2_VIDEO_PREFIX):
+            if self._review_videos is None:
+                raise StorageUploadError
+            data = await self._review_videos.read_review_poster(path)
+        else:
+            if self._review_storage is None:
+                raise StorageUploadError
+            data = await self._review_storage.download_image(poster_path(path) if is_video_path(path) else path)
+        return await asyncio.to_thread(self._thumbnail_renderer, data)
+
     async def content_review_queue(
         self, status: ContentReviewStatus, limit: int, cursor: int,
     ) -> ContentReviewPage:
@@ -389,6 +407,7 @@ class WorkService:
                             )
                     else:
                         item.image_url = await storage.create_signed_preview(path)
+                    item.has_private_thumbnail = self._thumbnail_renderer is not None and bool(item.image_url)
                 except StorageUploadError:
                     logging.getLogger(__name__).warning("Content review preview unavailable", extra={"work_id": str(item.work_id)})
             return item

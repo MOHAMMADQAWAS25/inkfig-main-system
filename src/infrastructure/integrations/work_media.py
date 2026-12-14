@@ -15,6 +15,27 @@ MAX_IMAGE_PIXELS = 80_000_000
 MAX_DECODED_PIXELS = 25_000_000
 
 
+def review_thumbnail(data: bytes) -> bytes:
+    """Generate one bounded, metadata-free preview without writing an object."""
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            with Image.open(BytesIO(data), formats=["JPEG", "PNG", "WEBP", "GIF"]) as original:
+                if original.width * original.height > MAX_IMAGE_PIXELS:
+                    raise UnsupportedWorkFileError
+                original.draft("RGB", (192, 192))
+                if original.width * original.height > MAX_DECODED_PIXELS:
+                    raise UnsupportedWorkFileError
+                original.thumbnail((192, 192), Image.Resampling.LANCZOS)
+                image = ImageOps.exif_transpose(original).convert("RGBA")
+                image.info.clear()
+                output = BytesIO()
+                image.save(output, "WEBP", quality=80)
+                return output.getvalue()
+    except (OSError, ValueError, Image.DecompressionBombError, Image.DecompressionBombWarning) as error:
+        raise UnsupportedWorkFileError from error
+
+
 def render_image(
     data: bytes, validate_dimensions: Callable[[int, int], None] | None = None
 ) -> tuple[int, int, str, list[tuple[int, bytes]]]:
