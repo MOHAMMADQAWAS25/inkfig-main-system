@@ -18,6 +18,11 @@ def get_exhibition_service(
     session: Annotated[AsyncSession, Depends(get_database_session)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> ExhibitionService:
+    if settings.media_storage_mode == "r2":
+        from src.infrastructure.integrations.r2_images import BannerProcessor, R2ImageStorage
+        assets = R2ImageStorage(settings, "exhibitions")
+        return ExhibitionService(SqlAlchemyExhibitionRepository(session, assets, work_storage(settings)),
+                                 assets, BannerProcessor(assets))
     banners = SupabaseWorkStorage(
         settings.supabase_url, settings.supabase_secret_key, "exhibition-banners"
     )

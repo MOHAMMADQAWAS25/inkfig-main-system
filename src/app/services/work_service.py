@@ -84,11 +84,15 @@ class WorkService:
         review_videos: ReviewVideoStorage | None = None,
         thumbnail_renderer: Callable[[bytes], bytes] | None = None,
         duration_reader: Callable[[bytes, str], int] | None = None,
+        private_exhibitions: bool = True,
+        private_processor: WorkMediaProcessor | None = None,
     ) -> None:
         self._repository, self._storage, self._bucket = repository, storage, bucket
         self._embedding_provider = embedding_provider
         self._min_similarity = min_similarity
         self._media_processor = media_processor
+        self._private_exhibitions = private_exhibitions
+        self._private_processor = private_processor
         self._tag_service = tag_service
         self._personalized_feed = personalized_feed
         self._video_processor = video_processor
@@ -117,9 +121,18 @@ class WorkService:
         return items[0]
 
     async def original_download(self, work_id: UUID, owner_id: UUID) -> str:
-        path = await self._repository.published_original_path(work_id, owner_id)
-        if path is None:
+        source = await self._repository.published_original_path(work_id, owner_id)
+        if source is None:
             raise WorkNotFoundError
+        path, bucket = source
+        if bucket == CONTENT_REVIEW_BUCKET:
+            if self._review_storage is None:
+                raise StorageUploadError
+            return await self._review_storage.create_original_download(path)
+        if bucket == R2_STAGING_BUCKET:
+            if self._staged_videos is None:
+                raise StorageUploadError
+            return self._staged_videos.original_url(path)
         return await self._storage.create_original_download(path)
 
     async def infinite_feed(
@@ -169,7 +182,7 @@ class WorkService:
         if extension is None:
             raise UnsupportedWorkFileError
         if data.photo_draft_id is not None and data.photo_upload_key is not None:
-            return await self._recover_photo_upload(user_id, data.photo_upload_key, data.photo_draft_id)
+            return await self._recover_photo_upload(user_id, data.photo_upload_key, data.photo_draft_id, data.exhibition_id)
         video_key = data.video_upload_key
         if video_key is not None and data.poster_size is None:
             raise WorkVideoPosterRequiredError
@@ -181,13 +194,18 @@ class WorkService:
             if data.poster_size is None:
                 raise WorkVideoPosterRequiredError
             path = f"{R2_VIDEO_PREFIX}{path}"
-        staging = self._review_storage if not video_extension and data.exhibition_id is None else None
-        bucket = R2_PUBLISHED_BUCKET if r2_upload else CONTENT_REVIEW_BUCKET if staging else self._bucket
+        staging = self._review_storage if not video_extension else None
+        if data.exhibition_id is not None and not (staging or r2_upload):
+            raise StorageUploadError
+        if r2_upload:
+            bucket = R2_STAGING_BUCKET if data.exhibition_id and self._private_exhibitions else R2_PUBLISHED_BUCKET
+        else:
+            bucket = CONTENT_REVIEW_BUCKET if staging else self._bucket
         created = await self._repository.create_draft(work_id, user_id, data, bucket, path)
         if created is False and video_key is not None:
             return await self._recover_video_upload(user_id, work_id, data)
         if created is False and data.photo_upload_key is not None:
-            return await self._recover_photo_upload(user_id, data.photo_upload_key)
+            return await self._recover_photo_upload(user_id, data.photo_upload_key, None, data.exhibition_id)
         poster_upload_url = None
         if staged_videos is not None and data.poster_size is not None:
             upload_url = await staged_videos.create_video_upload(path, data.mime_type, data.file_size)
@@ -202,7 +220,7 @@ class WorkService:
         return WorkUploadResponse(
             work_id=work_id, object_path=path, upload_url=upload_url,
             upload_token=token, poster_upload_url=poster_upload_url,
-            upload_format="raw" if r2_upload else "multipart",
+            upload_format="raw" if r2_upload or token == "r2" else "multipart",
         )
 
     async def _recover_video_upload(
@@ -215,6 +233,8 @@ class WorkService:
         if not path.endswith(VIDEO_EXTENSIONS[data.mime_type]) or upload.file_size != data.file_size:
             raise InvalidWorkVideoError(f"draft_metadata_mismatch mime_matches={path.endswith(VIDEO_EXTENSIONS[data.mime_type])} size_matches={upload.file_size == data.file_size} declared_bytes={data.file_size} draft_bytes={upload.file_size}")
         raw = path.startswith(R2_VIDEO_PREFIX)
+        if upload.exhibition_id != data.exhibition_id or (upload.exhibition_id and not raw):
+            raise StorageUploadError
         if upload.published or upload.content_pending:
             return WorkUploadResponse(
                 work_id=work_id, object_path=path, upload_url="", upload_token="",
@@ -243,13 +263,13 @@ class WorkService:
         )
 
     async def _recover_photo_upload(
-        self, user_id: UUID, key: UUID, expected_id: UUID | None = None,
+        self, user_id: UUID, key: UUID, expected_id: UUID | None, exhibition_id: UUID | None,
     ) -> WorkUploadResponse:
         work_id = await self._repository.find_photo_upload(user_id, key)
         if work_id is None or (expected_id is not None and work_id != expected_id):
             raise WorkNotFoundError
         upload = await self._repository.upload_state(work_id, user_id)
-        if upload is None:
+        if upload is None or (not upload.published and upload.exhibition_id != exhibition_id):
             raise WorkNotFoundError
         state: Literal["uploaded", "published", "pending_review"] | None = (
             "pending_review" if upload.content_pending else "published" if upload.published else None
@@ -260,7 +280,7 @@ class WorkService:
         url, token = ("", "") if state else await storage.create_signed_upload(upload.path)
         return WorkUploadResponse(
             work_id=work_id, object_path=upload.path, upload_url=url, upload_token=token,
-            photo_state=state,
+            photo_state=state, upload_format="raw" if token == "r2" else "multipart",
         )
 
     async def publish(self, work_id: UUID, user_id: UUID) -> Literal["pending_review"] | None:
@@ -269,6 +289,12 @@ class WorkService:
             raise WorkNotFoundError
         if upload.content_pending:
             return "pending_review"
+        if upload.exhibition_id and not upload.published:
+            if is_video_path(upload.path):
+                if not upload.path.startswith(R2_VIDEO_PREFIX):
+                    raise StorageUploadError
+            elif self._photo_screening is None:
+                raise StorageUploadError
         if self._photo_screening is not None and not is_video_path(upload.path):
             if upload.published:
                 return None
@@ -310,6 +336,8 @@ class WorkService:
         return None
 
     def _photo_storage(self, upload: WorkUploadState) -> WorkStorage:
+        if upload.exhibition_id and not upload.published and upload.bucket != CONTENT_REVIEW_BUCKET:
+            raise StorageUploadError
         if upload.bucket == CONTENT_REVIEW_BUCKET:
             if self._review_storage is None:
                 raise StorageUploadError
@@ -351,20 +379,27 @@ class WorkService:
                 # Old clients may be finishing a draft created before private staging.
                 await self._review_storage.upload_original(path, data, mime)
                 await self._storage.delete_object(path)
-            if not hold:
+            if hold and temporary and self._private_exhibitions:
+                # Snapshot the exact screened bytes outside the expiring upload prefix.
+                await self._review_storage.upload_original(path, data, mime)
+            if upload.exhibition_id is not None and self._private_exhibitions:
+                await self._review_storage.upload_original(path, data, mime)
+                if self._private_processor is not None:
+                    media = await self._private_processor.prepare_bytes(path, data)
+            elif not hold:
                 if self._media_processor is not None:
                     media = await self._media_processor.prepare_bytes(path, data)
                 if temporary:
                     await self._storage.upload_original(path, data, mime)
             state = await self._repository.finish_screened_photo(
-                work_id, user_id, token, media, CONTENT_REVIEW_BUCKET if hold else self._bucket,
+                work_id, user_id, token, media, CONTENT_REVIEW_BUCKET if hold or (upload.exhibition_id and self._private_exhibitions) else self._bucket,
                 vector, screening.model_name, flags,
             )
             if state is None:
                 raise PhotoPublicationInProgressError
         finally:
             await self._release_photo_claim(work_id, "publish", token)
-        if temporary and not hold:
+        if temporary and not hold and (not upload.exhibition_id or not self._private_exhibitions):
             await self._clear_private_photo(upload.path)
         return "pending_review" if state == "pending_review" else None
 
@@ -611,7 +646,10 @@ class WorkService:
                 if path.startswith(R2_VIDEO_PREFIX):
                     if self._staged_videos is None:
                         raise WorkVideoIndexUnavailableError
-                    thumbnail = await self._staged_videos.publish_video_media(path, data, mime)
+                    if exhibition_id is not None and self._private_exhibitions:
+                        thumbnail = await self._staged_videos.store_exhibition_video(path, data, mime)
+                    else:
+                        thumbnail = await self._staged_videos.publish_video_media(path, data, mime)
                 elif original_storage is not self._storage:
                     thumbnail_path = poster_path(path)
                     image = await original_storage.download_image(thumbnail_path)
@@ -795,7 +833,10 @@ class WorkService:
         path = await self._repository.owned_storage_path(work_id, user_id)
         if path is None:
             raise WorkNotFoundError
-        await self._storage.delete_object(path)
+        if self._private_exhibitions:
+            await self._storage.archive_public(path)
+        else:
+            await self._storage.delete_object(path)
         if not await self._repository.delete_owned(work_id, user_id):
             raise WorkNotFoundError
 
@@ -805,7 +846,10 @@ class WorkService:
         target = await self._repository.moderation_target(work_id)
         if target is None:
             raise WorkNotFoundError
-        await self._storage.delete_object(target.storage_path)
+        if self._private_exhibitions:
+            await self._storage.archive_public(target.storage_path)
+        else:
+            await self._storage.delete_object(target.storage_path)
         if not await self._repository.delete_moderated(
             target, moderator_id, request.reason
         ):

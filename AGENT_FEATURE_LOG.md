@@ -7546,3 +7546,62 @@ Branch fix/leaderboard-two-categories.
 
 ### Notes
 Category matching does not multiply artwork or rating rows.
+
+
+## 2026-12-14 - Opt-in Cloudflare R2 file transfer
+
+### Request
+
+Prepare the move of InkFig files to public and private R2 with PostgreSQL retained on Supabase and owner-controlled activation.
+
+### Changes
+
+- Route artwork originals, variants, video posters, banners, logos and moderation through the selected storage adapter. Archive hidden regular media privately and purge the public keys. Require approval and server-side release time for watermarked exhibition delivery.
+- Manual schema 043 and release approval required. Preserve legacy mode through deployment. Configure both backends, freeze writes, take and verify the backup, copy once, verify, prepare references and switch MediaStorageMode separately. No merge, deployment, transfer or Supabase deletion.
+
+### Repositories
+
+- `inkfig-main-system` handles artworks, exhibition assets, migration and switch.
+- `inkfig-user-system` handles avatars and cleanup.
+- `inkfig-user-FE` handles upload compatibility and URL renewal.
+
+### Files
+
+- `src/infrastructure/integrations/r2_images.py`, `r2_objects.py`, `r2_video_storage.py` and `exhibition_media_worker.py` cover private and public delivery.
+- `src/app/services/work_service.py`, `src/infrastructure/repositories/exhibition_media.py` and the work and exhibition repositories enforce scopes and media roles.
+- `scripts/private_exhibition_media.py`, `scripts/storage_mode.py`, `scripts/043_private_exhibition_media.sql`, `migrations/run.py`, `template.yaml`, `.github/workflows/deploy.yml`, `EC2_MIGRATION.md` and `docs/PRIVATE_MEDIA.md` implement the manual transfer controls. Tests include `tests/test_r2_cutover.py` and `tests/test_private_media.py`.
+
+### API
+
+- `POST /api/v1/works/uploads` uses raw PUT when R2 is selected. `GET /api/v1/works` and detail routes withhold originals for exhibition records. Missing renders fail closed.
+
+### Database
+
+Manual `scripts/043_private_exhibition_media.sql` after 042 adds nullable banner widths, a work history index and visibility views. No new external grants or foreign keys. Transfer populates widths and replaces affected links separately. Rollback restores original references before retirement and keeps schema. No SQL applied.
+
+### Permissions and scope
+
+Existing backend checks apply. Account owners need profile.read_own for avatars and works.upload for uploads. Owners use exhibitions.participate for their submissions, reviewers need exhibitions.manage and content moderators need reports.manage. Guests receive only released watermarks for exhibitions.
+
+### Frontend
+
+The web app follows server upload instructions and refreshes a failed signed URL in its original access scope. No new screens or Flutter changes.
+
+### Verification
+
+- [passed] Python pytest, 341 passed and 2 opt-in DB checks skipped. Python mypy including operator scripts, SAM validate and local build passed.
+- [not run] Live storage, SQL migration, production rollback and end-to-end cloud checks remain outside this release.
+
+### Deployment
+
+Manual schema 043 and release approval required. Preserve legacy mode through deployment. Configure both backends, freeze writes, take and verify the backup, copy once, verify, prepare references and switch MediaStorageMode separately. No merge, deployment, transfer or Supabase deletion.
+
+### Git
+
+- Branch: `storage/r2-cutover-1214`
+- Commit: 6230c38 (includes 5d6fb4e)
+- Push: successful
+
+### Notes
+
+The supplied screenshots show only incomplete multipart cleanup on published and additional uploads/ expiry on staging. Intervals were truncated. Keep durable objects outside uploads/. Legacy public Supabase URLs remain reachable until separately revoked and cache copies can persist afterwards. Simple rollback ends before public R2 retirement or new writes.

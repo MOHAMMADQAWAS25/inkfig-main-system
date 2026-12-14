@@ -152,10 +152,11 @@ async def test_query_filters_weak_missing_and_incompatible_vectors_without_categ
             connection.execute(text("update works set video_duration_ms=4567, storage_path='art.mp4', mime_type='video/mp4' where work_id=:id"), {"id": str(strongest)})
             connection.execute(text("update works set secondary_type_id=:category where work_id=:id"),
                                {"category": str(same_category), "id": str(strongest)})
+            connection.execute(text("create view regular_work_ids as select work_id from works"))
             connection.execute(text("create view visible_works as select * from works where status = 'published'"))
 
             async def execute(statement: Any, parameters: dict[str, Any]) -> Any:
-                sql = str(statement).replace("inkfig_internal.visible_works", "visible_works").replace("e.embedding <=> source.embedding", "cosine_distance(e.embedding, source.embedding)")
+                sql = str(statement).replace("inkfig_internal.regular_work_ids", "regular_work_ids").replace("inkfig_internal.visible_works", "visible_works").replace("e.embedding <=> source.embedding", "cosine_distance(e.embedding, source.embedding)")
                 # This fixture tests vector eligibility; badge SQL has independent
                 # relational coverage in test_work_exhibition_badges.py.
                 sql = sql.replace(has_work_exhibition_sql("page.work_id") + " as has_exhibition,", "")

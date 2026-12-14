@@ -3,6 +3,10 @@ Transform: AWS::Serverless-2016-10-31
 Description: InkFig Main System FastAPI Lambda
 
 Parameters:
+  MediaStorageMode:
+    Type: String
+    AllowedValues: [legacy, r2]
+    Default: legacy
   Environment:
     Type: String
     Default: production
@@ -25,6 +29,13 @@ Parameters:
     Type: String
     NoEcho: true
     Description: SQLAlchemy asyncpg URL using the Supabase Session Pooler.
+  CloudflareZoneId:
+    Type: String
+    Default: ""
+  MediaPurgeToken:
+    Type: String
+    NoEcho: true
+    Default: ""
   R2AccountId:
     Type: String
     Default: ""
@@ -68,6 +79,7 @@ Globals:
         ENVIRONMENT: !Ref Environment
         API_PREFIX: /api/v1
         CORS_ORIGINS: !Ref CorsOrigins
+        MEDIA_STORAGE_MODE: !Ref MediaStorageMode
         SUPABASE_URL: !Ref SupabaseUrl
         SUPABASE_SECRET_KEY: !Ref SupabaseSecretKey
         DATABASE_URL: !Ref DatabaseUrl
@@ -75,6 +87,8 @@ Globals:
         JWT_ISSUER: inkfig-user-system
         ACCESS_COOKIE_NAME: inkfig_access
         WORKS_BUCKET: works
+        CLOUDFLARE_ZONE_ID: !Ref CloudflareZoneId
+        CF_MEDIA_PURGE_TOKEN: !Ref MediaPurgeToken
         R2_ACCOUNT_ID: !Ref R2AccountId
         R2_ACCESS_KEY_ID: !Ref R2AccessKeyId
         R2_SECRET_ACCESS_KEY: !Ref R2SecretAccessKey

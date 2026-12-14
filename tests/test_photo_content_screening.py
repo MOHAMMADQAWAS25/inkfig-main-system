@@ -33,7 +33,7 @@ class StagingStorage(FakeWorkStorage):
 
 class ScreeningRepository(FakeWorkRepository):
     def __init__(self, exhibition: UUID | None = None) -> None:
-        self.upload = WorkUploadState("owner/photo.jpg", bucket=CONTENT_REVIEW_BUCKET if exhibition is None else "works",
+        self.upload = WorkUploadState("owner/photo.jpg", bucket=CONTENT_REVIEW_BUCKET,
                                       exhibition_id=exhibition, mime_type="image/jpeg")
         self.scans = 0
 
@@ -58,7 +58,7 @@ class ScreeningRepository(FakeWorkRepository):
             assert bucket == CONTENT_REVIEW_BUCKET
             self.upload = replace(self.upload, content_pending=True)
             return "pending_review"
-        assert bucket == "works"
+        assert bucket == CONTENT_REVIEW_BUCKET
         self.upload = replace(self.upload, published=True)
         return "published"
 

@@ -47,7 +47,7 @@ from desired d full join exhibition_media m using (submission_id)
 where m.submission_id is null
    or (m.retry_at <= now() and (
        not m.ready or m.render_version < d.render_target or m.exhibition_name is distinct from d.name
-       or (m.render_version < d.render_target + {PREVIEW_CHECKED_VERSION - RENDER_VERSION} and d.mime_type like 'image/%')
+       or (m.render_version < d.render_target + {PREVIEW_CHECKED_VERSION - RENDER_VERSION})
        or d.submission_id is null or m.logo_path is distinct from d.logo_path
    ))
 order by coalesce(m.retry_at, now()), coalesce(m.submission_id,d.submission_id)
@@ -85,13 +85,17 @@ async def process_one(storage: R2VideoWorkStorage) -> None:
             if row["current_render"]:
                 image = await storage.read_exhibition_image(image_key)
             else:
-                source = await storage.read_published_source(poster_path(path) if is_video else path)
-                video_source = await storage.read_published_source(path) if is_video else None
+                read = (storage.read_private_source if get_settings().media_storage_mode == "r2"
+                        else storage.read_published_source)
+                source = await read(poster_path(path) if is_video else path)
+                video_source = await read(path) if is_video else None
 
                 logo_data = None
                 if row["logo_path"]:
                     settings = get_settings()
-                    logos = SupabaseWorkStorage(settings.supabase_url, settings.supabase_secret_key, "exhibition-banners")
+                    from src.infrastructure.integrations.r2_images import R2ImageStorage
+                    logos = (R2ImageStorage(settings, "exhibitions") if settings.media_storage_mode == "r2"
+                             else SupabaseWorkStorage(settings.supabase_url, settings.supabase_secret_key, "exhibition-banners"))
                     logo_data = await logos.download_image(row["logo_path"])
 
                 def render() -> tuple[bytes, bytes | None]:
@@ -109,12 +113,11 @@ async def process_one(storage: R2VideoWorkStorage) -> None:
                 if video is not None:
                     await storage.put_exhibition_media(f"{prefix}/video.{mime.split('/')[1]}", video, mime)
             version = row["render_target"]
-            if not is_video:
-                previews = await asyncio.to_thread(render_exhibition_previews, image)
-                for width, preview in previews:
-                    await storage.put_exhibition_media(f"{prefix}/previews/{width}.webp", preview, "image/webp")
-                preview_version = PREVIEW_READY_VERSION if previews else PREVIEW_CHECKED_VERSION
-                version += preview_version - RENDER_VERSION
+            previews = await asyncio.to_thread(render_exhibition_previews, image)
+            for width, preview in previews:
+                await storage.put_exhibition_media(f"{prefix}/previews/{width}.webp", preview, "image/webp")
+            preview_version = PREVIEW_READY_VERSION if previews else PREVIEW_CHECKED_VERSION
+            version += preview_version - RENDER_VERSION
             await db.execute(text("""
                 update exhibition_media set ready=true, retry_at=now(), render_version=:version, exhibition_name=:name
                 where submission_id=:id

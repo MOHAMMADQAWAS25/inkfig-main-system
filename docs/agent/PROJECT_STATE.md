@@ -4,6 +4,8 @@ Start with [instructions](../../AGENTS.md) and [active handoff](../collaboration
 
 ## Latest operational checkpoint
 
+2026-12-14 [R2 transfer](../collaboration/tasks/INKFIG-R2-CUTOVER-043.md) - Branch storage/r2-cutover-1214 prepared only. Use the operator guide in inkfig-main-system/docs/PRIVATE_MEDIA.md. No production changes.
+
 2026-12-14 [Stored video duration](../collaboration/tasks/INKFIG-VIDEO-DURATION-029.md) on perf/video-duration-1214. Reviewed locally and pushed for approval. Main backend migration 040 required before release. Duration backfill manual. No merge or deployment.
 
 2026-12-14 direct release of 0406aa0 from perf/feed-lambda-1214. Main API and exhibition media worker released directly from the PC. Includes deferred SDK imports, preview sizes and authenticated review thumbnails. sam build, two Lambda SHA-256 and status checks and GET /health (HTTP 200, production).

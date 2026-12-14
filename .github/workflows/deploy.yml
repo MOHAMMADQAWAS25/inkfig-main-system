@@ -79,6 +79,8 @@ jobs:
 
       - name: Prepare deployment parameters
         env:
+          CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+          CF_MEDIA_PURGE_TOKEN: ${{ secrets.CF_MEDIA_PURGE_TOKEN }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
@@ -94,6 +96,11 @@ jobs:
             exit 1
           fi
           export NOTIFICATION_WEBSOCKET_API_ID
+          # Preserve the existing stack setting. A push never opts into all-R2 storage.
+          export MEDIA_STORAGE_MODE
+          MEDIA_STORAGE_MODE="$(aws cloudformation describe-stacks --stack-name "$STACK_NAME" --region "$AWS_REGION" --query "Stacks[0].Parameters[?ParameterKey=='MediaStorageMode'].ParameterValue | [0]" --output text)"
+          if [ "$MEDIA_STORAGE_MODE" = "None" ]; then MEDIA_STORAGE_MODE=legacy; fi
+          [[ "$MEDIA_STORAGE_MODE" = legacy || "$MEDIA_STORAGE_MODE" = r2 ]] || exit 1
           python - <<'PY'
           import json
           import os
@@ -104,7 +111,12 @@ jobs:
           if r2_media_url and not all((r2_account, os.environ["R2_ACCESS_KEY_ID"], os.environ["R2_SECRET_ACCESS_KEY"])):
               raise SystemExit("R2 delivery is configured but account credentials are missing.")
 
+          if os.environ["MEDIA_STORAGE_MODE"] == "r2" and not all(os.environ.get(key) for key in (
+              "CLOUDFLARE_ZONE_ID","CF_MEDIA_PURGE_TOKEN","R2_ACCOUNT_ID","R2_MEDIA_BASE_URL","R2_ACCESS_KEY_ID","R2_SECRET_ACCESS_KEY"
+          )):
+              raise SystemExit("R2 mode requires storage and cache purge credentials.")
           parameters = {
+              "MediaStorageMode": os.environ["MEDIA_STORAGE_MODE"],
               "Environment": "production",
               "CorsOrigins": json.dumps(["https://inkfig-hu.com"]),
               "SupabaseUrl": os.environ["SUPABASE_URL"],
@@ -115,6 +127,8 @@ jobs:
               "ProjectName": "inkfig",
               "NotificationWebSocketApiId": os.environ["NOTIFICATION_WEBSOCKET_API_ID"],
               "R2AccountId": r2_account,
+              "CloudflareZoneId": os.environ["CLOUDFLARE_ZONE_ID"],
+              "MediaPurgeToken": os.environ["CF_MEDIA_PURGE_TOKEN"],
               "R2MediaBaseUrl": r2_media_url,
               "R2AccessKeyId": os.environ["R2_ACCESS_KEY_ID"] if r2_media_url else "",
               "R2SecretAccessKey": os.environ["R2_SECRET_ACCESS_KEY"] if r2_media_url else "",
@@ -128,7 +142,9 @@ jobs:
       - name: Apply database migrations
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-        run: python -m migrations.run
+        run: |
+          python -m migrations.run
+          python -m scripts.private_exhibition_media check-schema
 
       - name: Deploy main backend
         run: |
@@ -145,9 +161,4 @@ jobs:
       - name: Verify production health
         run: curl --fail --silent --show-error https://main-api.inkfig-hu.com/health
 
-      - name: Backfill artwork media
-        env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
-        run: python -m scripts.backfill_work_media
+      # Media transfer and media backfills are operator-only.

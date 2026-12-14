@@ -10,9 +10,7 @@ from src.app.services.personalized_feed import PersonalizedHomeFeed
 from src.app.services.work_service import WorkService
 from src.app.services.photo_content_screening import PhotoContentScreening
 from src.app.services.video_content_screening import VideoContentScreening
-from src.entities.dto.content_review import CONTENT_REVIEW_BUCKET
 from src.infrastructure.integrations.rekognition import RekognitionModerator
-from src.infrastructure.integrations.supabase_storage import SupabaseWorkStorage
 from src.app.services.work_tag_service import WorkTagService
 from src.infrastructure.config.settings import Settings, get_settings
 from src.infrastructure.db.postgres.session import get_database_session
@@ -49,6 +47,7 @@ def get_work_service(
             dimension=settings.voyage_embedding_dimension,
         )
     works = SqlAlchemyWorkRepository(session, storage)
+    private = storage.private_photos()
     moderator = RekognitionModerator()
     screening = PhotoContentScreening(embeddings, moderator)
     return WorkService(
@@ -64,9 +63,11 @@ def get_work_service(
         ArtworkMediaProcessor(storage),
         storage if isinstance(storage, R2VideoWorkStorage) else None,
         screening,
-        SupabaseWorkStorage(settings.supabase_url, settings.supabase_secret_key, CONTENT_REVIEW_BUCKET),
+        private,
         VideoContentScreening(embeddings, moderator, prepare_video_for_screening),
         storage if isinstance(storage, R2VideoWorkStorage) else None,
         thumbnail_renderer=review_thumbnail,
         duration_reader=read_video_duration_ms,
+        private_exhibitions=settings.media_storage_mode == "r2",
+        private_processor=ArtworkMediaProcessor(private, validate_work_image_dimensions),
     )

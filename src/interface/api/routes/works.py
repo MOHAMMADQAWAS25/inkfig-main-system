@@ -374,7 +374,7 @@ async def delete_work(
         raise HTTPException(404, "Work not found.") from error
     except StorageDeleteError as error:
         raise HTTPException(
-            503, "Artwork storage could not be deleted safely."
+            503, "Artwork removal is incomplete. Private backup or cache purge could not be verified."
         ) from error
 
 
@@ -391,5 +391,5 @@ async def delete_work_as_moderator(
         raise HTTPException(404, "Work not found.") from error
     except StorageDeleteError as error:
         raise HTTPException(
-            503, "Artwork storage could not be deleted safely."
+            503, "Artwork removal is incomplete. Private backup or cache purge could not be verified."
         ) from error

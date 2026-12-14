@@ -1,4 +1,6 @@
 # Main domain model
+
+2026-12-14 [R2 transfer](../collaboration/tasks/INKFIG-R2-CUTOVER-043.md) - Manual `scripts/043_private_exhibition_media.sql` after 042 adds nullable banner widths, a work history index and visibility views. No new external grants or foreign keys. Transfer populates widths and replaces affected links separately. Rollback restores original references before retirement and keeps schema. No SQL applied.
 Updated: 2026-11-15. SQL migrations/DTOs/repositories remain authoritative.
 See [migrations](../../migrations), [DTOs](../../src/entities/dto).
 
