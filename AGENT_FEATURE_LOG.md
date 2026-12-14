@@ -7720,3 +7720,67 @@ Migration: `20261214_044_exhibition_work_edit_permission.sql`. Idempotent permis
 ### Notes
 
 Exhibition association is independent of public release and watermark visibility.
+
+## 2026-12-14 - SQS exhibition watermark processing
+
+### Request
+
+Activate queued watermark generation with a tunable initial concurrency limit.
+
+### Changes
+
+- Enqueue submission IDs after committed decisions, logo/name changes, video submissions and participation changes. Recheck eligibility at execution.
+- Process one submission per Lambda invocation with a default cap of five. Keep EventBridge for 15-minute recovery scans only.
+- Track private replacements and retire old renders after successful swaps. Originals, approval, release time and gallery delivery rules remain unchanged.
+
+### Repositories
+
+- `inkfig-main-system` handles dispatch, rendering, SAM and recovery.
+
+### Files
+
+- `template.yaml` and `src/infrastructure/config/settings.py` configure the queues, IAM, event mapping and repair schedule.
+- `src/infrastructure/integrations/watermark_queue.py` and `src/infrastructure/integrations/exhibition_media_worker.py` implement dispatch, leases, rendering and cleanup.
+- `src/infrastructure/repositories/exhibition_repository.py` and `src/infrastructure/repositories/work_repository.py` dispatch after commit.
+- `tests/test_watermark_queue.py` and `tests/test_exhibition_media_lifecycle.py` cover delivery and recovery.
+- `EC2_MIGRATION.md`, `docs/agent/` and `docs/collaboration/tasks/INKFIG-WATERMARK-SQS-045.md` record operation and rollback.
+
+### API
+
+No API changes
+
+### Database
+
+- Migration: `20261214_045_watermark_cleanup.sql`
+- Nullable exhibition_media.cleanup_prefix tracks staged or retired derivatives and must differ from the live prefix. No backfill, index or foreign key changes. Keep it on rollback and reconcile cleanup before any future removal.
+
+### Permissions and scope
+
+- Backend ownership, exhibitions.participate, exhibitions.manage, exhibitions.remove_work and administrator restrictions are unchanged. No new user grants.
+- Main API can send to the watermark queue. Worker can send, receive, delete and inspect attributes only on that queue.
+
+### Frontend
+
+No frontend changes
+
+### Verification
+
+- [passed] python -m pytest with isolated local PostgreSQL, 352 passed and 2 skipped. Concurrent submissions, repeated delivery and failed render/retirement recovery tested.
+- [passed] python -m mypy src tests with deployment Pydantic version, 137 files. sam validate --lint, sam build, sam package and git diff --check passed.
+- [passed] CloudFormation UPDATE_COMPLETE, both code hashes match SAM, migration recorded once, R2 active. The live event mapping has batch size 1 and maximum concurrency 5.
+- [passed] CloudWatch confirmed one no-op message sent, received and deleted. Both queues empty, 15 ready renders, zero pending. HTTP 200 on main health, feed, exhibitions and web home.
+- [not run] Production logo change or load test to avoid modifying live artworks.
+
+### Deployment
+
+Applied 045 then released the main stack directly in eu-west-1. SAM sets WATERMARK_QUEUE_URL and WatermarkConcurrency defaults to five. No backfill.
+
+### Git
+
+- Branch: `feat/watermark-sqs-1214` to `main`
+- Commit: `61753a9`, `3ab0d17`
+- Push: successful
+
+### Notes
+
+The regional Lambda concurrency quota was ten at release. The queue limit reserves no capacity. The SQS mapping did not report LastProcessingResult, so verification used actual message metrics and worker logs.
