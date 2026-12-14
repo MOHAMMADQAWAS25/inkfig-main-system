@@ -121,9 +121,38 @@ Resources:
         deadLetterTargetArn: !GetAtt WatermarkDeadLetters.Arn
         maxReceiveCount: 5
 
+  # Supply the existing role explicitly. SAM's generated SQS polling policy
+  # otherwise permits reading and deleting messages on unrelated queues.
+  ExhibitionMediaWorkerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/AWSXrayWriteOnlyAccess"
+      Policies:
+        - PolicyName: WatermarkJobs
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - sqs:SendMessage
+                  - sqs:ReceiveMessage
+                  - sqs:DeleteMessage
+                  - sqs:GetQueueAttributes
+                Resource: !GetAtt WatermarkQueue.Arn
+
   ExhibitionMediaWorker:
     Type: AWS::Serverless::Function
     Properties:
+      Role: !GetAtt ExhibitionMediaWorkerRole.Arn
       CodeUri: .
       Handler: src.infrastructure.integrations.exhibition_media_worker.handler
       Timeout: 105
@@ -131,15 +160,6 @@ Resources:
       Environment:
         Variables:
           WATERMARK_QUEUE_URL: !Ref WatermarkQueue
-      Policies:
-        - Statement:
-            - Effect: Allow
-              Action:
-                - sqs:SendMessage
-                - sqs:ReceiveMessage
-                - sqs:DeleteMessage
-                - sqs:GetQueueAttributes
-              Resource: !GetAtt WatermarkQueue.Arn
       Events:
         WatermarkJobs:
           Type: SQS
