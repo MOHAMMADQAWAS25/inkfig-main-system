@@ -276,6 +276,7 @@ class SqlAlchemyExhibitionRepository:
             select e.* from exhibitions e
             where e.participation_opens_at <= now() and now() < e.participation_closes_at
             and e.event_at > now() and (cast(:id as uuid) is null or e.exhibition_id=:id)
+            and exists(select 1 from user_accounts where user_id=:user and not participation_blocked)
             and not exists(select 1 from exhibition_blocks b where b.exhibition_id=e.exhibition_id and b.user_id=:user)
             and (select count(*) from exhibition_submissions s where s.exhibition_id=e.exhibition_id and s.user_id=:user and s.status in ('pending','approved')) < 10
             order by e.event_at,e.exhibition_id limit :limit offset :cursor
@@ -336,6 +337,12 @@ class SqlAlchemyExhibitionRepository:
         if not await self.allowed(user_id, "exhibitions.participate"):
             raise ExhibitionError(403, "You do not have permission to perform this action.")
         await self.lock(exhibition_id)
+        # A shared lock serializes final admission with an administrator changing this flag.
+        if not await self.session.scalar(text("""
+            SELECT NOT participation_blocked FROM user_accounts
+            WHERE user_id=:user AND is_active AND account_status='active' FOR SHARE
+        """), {"user": user_id}):
+            raise ExhibitionError(403, "Participation in all exhibitions is blocked for this account.")
         params = {"id": exhibition_id, "user": user_id}
         opened = await self.session.scalar(
             text(
@@ -813,6 +820,16 @@ class SqlAlchemyExhibitionRepository:
             )
         await self.session.commit()
         await notify_media_change(exhibition=exhibition_id, participant=user_id)
+
+    async def participation_blocks(self, target: UUID, limit: int, cursor: int) -> list[dict[str, Any]]:
+        rows = (await self.session.execute(text("""
+            SELECT e.exhibition_id, e.name, e.event_at, b.reason
+            FROM exhibitions e LEFT JOIN exhibition_blocks b
+              ON b.exhibition_id=e.exhibition_id AND b.user_id=:target
+            ORDER BY (b.user_id IS NOT NULL) DESC, e.event_at DESC, e.exhibition_id
+            LIMIT :limit OFFSET :cursor
+        """), {"target": target, "limit": limit, "cursor": cursor})).mappings()
+        return [dict(row) for row in rows]
 
     async def blocks(
         self, exhibition_id: UUID, limit: int, cursor: int

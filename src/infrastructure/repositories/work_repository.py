@@ -254,6 +254,16 @@ class SqlAlchemyWorkRepository:
         if count != len(ids):
             raise WorkTypeNotFoundError
 
+    async def _require_public_publishing(self, owner: UUID) -> None:
+        # Read current restrictions, including for drafts started before a block.
+        allowed = await self._session.scalar(text("""
+            SELECT NOT publishing_blocked FROM user_accounts
+            WHERE user_id=:owner AND is_active AND account_status='active'
+              AND email_verified_at IS NOT NULL FOR SHARE
+        """), {"owner": owner})
+        if not allowed:
+            raise ExhibitionError(403, "Public publishing is blocked for this account.")
+
     async def create_draft(
         self,
         work_id: UUID,
@@ -262,6 +272,8 @@ class SqlAlchemyWorkRepository:
         bucket: str,
         path: str,
     ) -> bool:
+        if data.exhibition_id is None:
+            await self._require_public_publishing(owner_id)
         await self._validate_categories(data.type_id, data.secondary_type_id)
         values = dict(
             work_id=work_id,
@@ -511,14 +523,18 @@ class SqlAlchemyWorkRepository:
             await publish_exhibition_updates(self._session, exhibition_id, owner_id)
         return True
 
-    async def _lock_upload(self, work_id: UUID, owner_id: UUID) -> WorkModel | None:
-        return await self._session.scalar(
+    async def _lock_upload(self, work_id: UUID, owner_id: UUID, *, rejecting: bool = False) -> WorkModel | None:
+        work = await self._session.scalar(
             select(WorkModel).where(
                 WorkModel.work_id == work_id,
                 WorkModel.owner_user_id == owner_id,
                 WorkModel.status.in_(["draft", "published"]),
             ).with_for_update()
         )
+
+        if work is not None and work.status == "draft" and work.upload_exhibition_id is None and not rejecting:
+            await self._require_public_publishing(owner_id)
+        return work
 
     async def upload_state(self, work_id: UUID, owner_id: UUID) -> WorkUploadState | None:
         async with self._session.begin():
@@ -539,6 +555,8 @@ class SqlAlchemyWorkRepository:
             if row is None:
                 return None
             compare_path = None
+            if row.status == "draft" and row.upload_exhibition_id is None:
+                await self._require_public_publishing(owner_id)
             if row.status == "draft" and row.upload_exhibition_id is not None:
                 await self._exhibitions.validate_upload(row.upload_exhibition_id, owner_id)
                 if row.resubmission_source_id:
@@ -714,7 +732,7 @@ class SqlAlchemyWorkRepository:
                 return False
             if row.status != "pending":
                 return bool(row.status == decision)
-            work = await self._lock_upload(work_id, row.owner_user_id)
+            work = await self._lock_upload(work_id, row.owner_user_id, rejecting=decision == "rejected")
             if work is None or work.status != "draft" or work.storage_bucket not in (CONTENT_REVIEW_BUCKET, R2_STAGING_BUCKET):
                 return False
             media = await apply_media(work.storage_path, work.mime_type)

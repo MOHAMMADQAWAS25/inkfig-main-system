@@ -1,5 +1,7 @@
 # Main API overview
 
+2026-12-15 - [INKFIG-ACCOUNT-RESTRICTIONS-031](../collaboration/tasks/INKFIG-ACCOUNT-RESTRICTIONS-031.md). User GET/PUT /admin/users/{id}/restrictions uses users.status.manage. PUT changes publishing or participation with blocked boolean. Main GET /exhibitions/participant-blocks/{id} returns paginated exhibition choices and existing single-event reasons for administrators.
+
 2026-12-14 — GET /api/v1/exhibitions/{id}/submissions accepts current and my_history scopes with cursor and status. First pages include unfiltered current and history counts. Both require exhibitions.participate and filter by authenticated owner.
 
 2026-12-14 (046) Owner or manager reads GET /exhibitions/{eid}/submissions/{sid}/attempts?scope=mine|manage. POST /exhibitions/{eid}/submissions/{sid}/resubmit accepts work metadata for retained private media. Replacement uploads send resubmitted_from_id to POST /works/uploads.

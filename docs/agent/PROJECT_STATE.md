@@ -4,6 +4,8 @@ Start with [instructions](../../AGENTS.md) and [active handoff](../collaboration
 
 ## Latest operational checkpoint
 
+2026-12-15 - [INKFIG-ACCOUNT-RESTRICTIONS-031](../collaboration/tasks/INKFIG-ACCOUNT-RESTRICTIONS-031.md). Independent publishing and submission restrictions. Apply user migration 031 before releasing either backend, then release web.
+
 2026-12-14 — INKFIG-PARTICIPANT-HISTORY-047. My Submissions separates active entries from participant decisions. Deploy main API before web. No database changes.
 
 2026-12-14 [Exhibition resubmission](../collaboration/tasks/INKFIG-EXHIBITION-RESUBMIT-046.md) requires main migration 046 before API and web. Rejections retain their original media and decision.

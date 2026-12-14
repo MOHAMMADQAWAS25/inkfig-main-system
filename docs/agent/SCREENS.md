@@ -1,5 +1,7 @@
 # Screens supported by the main backend
 
+2026-12-15 - [INKFIG-ACCOUNT-RESTRICTIONS-031](../collaboration/tasks/INKFIG-ACCOUNT-RESTRICTIONS-031.md). System Administration user row restrictions dialog covers all five controls. The reviewer menu adds all exhibitions for administrator roles. Reports retains its existing reporter restriction.
+
 2026-12-14 — My Submissions has separate current and history tabs with counts, filters and pagination. Private details and attempt comparisons continue using mine.
 
 2026-12-14 (046) My Submissions offers Resubmit for eligible latest rejections. The blue attempt badge opens private comparisons in submissions, review and history. It can coexist with duplicate and content warnings.

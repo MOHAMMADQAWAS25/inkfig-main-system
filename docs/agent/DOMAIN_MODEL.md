@@ -1,5 +1,7 @@
 # Main domain model
 
+2026-12-15 - [INKFIG-ACCOUNT-RESTRICTIONS-031](../collaboration/tasks/INKFIG-ACCOUNT-RESTRICTIONS-031.md). User migration 031 adds publishing_blocked and participation_blocked on user_accounts with independent actor and time fields. Both default false. The main API reads locked rows during admission and publication.
+
 2026-12-14 — Count history by decision ID. The same submission can have multiple decisions. A pending withdrawal stays in current until decided.
 
 2026-12-14 (046) Migration 046 links each new pending attempt to its rejected predecessor. Only one immediate child can exist. Removing a pending child releases its slot.

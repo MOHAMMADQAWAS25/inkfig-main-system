@@ -86,6 +86,15 @@ async def pending_counts(service: Service, actor: Actor) -> dict[str, object]:
     return await service.pending_counts(actor)
 
 
+@router.get("/participant-blocks/{user_id}")
+async def participation_blocks(
+    service: Service, actor: Actor, user_id: UUID, response: Response,
+    limit: int = Query(20, ge=1, le=50), cursor: int = Query(0, ge=0, le=100000),
+) -> dict[str, object]:
+    response.headers["Cache-Control"] = "private, no-store"
+    return await service.participation_blocks(actor, user_id, limit, cursor)
+
+
 @router.get("/{exhibition_id}", response_model=Exhibition)
 async def get_exhibition(exhibition_id: UUID, service: Service) -> Exhibition:
     return await service.get(exhibition_id)

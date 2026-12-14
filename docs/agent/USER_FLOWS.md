@@ -1,5 +1,7 @@
 # Main-system end-to-end flows
 
+2026-12-15 - [INKFIG-ACCOUNT-RESTRICTIONS-031](../collaboration/tasks/INKFIG-ACCOUNT-RESTRICTIONS-031.md). Admins manage subordinate accounts. System administrators manage other accounts. Public restriction prevents new posts and pending approval, keeps published posts and permits rejection. Exhibition restriction covers retained and replacement media retries.
+
 2026-12-14 — Current covers pending and approved entries including open deletion requests. Decision notifications open ?tab=history. A rejected attempt links to its successor or offers Resubmit when eligible.
 
 2026-12-14 (046) Open a rejected submission, correct metadata or replace media, then resubmit. The server checks participation, ownership, blocks, deadlines, permission and capacity again. Only the new pending entry receives a decision.

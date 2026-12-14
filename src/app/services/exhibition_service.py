@@ -91,6 +91,15 @@ class ExhibitionService:
             next_cursor=cursor + limit if len(rows) > limit else None,
         )
 
+    async def participation_blocks(
+        self, actor: UUID | None, target: UUID, limit: int, cursor: int
+    ) -> dict[str, object]:
+        manager = await self.authorize_administrator(actor, "manage participant blocks across")
+        if manager == target:
+            raise ExhibitionError(403, "You cannot block yourself.")
+        rows = await self.repository.participation_blocks(target, limit + 1, cursor)
+        return {"items": rows[:limit], "next_cursor": cursor + limit if len(rows) > limit else None}
+
     async def blocks(
         self, actor: UUID | None, exhibition_id: UUID, limit: int, cursor: int
     ) -> dict[str, object]:
