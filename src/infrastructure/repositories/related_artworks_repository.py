@@ -1,4 +1,4 @@
-from src.infrastructure.repositories.exhibition_media import delivery_media, exhibition_media_sql
+from src.infrastructure.repositories.exhibition_media import delivery_media, public_media_sql
 from datetime import datetime
 from uuid import UUID
 from sqlalchemy import text
@@ -44,7 +44,7 @@ class SqlAlchemyRelatedArtworksRepository:
             select page.work_id, page.owner_user_id, page.type_id, page.title,
                 {work_rating_sql("page.work_id")} as exhibition_rating,
                 {has_work_exhibition_sql("page.work_id")} as has_exhibition,
-                {exhibition_media_sql("page.work_id")} as watermark_prefix,
+                {public_media_sql("page.work_id")} as watermark_prefix,
                 page.storage_path, page.mime_type, page.created_at, page.media, page.video_duration_ms,
                 t.name_en as type_name_en, t.name_ar as type_name_ar,
                 coalesce(p.full_name, 'InkFig artist') as artist_name,

@@ -79,6 +79,8 @@ jobs:
 
       - name: Prepare deployment parameters
         env:
+          CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+          CF_MEDIA_PURGE_TOKEN: ${{ secrets.CF_MEDIA_PURGE_TOKEN }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
@@ -101,6 +103,8 @@ jobs:
 
           r2_account = os.environ["R2_ACCOUNT_ID"]
           r2_media_url = os.environ["R2_MEDIA_BASE_URL"]
+          if not os.environ.get("CF_MEDIA_PURGE_TOKEN") or not os.environ.get("CLOUDFLARE_ZONE_ID"):
+              raise SystemExit("Configure the zone and scoped media cache purge token before rollout.")
           if r2_media_url and not all((r2_account, os.environ["R2_ACCESS_KEY_ID"], os.environ["R2_SECRET_ACCESS_KEY"])):
               raise SystemExit("R2 delivery is configured but account credentials are missing.")
 
@@ -115,6 +119,8 @@ jobs:
               "ProjectName": "inkfig",
               "NotificationWebSocketApiId": os.environ["NOTIFICATION_WEBSOCKET_API_ID"],
               "R2AccountId": r2_account,
+              "CloudflareZoneId": os.environ["CLOUDFLARE_ZONE_ID"],
+              "MediaPurgeToken": os.environ["CF_MEDIA_PURGE_TOKEN"],
               "R2MediaBaseUrl": r2_media_url,
               "R2AccessKeyId": os.environ["R2_ACCESS_KEY_ID"] if r2_media_url else "",
               "R2SecretAccessKey": os.environ["R2_SECRET_ACCESS_KEY"] if r2_media_url else "",

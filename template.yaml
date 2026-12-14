@@ -25,6 +25,13 @@ Parameters:
     Type: String
     NoEcho: true
     Description: SQLAlchemy asyncpg URL using the Supabase Session Pooler.
+  CloudflareZoneId:
+    Type: String
+    Default: ""
+  MediaPurgeToken:
+    Type: String
+    NoEcho: true
+    Default: ""
   R2AccountId:
     Type: String
     Default: ""
@@ -75,6 +82,8 @@ Globals:
         JWT_ISSUER: inkfig-user-system
         ACCESS_COOKIE_NAME: inkfig_access
         WORKS_BUCKET: works
+        CLOUDFLARE_ZONE_ID: !Ref CloudflareZoneId
+        CF_MEDIA_PURGE_TOKEN: !Ref MediaPurgeToken
         R2_ACCOUNT_ID: !Ref R2AccountId
         R2_ACCESS_KEY_ID: !Ref R2AccessKeyId
         R2_SECRET_ACCESS_KEY: !Ref R2SecretAccessKey

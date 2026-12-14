@@ -1,4 +1,4 @@
-from src.infrastructure.repositories.exhibition_media import delivery_media, exhibition_media_sql
+from src.infrastructure.repositories.exhibition_media import delivery_media, exhibition_media_sql, public_media_sql, private_submission_media
 import json
 from collections.abc import Awaitable, Callable
 import logging
@@ -162,7 +162,7 @@ class SqlAlchemyWorkRepository:
             select page.*,
                    {work_rating_sql("page.work_id")} as exhibition_rating,
                    {has_work_exhibition_sql("page.work_id")} as has_exhibition,
-                   {exhibition_media_sql("page.work_id")} as watermark_prefix,
+                   {public_media_sql("page.work_id")} as watermark_prefix,
                    coalesce(p.full_name, 'InkFig artist') as artist_name,
                    p.avatar_object_path as artist_avatar_path,
                    (select count(*) from work_likes l
@@ -467,6 +467,7 @@ class SqlAlchemyWorkRepository:
                 return False
             exhibition_id = model.upload_exhibition_id
             if exhibition_id is not None:
+                model.storage_bucket = R2_STAGING_BUCKET
                 await self._exhibitions.stage_upload_submission(exhibition_id, owner_id, work_id)
                 if review_match is not None:
                     await self._record_video_match(model, "exhibition", review_match)
@@ -643,12 +644,13 @@ class SqlAlchemyWorkRepository:
                        p.avatar_object_path AS artist_avatar_path,
                        w.storage_path, w.storage_bucket, w.mime_type, w.video_duration_ms,
                        CASE WHEN r.status='approved' AND w.status='published'
-                                 AND w.upload_exhibition_id IS NULL
+                                 AND EXISTS (SELECT 1 FROM inkfig_internal.regular_work_ids ids WHERE ids.work_id=w.work_id)
                             THEN w.media->'sizes' END AS preview_sizes
                 FROM public.work_content_reviews r
                 LEFT JOIN public.works w ON w.work_id=r.work_id
                 LEFT JOIN public.user_profiles p ON p.user_id=r.owner_user_id
                 WHERE r.scope='public' AND r.status=:status
+                  AND (r.status <> 'approved' OR EXISTS (SELECT 1 FROM inkfig_internal.regular_work_ids ids WHERE ids.work_id=w.work_id))
                 ORDER BY r.created_at DESC, r.work_id LIMIT :limit OFFSET :cursor
             """), {"status": status, "limit": limit, "cursor": cursor})).mappings().all()
         return [(ContentReviewItem(
@@ -752,6 +754,7 @@ class SqlAlchemyWorkRepository:
                 FROM public.works w
                 JOIN public.user_accounts a ON a.user_id = w.owner_user_id
                 WHERE w.status = 'published' AND w.photo_upload_key IS NOT NULL
+                  AND EXISTS (SELECT 1 FROM inkfig_internal.regular_work_ids ids WHERE ids.work_id=w.work_id)
                   AND w.tags_scored_at IS NULL AND a.account_status = 'active'
                   AND NOT EXISTS (
                     SELECT 1 FROM public.photo_processing_claims c
@@ -829,10 +832,10 @@ class SqlAlchemyWorkRepository:
             )
             parameters["saved_by_id"] = saved_by_id
 
-        watermark = exhibition_media_sql("w.work_id")
+        watermark = public_media_sql("w.work_id")
         if exhibition_id is not None:
             contextual = exhibition_media_sql("w.work_id", "cast(:exhibition_id as uuid)")
-            watermark = f"coalesce({contextual}, {watermark})"
+            watermark = contextual
             parameters["exhibition_id"] = exhibition_id
 
         # Only trusted, fixed fragments are interpolated. Optional predicates are
@@ -845,7 +848,7 @@ class SqlAlchemyWorkRepository:
                 {work_rating_sql("w.work_id")} as exhibition_rating,
                 {work_exhibitions_sql("w.work_id") if work_id is not None or submission_id is not None else "'[]'::jsonb"} as exhibitions,
                 {has_work_exhibition_sql("w.work_id")} as has_exhibition,
-                {watermark} as watermark_prefix,
+                {watermark} as watermark_prefix, w.storage_bucket,
                 w.owner_user_id,
                 coalesce(p.full_name, 'InkFig artist') as artist_name,
                 p.avatar_object_path as artist_avatar_path,
@@ -887,7 +890,8 @@ class SqlAlchemyWorkRepository:
             limit :limit
             """
         )
-        rows = (await self._session.execute(stmt, parameters)).mappings()
+        rows = list((await self._session.execute(stmt, parameters)).mappings())
+        private = await private_submission_media(self._storage, rows) if submission_id is not None else {}
         return [
             WorkResponse(
                 exhibition_rating=r.get("exhibition_rating"),
@@ -903,7 +907,7 @@ class SqlAlchemyWorkRepository:
                 title=r.title,
                 description=r.description,
                 links=r.links,
-                **delivery_media(self._storage, r.storage_path, r.get("watermark_prefix"), r.media),
+                **(private.get(r.storage_path) or delivery_media(self._storage, r.storage_path, r.get("watermark_prefix"), r.media)),
                 video_duration_ms=r.get("video_duration_ms"),
                 mime_type=r.mime_type,
                 like_count=r.like_count,
@@ -1027,14 +1031,14 @@ class SqlAlchemyWorkRepository:
         await self._session.commit()
         return True
 
-    async def published_original_path(self, work_id: UUID, owner_id: UUID) -> str | None:
-        return await self._session.scalar(
-            select(WorkModel.storage_path).where(
-                WorkModel.work_id == work_id,
-                WorkModel.owner_user_id == owner_id,
-                text("exists(select 1 from inkfig_internal.visible_works v where v.work_id = works.work_id)"),
-            )
-        )
+    async def published_original_path(self, work_id: UUID, owner_id: UUID) -> tuple[str, str] | None:
+        row = (await self._session.execute(text("""
+            select storage_path, storage_bucket from inkfig_internal.visible_works w
+            where w.work_id=:id and w.owner_user_id=:owner and (
+              w.storage_bucket in ('works-review','inkfig-video-staging')
+              or exists(select 1 from inkfig_internal.regular_work_ids ids where ids.work_id=w.work_id))
+        """), {"id": work_id, "owner": owner_id})).first()
+        return (row.storage_path, row.storage_bucket) if row else None
 
     async def owned_storage_path(self, work_id: UUID, owner_id: UUID) -> str | None:
         path = await self._session.scalar(
@@ -1051,14 +1055,14 @@ class SqlAlchemyWorkRepository:
 
             protected = await self._session.scalar(
                 text(
-                    "select exists(select 1 from exhibition_submissions where work_id=:work and status='approved')"
+                    "select not exists(select 1 from inkfig_internal.regular_work_ids where work_id=:work)"
                 ),
                 {"work": work_id},
             )
             if protected:
                 raise ExhibitionError(
                     409,
-                    "Request removal from approved exhibitions before deleting this work.",
+                    "Use the exhibition submission controls to remove this artwork.",
                 )
         return path
 
@@ -1079,7 +1083,8 @@ class SqlAlchemyWorkRepository:
             select(WorkModel).where(
                 WorkModel.work_id == work_id,
                 WorkModel.status == "published",
-            )
+                text("exists(select 1 from inkfig_internal.regular_work_ids ids where ids.work_id=works.work_id)"),
+            ).with_for_update()
         )
         if model is None:
             return None
@@ -1205,7 +1210,7 @@ class SqlAlchemyWorkRepository:
                     select w.work_id, w.owner_user_id,
                            {work_rating_sql("w.work_id")} as exhibition_rating,
                            {has_work_exhibition_sql("w.work_id")} as has_exhibition,
-                           {exhibition_media_sql("w.work_id")} as watermark_prefix,
+                           {public_media_sql("w.work_id")} as watermark_prefix,
                            coalesce(p.full_name, 'InkFig artist') as artist_name,
                            p.avatar_object_path as artist_avatar_path,
                            w.type_id, t.name_en, t.name_ar, w.title, w.description,
@@ -1271,6 +1276,7 @@ class SqlAlchemyWorkRepository:
                       and a.account_status = 'active'
                     left join work_embeddings e on e.work_id = w.work_id
                     where w.status = 'published' and e.work_id is null
+                      and exists(select 1 from inkfig_internal.regular_work_ids ids where ids.work_id=w.work_id)
                       and w.photo_upload_key is null
                       and w.mime_type not in ('video/mp4', 'video/webm')
                     order by w.published_at asc nulls first, w.work_id

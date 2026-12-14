@@ -1,4 +1,4 @@
-from src.infrastructure.repositories.exhibition_media import delivery_media, exhibition_media_sql
+from src.infrastructure.repositories.exhibition_media import delivery_media, exhibition_media_sql, private_submission_media
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
@@ -468,12 +468,11 @@ class SqlAlchemyExhibitionRepository:
             (
                 await self.session.execute(
                     text(f"""
-            select s.*,w.title,w.description,w.storage_path,w.media,w.video_duration_ms,w.upload_exhibition_id,t.name_en type_name_en,t.name_ar type_name_ar,p.full_name artist_name,
+            select s.*,w.title,w.description,w.storage_path,w.storage_bucket,w.media,w.video_duration_ms,w.upload_exhibition_id,t.name_en type_name_en,t.name_ar type_name_ar,p.full_name artist_name,
                    a.account_status as participant_status,
                    case when s.status='removed' then '{{}}'::jsonb
                         else {rating_state_sql()} end as rating,
-                   coalesce({exhibition_media_sql("s.work_id", "s.exhibition_id")},
-                            {exhibition_media_sql("s.work_id")}) as watermark_prefix,
+                   {exhibition_media_sql("s.work_id", "s.exhibition_id")} as watermark_prefix,
                    p.avatar_object_path as artist_avatar_path,
                    {_DUPLICATE_MATCH if scope == "manage" else ""}
                    {"exists(select 1 from public.work_content_reviews r where r.work_id=s.work_id and r.scope='exhibition' and r.status='pending')" if scope == "manage" else "false"} as possible_explicit_content,
@@ -503,6 +502,7 @@ class SqlAlchemyExhibitionRepository:
             .mappings()
             .all()
         )
+        private = await private_submission_media(self.works, rows) if scope != "public" else {}
         result = []
         for row in rows:
             data = dict(row)
@@ -522,7 +522,7 @@ class SqlAlchemyExhibitionRepository:
             available = bool(row["storage_path"]) and (scope != "history" or data.get("participant_status") == "active")
             if not available:
                 data["description"] = ""
-            media: dict[str, Any] = delivery_media(self.works, row["storage_path"], row.get("watermark_prefix"), row.get("media")) if available else {
+            media: dict[str, Any] = private.get(row["storage_path"]) or delivery_media(self.works, row["storage_path"], row.get("watermark_prefix"), row.get("media")) if available else {
                 "image_url": "", "video_url": None,
             }
             if not media["video_url"]:

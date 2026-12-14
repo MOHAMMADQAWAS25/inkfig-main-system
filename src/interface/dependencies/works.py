@@ -49,6 +49,7 @@ def get_work_service(
             dimension=settings.voyage_embedding_dimension,
         )
     works = SqlAlchemyWorkRepository(session, storage)
+    private = SupabaseWorkStorage(settings.supabase_url, settings.supabase_secret_key, CONTENT_REVIEW_BUCKET)
     moderator = RekognitionModerator()
     screening = PhotoContentScreening(embeddings, moderator)
     return WorkService(
@@ -64,9 +65,10 @@ def get_work_service(
         ArtworkMediaProcessor(storage),
         storage if isinstance(storage, R2VideoWorkStorage) else None,
         screening,
-        SupabaseWorkStorage(settings.supabase_url, settings.supabase_secret_key, CONTENT_REVIEW_BUCKET),
+        private,
         VideoContentScreening(embeddings, moderator, prepare_video_for_screening),
         storage if isinstance(storage, R2VideoWorkStorage) else None,
         thumbnail_renderer=review_thumbnail,
         duration_reader=read_video_duration_ms,
+        private_processor=ArtworkMediaProcessor(private, validate_work_image_dimensions),
     )

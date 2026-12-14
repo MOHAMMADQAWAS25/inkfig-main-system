@@ -57,7 +57,7 @@ async def run(
                 join public.user_accounts owner on owner.user_id = w.owner_user_id
                     and owner.account_status = 'active'
                 left join public.work_embeddings e on e.work_id = w.work_id
-                where w.status = 'published'
+                where w.status = 'published' and w.work_id in (select work_id from inkfig_internal.regular_work_ids)
                     and (
                         (cast(:rescore_before as timestamptz) is null
                             and (w.tags_scored_at is null or w.tags_reviewed))

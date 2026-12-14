@@ -23,7 +23,7 @@ def test_download_route_checks_owner_before_signing_original() -> None:
     owner, stranger, work = uuid4(), uuid4(), uuid4()
     repository = Mock()
     repository.published_original_path = AsyncMock(
-        side_effect=lambda work_id, owner_id: "owner/original.png"
+        side_effect=lambda work_id, owner_id: ("owner/original.png", "works")
         if (work_id, owner_id) == (work, owner) else None,
     )
     storage = Mock()

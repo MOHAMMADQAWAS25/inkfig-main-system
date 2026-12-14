@@ -45,3 +45,7 @@ Supply values securely per environment. The following are names only. Reconcile 
 2. Verify search, pagination, saved/liked state, role restrictions, WebSocket notifications, signed access, moderation, exhibition previews and video playback. Test writes only with authorized staging data. Exercise failure and retry paths, peak concurrency, restart and the worker lock.
 3. Before cutover record current DNS target, TTL, gateway mapping, web configuration, release IDs and scheduler state. Compare latency, error rate, resource usage and DB connections with Lambda. Agree rollback criteria and perform a small canary before increasing traffic.
 4. To revert, reroute to the retained Lambda gateway, restore the previous web endpoint/build if changed, and drain EC2. If the worker moved, stop its timer and drain before resuming the Lambda schedule. Verify both health paths, authenticated feed, CORS, uploads and queue progress. Preserve shared data and objects. No schema change is required by this plan.
+
+## Private exhibition media (042)
+
+Preserve the server clock, the private works-review bucket, durable R2 exhibition-originals/, exhibition-media/ and retired/ prefixes, and the watermark worker. Keep CLOUDFLARE_ZONE_ID and CF_MEDIA_PURGE_TOKEN in the backend only. Allow outbound Supabase Storage purge and Cloudflare zone purge requests. Preserve no-store responses and 60/300 second URL lifetimes. Follow [the manual transfer and verification procedure](docs/PRIVATE_MEDIA.md) independently of compute migration. Never automate it at process startup.

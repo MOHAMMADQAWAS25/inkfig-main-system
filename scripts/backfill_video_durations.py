@@ -45,6 +45,8 @@ async def original(source: Source, storage: SupabaseWorkStorage,
         if source.storage_bucket == R2_PUBLISHED_BUCKET:
             return await storage.read_published_source(path)
         if source.storage_bucket == R2_STAGING_BUCKET:
+            if source.status == "published":
+                return await storage.read_private_source(path)
             return await storage.read_review_source(path)
     elif source.storage_bucket == public_bucket:
         return await storage.download_image(path)

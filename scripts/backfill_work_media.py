@@ -27,7 +27,7 @@ async def run() -> None:
                 await session.execute(
                     text(
                         "select work_id, storage_path from works where media is null "
-                        "and status = 'published' and work_id > cast(:after as uuid) "
+                        "and work_id in (select work_id from inkfig_internal.regular_work_ids) and mime_type like 'image/%' and status = 'published' and work_id > cast(:after as uuid) "
                         "order by work_id limit 25"
                     ),
                     {"after": after},

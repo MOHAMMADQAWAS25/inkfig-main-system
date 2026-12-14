@@ -36,10 +36,12 @@ def test_pending_video_is_queued_without_leaking_its_watermarked_copy() -> None:
         assert db.execute(selector, {"work_id": "video"}).scalar() is None
         assert not db.execute(text(CANDIDATE)).mappings().one()["current_render"]
         db.execute(text("update exhibition_media set render_version=10 where submission_id='v'"))
+        assert db.execute(text(CANDIDATE)).mappings().one()["current_render"]
+        db.execute(text("update exhibition_media set render_version=12 where submission_id='v'"))
         assert db.execute(text(CANDIDATE)).first() is None
 
         db.execute(text("update exhibition_submissions set status='approved' where submission_id='v'"))
-        assert db.execute(selector, {"work_id": "video"}).scalar() == "v/marked"
+        assert db.execute(selector, {"work_id": "video"}).scalar() == "v/marked/previews"
 
         db.execute(text("update exhibition_media set render_version=1 where submission_id='v'"))
         refresh = db.execute(text(CANDIDATE)).mappings().one()
@@ -50,7 +52,7 @@ def test_pending_video_is_queued_without_leaking_its_watermarked_copy() -> None:
         refresh = db.execute(text(CANDIDATE)).mappings().one()
         assert refresh["name"] == "Renamed exhibition" and not refresh["stale"]
         assert db.execute(selector, {"work_id": "video"}).scalar() == "v/marked"
-        db.execute(text("update exhibition_media set exhibition_name='Renamed exhibition' where submission_id='v'"))
+        db.execute(text("update exhibition_media set exhibition_name='Renamed exhibition',render_version=12 where submission_id='v'"))
         db.execute(text("update exhibition_submissions set status='approved' where submission_id='i'"))
         assert db.execute(selector, {"work_id": "image"}).scalar() == ""
         db.execute(text("insert into exhibition_media values ('i','banner.webp','i/marked',true,'2026-12-01',10,'Renamed exhibition')"))
@@ -71,11 +73,11 @@ def test_pending_video_is_queued_without_leaking_its_watermarked_copy() -> None:
         assert db.execute(contextual, new_event).scalar() is None
         db.execute(text("insert into exhibition_media values ('new-v','new.webp','new-v/marked',true,'2026-12-01',4,'Next exhibition')"))
         assert db.execute(contextual, new_event).scalar() is None
-        assert db.execute(selector, {"work_id": "video"}).scalar() == "v/marked"
+        assert db.execute(selector, {"work_id": "video"}).scalar() == "v/marked/previews"
         now = "2026-12-02"
         db.execute(text("update exhibition_media set ready=false where submission_id='new-v'"))
         assert db.execute(contextual, new_event).scalar() == ""
-        assert db.execute(selector, {"work_id": "video"}).scalar() == "v/marked"
+        assert db.execute(selector, {"work_id": "video"}).scalar() == "v/marked/previews"
         db.execute(text("update exhibition_media set ready=true where submission_id='new-v'"))
         assert db.execute(contextual, new_event).scalar() == "new-v/marked"
         assert db.execute(selector, {"work_id": "video"}).scalar() == "new-v/marked"
@@ -94,11 +96,16 @@ def test_pending_video_is_queued_without_leaking_its_watermarked_copy() -> None:
         assert cleanup["stale"] and cleanup["object_prefix"] == "v/marked"
 
 
-def test_exhibition_media_fallback_keeps_legacy_media_before_r2_rollout() -> None:
+def test_exhibition_delivery_fails_closed_without_r2_or_authorization() -> None:
     legacy = SupabaseWorkStorage("https://example.com", "", "works")
     activated = R2VideoWorkStorage(Settings(_env_file=None))  # type: ignore[call-arg]
     path = "artist/work.mp4"
-    assert delivery_media(legacy, path, "")["video_url"] == legacy.public_url(path)
+    for prefix in ("", None):
+        for backend in (legacy, activated):
+            assert delivery_media(backend, path, prefix, {"url": "original"}) == {
+                "image_url": "data:,", "video_url": None, "media": None,
+            }
+    assert delivery_media(legacy, path, "__regular__")["video_url"] == legacy.public_url(path)
     assert delivery_media(activated, path, "") == {
         "image_url": "data:,", "video_url": None, "media": None,
     }
