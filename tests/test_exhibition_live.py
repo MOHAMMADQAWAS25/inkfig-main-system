@@ -63,6 +63,25 @@ async def test_decision_notification_is_inserted_before_commit_and_delivery_afte
 
 
 @pytest.mark.asyncio
+async def test_direct_removal_requires_its_own_permission() -> None:
+    repository = AsyncMock(spec=ExhibitionRepository)
+    service = ExhibitionService(repository, MagicMock(), MagicMock())
+    actor, event, work = uuid4(), uuid4(), uuid4()
+    repository.allowed.return_value = False
+    with pytest.raises(ExhibitionError):
+        await service.remove_work(actor, event, work, "Violation")
+    repository.allowed.assert_awaited_once_with(actor, "exhibitions.remove_work")
+    repository.remove_work.assert_not_awaited()
+    for scope in ("history", "withdrawals"):
+        with pytest.raises(ExhibitionError):
+            await service.submissions(actor, event, scope, 20, 0)
+        repository.allowed.assert_awaited_with(actor, "exhibitions.manage")
+    repository.allowed.return_value = True
+    await service.remove_work(actor, event, work, "Violation")
+    repository.remove_work.assert_awaited_once_with(event, work, actor, "Violation")
+
+
+@pytest.mark.asyncio
 async def test_repeated_approval_does_not_create_duplicate_notifications() -> None:
     repo, session, _ = fixture("approved")
     with patch.object(repo, "decision_notification", new_callable=AsyncMock) as notification:

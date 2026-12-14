@@ -341,6 +341,45 @@ class SqlAlchemyExhibitionRepository:
         if submission is None:
             raise ExhibitionError(409, "Start a new upload from the exhibition to participate.")
 
+    async def review_counts(self, exhibition_id: UUID) -> dict[str, int]:
+        row = (await self.session.execute(text("""
+            select count(*) filter(where s.status='pending') pending,
+                   count(*) filter(where s.withdrawal_status='pending') withdrawals,
+                   (select count(*) from exhibition_submission_history where exhibition_id=:id) history
+            from exhibition_submissions s join works w on w.work_id=s.work_id
+            join user_accounts a on a.user_id=s.user_id
+            where s.exhibition_id=:id and a.account_status='active' and w.status='published'
+        """), {"id": exhibition_id})).one()
+        return dict(row._mapping)
+
+    async def record_decision(
+        self, submission: UUID, actor: UUID, action: str, reason: str | None,
+    ) -> None:
+        await self.session.execute(text("""
+            insert into exhibition_submission_history
+              (exhibition_id,submission_id,work_id,participant_id,actor_id,work_title,action,reason,request_reason)
+            select s.exhibition_id,s.submission_id,s.work_id,s.user_id,:actor,w.title,:action,:reason,
+                   case when :withdrawal then s.withdrawal_reason end
+            from exhibition_submissions s join works w using(work_id)
+            where s.submission_id=:submission
+        """), {"submission": submission, "actor": actor, "action": action, "reason": reason,
+               "withdrawal": action.startswith("withdrawal_")})
+
+    async def remove_work(self, exhibition_id: UUID, work_id: UUID, actor: UUID, reason: str) -> None:
+        await self.lock(exhibition_id)
+        row = (await self.session.execute(text("""
+            update exhibition_submissions set status='removed', withdrawal_status=null
+            where exhibition_id=:id and work_id=:work and status='approved'
+            returning submission_id, user_id
+        """), {"id": exhibition_id, "work": work_id})).first()
+        if row is None:
+            raise ExhibitionError(409, "Only approved exhibition works can be removed.")
+        await self.record_decision(row.submission_id, actor, "work_removed", reason)
+        await self.decision_notification(exhibition_id, row.submission_id, actor,
+                                         "submission_removed", reason, f"removed:{row.submission_id}")
+        await self.session.commit()
+        await publish_exhibition_updates(self.session, exhibition_id, row.user_id, notification=True)
+
     async def submissions(
         self,
         exhibition_id: UUID,
@@ -359,25 +398,57 @@ class SqlAlchemyExhibitionRepository:
         )
         source = "exhibition_submissions"
         works = "inkfig_internal.visible_works" if scope == "public" else "public.works"
+        sort = "s.created_at desc,s.submission_id desc"
+        filter_field = "s.status"
+        if scope == "withdrawals":
+            condition = "s.status='approved' and s.withdrawal_status='pending'"
+            sort = "s.withdrawal_requested_at desc,s.submission_id desc"
+        if scope == "manage" and status is None:
+            condition = "s.status <> 'removed'"
         if scope == "mine":
             source = """(
-                select submission_id, exhibition_id, work_id, user_id, status,
-                       rejection_reason, created_at, withdrawal_status,
-                       withdrawal_reason, withdrawal_requested_at, withdrawal_review_reason
-                from exhibition_submissions
-                where exhibition_id=:id and user_id=cast(:viewer as uuid)
+                select s.submission_id, s.exhibition_id, s.work_id, s.user_id, s.status,
+                       s.rejection_reason, s.created_at, s.withdrawal_status,
+                       s.withdrawal_reason, s.withdrawal_requested_at, s.withdrawal_review_reason,
+                       h.reason removal_reason
+                from exhibition_submissions s
+                left join exhibition_submission_history h on h.submission_id=s.submission_id and h.action='work_removed'
+                where s.exhibition_id=:id and s.user_id=cast(:viewer as uuid)
                 union all
-                select submission_id, exhibition_id, work_id, user_id, 'deleted',
-                       null, reviewed_at, null, reason, null, review_reason
-                from exhibition_withdrawal_audits
-                where exhibition_id=:id and user_id=cast(:viewer as uuid) and decision='approved'
+                select h.submission_id,h.exhibition_id,h.work_id,h.participant_id,'removed',
+                       null,h.created_at,null,h.request_reason,null,h.reason,null
+                from exhibition_submission_history h
+                where h.exhibition_id=:id and h.participant_id=cast(:viewer as uuid)
+                  and h.action='withdrawal_approved'
+                  and not exists(select 1 from exhibition_submissions x where x.submission_id=h.submission_id)
             )"""
+        if scope == "history":
+            source = """(
+                select h.history_id,h.action,h.created_at,h.submission_id,h.exhibition_id,h.work_id,
+                       h.participant_id user_id,actor.full_name actor_name,h.work_title,
+                       coalesce(current_entry.status,'removed') status,
+                       case when h.action='submission_rejected' then h.reason end rejection_reason,
+                       case when h.action='work_removed' then h.reason end removal_reason,
+                       h.request_reason withdrawal_reason,
+                       case when h.action='withdrawal_rejected' then 'rejected' end withdrawal_status,
+                       case when h.action like 'withdrawal_%' then h.reason end withdrawal_review_reason
+                from exhibition_submission_history h
+                left join user_profiles actor on actor.user_id=h.actor_id
+                left join exhibition_submissions current_entry on current_entry.submission_id=h.submission_id
+                where h.exhibition_id=:id
+            )"""
+            sort = "s.created_at desc,s.history_id desc"
+            filter_field = "s.action"
+        # Keep the decision readable if separate site-wide moderation later
+        # deletes the artwork. Only active, published media can be previewed.
+        join = "left join" if scope == "history" else "join"
         rows = (
             (
                 await self.session.execute(
                     text(f"""
             select s.*,w.title,w.description,w.storage_path,w.upload_exhibition_id,t.name_en type_name_en,t.name_ar type_name_ar,p.full_name artist_name,
-                   case when s.status='deleted' then '{{}}'::jsonb
+                   a.account_status as participant_status,
+                   case when s.status='removed' then '{{}}'::jsonb
                         else {rating_state_sql()} end as rating,
                    coalesce({exhibition_media_sql("s.work_id", "s.exhibition_id")},
                             {exhibition_media_sql("s.work_id")}) as watermark_prefix,
@@ -386,15 +457,17 @@ class SqlAlchemyExhibitionRepository:
                    {"exists(select 1 from public.work_content_reviews r where r.work_id=s.work_id and r.scope='exhibition' and r.status='pending')" if scope == "manage" else "false"} as possible_explicit_content,
                    {"(select video_timestamp_ms from public.work_content_reviews r where r.work_id=s.work_id and r.scope='exhibition' and r.status='pending')" if scope == "manage" else "null"} as content_flag_timestamp_ms
                    from {source} s
-            join {works} w on w.work_id=s.work_id join user_profiles p on p.user_id=s.user_id
-            join work_types t on t.type_id=w.type_id
-            join user_accounts a on a.user_id=s.user_id
-            join user_accounts owner on owner.user_id=w.owner_user_id
+            {join} {works} w on w.work_id=s.work_id and w.status='published'
+            {join} user_profiles p on p.user_id=s.user_id
+            {join} work_types t on t.type_id=w.type_id
+            {join} user_accounts a on a.user_id=s.user_id
+            {join} user_accounts owner on owner.user_id=w.owner_user_id
             join exhibitions e on e.exhibition_id=s.exhibition_id
-            where s.exhibition_id=:id and {condition} and a.account_status='active' and w.status='published'
-            and (cast(:status as text) is null or s.status=:status)
+            where s.exhibition_id=:id and {condition}
+            {"and a.account_status='active'" if scope != "history" else ""}
+            and (cast(:status as text) is null or {filter_field}=:status)
             {"and not exists(select 1 from exhibition_blocks b where b.exhibition_id=s.exhibition_id and b.user_id=s.user_id)" if scope == "public" else ""}
-            order by s.created_at desc,s.submission_id desc limit :limit offset :cursor
+            order by {sort} limit :limit offset :cursor
         """),
                     {
                         "id": exhibition_id,
@@ -420,17 +493,28 @@ class SqlAlchemyExhibitionRepository:
                     "withdrawal_review_reason",
                 ):
                     data[key] = None
-            media = delivery_media(self.works, row["storage_path"], row.get("watermark_prefix"))
-            artwork_available = not (row["status"] == "deleted" and row["upload_exhibition_id"] is not None)
-            if not artwork_available:
+            if scope == "history":
+                data["title"] = data.pop("work_title")
+                for key in ("description", "artist_name", "type_name_en", "type_name_ar"):
+                    data[key] = data[key] or ""
+            available = bool(row["storage_path"]) and (scope != "history" or data.get("participant_status") == "active")
+            if not available:
                 data["description"] = ""
+            media: dict[str, Any] = delivery_media(self.works, row["storage_path"], row.get("watermark_prefix")) if available else {
+                "image_url": "", "video_url": None,
+            }
+            if scope == "mine" and row["status"] == "removed":
+                data["status"] = "deleted"
+                data["archived_preview"] = True
+                if data.get("removal_reason"):
+                    data["withdrawal_reason"] = data["withdrawal_review_reason"] = None
             result.append(
                 Submission(
-                    artwork_available=artwork_available,
+                    artwork_available=available,
                     exhibition_upload=row["upload_exhibition_id"] is not None,
                     **data,
-                    image_url=media["image_url"] if artwork_available else "",
-                    video_url=media["video_url"] if artwork_available else None,
+                    image_url=media["image_url"],
+                    video_url=media["video_url"],
                     artist_avatar_url=self.works.profile_avatar_url(avatar_path),
                 )
             )
@@ -452,23 +536,12 @@ class SqlAlchemyExhibitionRepository:
             raise ExhibitionError(404, "Submission not found.")
         if previous["status"] == status and previous["rejection_reason"] == (reason if status == "rejected" else None):
             return
-        if status == "approved":
-            await self.session.execute(
-                text(
-                    "select w.work_id from works w join exhibition_submissions s on s.work_id=w.work_id where s.exhibition_id=:id and s.submission_id=:submission for share of w"
-                ),
-                {"id": exhibition_id, "submission": submission_id},
-            )
-            if previous is not None and previous["status"] == "rejected":
-                await self.check_capacity(exhibition_id, previous["user_id"])
+        if previous["status"] != "pending":
+            raise ExhibitionError(409, "This submission has already been reviewed.")
         found = await self.session.scalar(
             text("""update exhibition_submissions set status=cast(:status as varchar),rejection_reason=:reason,
-            reviewer_user_id=:actor,reviewed_at=now(),
-            withdrawal_status=case when cast(:status as varchar)='rejected' then null else withdrawal_status end,
-            withdrawal_reason=case when cast(:status as varchar)='rejected' then null else withdrawal_reason end,
-            withdrawal_requested_at=case when cast(:status as varchar)='rejected' then null else withdrawal_requested_at end,
-            withdrawal_review_reason=case when cast(:status as varchar)='rejected' then null else withdrawal_review_reason end
-            where exhibition_id=:id and submission_id=:submission
+            reviewer_user_id=:actor,reviewed_at=clock_timestamp()
+            where exhibition_id=:id and submission_id=:submission and status='pending'
             returning reviewed_at"""),
             {
                 "id": exhibition_id,
@@ -487,17 +560,12 @@ class SqlAlchemyExhibitionRepository:
             WHERE s.exhibition_id=:id AND s.submission_id=:submission AND r.work_id=s.work_id
               AND r.scope='exhibition' AND r.status='pending'
         """), {"id": exhibition_id, "submission": submission_id, "status": status, "actor": actor})
-        changed = previous["status"] != status
-        if changed:
-            await self.decision_notification(exhibition_id, submission_id, actor, f"submission_{status}", reason, f"submission:{submission_id}:{status}:{found}")
+        decision = f"submission_{status}"
+        reason = reason if status == "rejected" else None
+        await self.record_decision(submission_id, actor, decision, reason)
+        await self.decision_notification(exhibition_id, submission_id, actor, decision, reason, f"submission:{submission_id}:{status}:{found}")
         await self.session.commit()
-        counts_changed = previous["status"] == "pending" or (
-            status == "rejected" and previous["withdrawal_status"] == "pending"
-        )
-        await publish_exhibition_updates(
-            self.session, exhibition_id, previous["user_id"],
-            notification=changed, counts_changed=counts_changed,
-        )
+        await publish_exhibition_updates(self.session, exhibition_id, previous["user_id"], notification=True)
 
     async def withdraw(
         self, exhibition_id: UUID, submission_id: UUID, actor: UUID, reason: str | None
@@ -573,6 +641,7 @@ class SqlAlchemyExhibitionRepository:
         )).mappings().first()
         if record is None:
             raise ExhibitionError(409, "No pending deletion request was found.")
+        await self.record_decision(submission_id, actor, f"withdrawal_{status}", reason)
         await self.decision_notification(exhibition_id, submission_id, actor, f"withdrawal_{status}", reason, f"withdrawal:{submission_id}:{record['withdrawal_requested_at']}")
         await self.session.execute(
             text("""insert into exhibition_withdrawal_audits(exhibition_id,submission_id,work_id,user_id,reason,decision,review_reason,reviewer_user_id)
@@ -580,20 +649,14 @@ class SqlAlchemyExhibitionRepository:
             from exhibition_submissions where submission_id=:submission"""),
             {**params, "decision": status},
         )
-        if status == "approved":
-            await self.session.execute(
-                text(
-                    "delete from exhibition_submissions where submission_id=:submission"
-                ),
-                params,
-            )
-        else:
-            await self.session.execute(
-                text("""update exhibition_submissions set withdrawal_status='rejected',
-                withdrawal_review_reason=:reason,withdrawal_reviewer_user_id=:actor,withdrawal_reviewed_at=now()
-                where submission_id=:submission"""),
-                params,
-            )
+        await self.session.execute(text("""
+            update exhibition_submissions set
+                status=case when :accepted then 'removed' else 'approved' end,
+                withdrawal_status=case when :accepted then null else 'rejected' end,
+                withdrawal_review_reason=:reason,withdrawal_reviewer_user_id=:actor,
+                withdrawal_reviewed_at=clock_timestamp()
+            where submission_id=:submission
+        """), {**params, "accepted": status == "approved"})
         await self.session.commit()
 
         await publish_exhibition_updates(self.session, exhibition_id, record["user_id"], notification=True)

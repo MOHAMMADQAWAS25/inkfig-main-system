@@ -88,6 +88,14 @@ async def test_real_database_exhibition_workflow() -> None:
                     )
                     repository = SqlAlchemyExhibitionRepository(session, banners, works)
                     assert await repository.allowed(manager, "exhibitions.manage")
+                    assert await repository.allowed(manager, "exhibitions.remove_work")
+                    assert not await repository.allowed(manager, "works.delete_any")
+                    assert not await repository.allowed(student, "exhibitions.remove_work")
+                    removal_roles = await session.scalars(text("""
+                        select role_code from role_permissions
+                        where permission_code = 'exhibitions.remove_work'
+                    """))
+                    assert set(removal_roles) == {"supervisor", "admin", "system_administrator"}
                     assert not await repository.allowed(student, "exhibitions.manage")
                     assert await repository.allowed(student, "exhibitions.participate")
                     now = datetime.now(UTC)
@@ -193,6 +201,7 @@ async def test_real_database_exhibition_workflow() -> None:
                             exhibition_id, historical.exhibition_id,
                         )
                         await duplicate_test.rollback()
+                    rejection_test = await session.begin_nested()
                     await repository.review(
                         exhibition_id,
                         submission,
@@ -213,6 +222,11 @@ async def test_real_database_exhibition_workflow() -> None:
                         assert await work_repository.list_published(None, 10, None, None, work_id=work) == []
                         assert await repository.submissions(exhibition_id, None, "public", 20, 0) == []
                         await after_start.rollback()
+                    with pytest.raises(ExhibitionError, match="already been reviewed"):
+                        await repository.review(exhibition_id, submission, manager, "approved", None)
+                    decisions = await repository.submissions(exhibition_id, manager, "history", 20, 0)
+                    assert decisions[0].action == "submission_rejected" and decisions[0].rejection_reason == "Please follow the theme."
+                    await rejection_test.rollback()
                     await repository.review(
                         exhibition_id, submission, manager, "approved", None
                     )
@@ -296,6 +310,12 @@ async def test_real_database_exhibition_workflow() -> None:
                         (submission, "deleted", "A new reason")
                     ]
                     assert await repository.submissions(exhibition_id, manager, "manage", 20, 0) == []
+                    decisions = await repository.submissions(exhibition_id, manager, "history", 20, 0)
+                    assert [r.action for r in decisions] == ["withdrawal_approved", "withdrawal_rejected", "submission_approved"]
+                    assert decisions[1].withdrawal_review_reason == "Please keep it displayed"
+                    assert decisions[0].withdrawal_reason == "A new reason"
+                    assert len({r.history_id for r in decisions}) == 3
+                    assert await repository.review_counts(exhibition_id) == {"pending": 0, "withdrawals": 0, "history": 3}
                     assert await repository.submissions(exhibition_id, manager, "mine", 20, 0) == []
                     assert await repository.submissions(exhibition_id, None, "public", 20, 0) == []
                     assert (
@@ -351,17 +371,17 @@ async def test_real_database_exhibition_workflow() -> None:
                     assert await session.scalar(
                         text("select status from works where work_id=:work"), {"work": overflow},
                     ) == "draft"
-                    await repository.review(
-                        exhibition_id, submission, manager, "rejected", "Theme mismatch"
-                    )
-                    assert await repository.eligible(
-                        student, 20, 0, exhibition_id
-                    )
+                    with pytest.raises(ExhibitionError, match="already been reviewed"):
+                        await repository.review(exhibition_id, submission, manager, "rejected", "Theme mismatch")
+                    await repository.remove_work(exhibition_id, work, manager, "Exhibition rules")
+                    with pytest.raises(ExhibitionError, match="Only approved"):
+                        await repository.remove_work(exhibition_id, work, manager, "Repeated")
+                    removed_rows = await repository.submissions(exhibition_id, manager, "history", 20, 0, "work_removed")
+                    assert len(removed_rows) == 1 and removed_rows[0].removal_reason == "Exhibition rules"
+                    assert await repository.eligible(student, 20, 0, exhibition_id)
                     assert await work_repository.publish(overflow, student)
-                    with pytest.raises(ExhibitionError, match="at most 10"):
-                        await repository.review(
-                            exhibition_id, submission, manager, "approved", None
-                        )
+                    with pytest.raises(ExhibitionError, match="already been reviewed"):
+                        await repository.review(exhibition_id, submission, manager, "approved", None)
                     assert (
                         len(
                             await repository.submissions(
@@ -407,6 +427,9 @@ async def test_real_database_exhibition_workflow() -> None:
                         "Private withdrawal reason",
                     )
                     assert await work_repository.list_published(None, 10, None, None, work_id=public_id)
+                    requests = await repository.submissions(exhibition_id, manager, "withdrawals", 20, 0)
+                    assert [r.work_id for r in requests] == [public_id]
+                    assert (await repository.review_counts(exhibition_id))["withdrawals"] == 1
                     visible = await repository.submissions(
                         exhibition_id, None, "public", 20, 0
                     )
@@ -451,7 +474,21 @@ async def test_real_database_exhibition_workflow() -> None:
                     assert await work_repository.list_published(None, 10, None, None, work_id=public_id) == []
                     archive = await repository.submissions(exhibition_id, student, "mine", 50, 0)
                     removed = next(item for item in archive if item.work_id == public_id)
-                    assert removed.status == "deleted" and not removed.artwork_available and not removed.image_url
+                    assert removed.status == "deleted" and removed.artwork_available and removed.image_url
+                    assert await work_repository.list_published(student, 1, None, None, exhibition_id=exhibition_id,
+                        submission_id=removed.submission_id, submission_owner=student)
+                    async with session.begin_nested() as legacy:
+                        await session.execute(text("delete from exhibition_submissions where submission_id=:id"),
+                                              {"id":removed.submission_id})
+                        assert await work_repository.list_published(student, 1, None, None, exhibition_id=exhibition_id,
+                            submission_id=removed.submission_id, submission_owner=student)
+                        assert not await work_repository.list_published(manager, 1, None, None, exhibition_id=exhibition_id,
+                            submission_id=removed.submission_id, submission_owner=manager)
+                        await session.execute(text("delete from works where work_id=:id"), {"id":public_id})
+                        snapshot = await repository.submissions(exhibition_id, manager, "history", 50, 0)
+                        entry = next(row for row in snapshot if row.work_id == public_id)
+                        assert entry.title == removed.title and not entry.artwork_available
+                        await legacy.rollback()
                     # No banner is assigned to this rollback-only fixture, so
                     # deletion exercises cascades without touching real storage.
                     await repository.block(exhibition_id, student, manager, "Deletion cascade check")

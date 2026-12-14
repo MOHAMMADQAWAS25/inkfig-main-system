@@ -18,6 +18,7 @@ from src.entities.dto.exhibitions import (
     ExhibitionCreateInput,
     ExhibitionPage,
     ReviewInput,
+    RemovalInput,
     SubmissionPage,
     WithdrawalInput,
 )
@@ -109,8 +110,10 @@ async def submissions(
     exhibition_id: UUID,
     service: Service,
     actor: Actor,
-    scope: Literal["public", "mine", "manage"] = "public",
-    status: Literal["pending", "approved", "rejected"] | None = None,
+    scope: Literal["public", "mine", "manage", "history", "withdrawals"] = "public",
+    status: Literal["pending", "approved", "rejected", "removed", "submission_approved",
+                    "submission_rejected", "withdrawal_approved", "withdrawal_rejected",
+                    "work_removed"] | None = None,
     limit: int = Query(20, ge=1, le=50),
     cursor: int = Query(0, ge=0, le=100000),
 ) -> SubmissionPage:
@@ -172,6 +175,13 @@ async def review(
     actor: Actor,
 ) -> None:
     await service.review(actor, exhibition_id, submission_id, data)
+
+
+@router.post("/{exhibition_id}/works/{work_id}/remove", status_code=204)
+async def remove_work(
+    exhibition_id: UUID, work_id: UUID, data: RemovalInput, service: Service, actor: Actor
+) -> None:
+    await service.remove_work(actor, exhibition_id, work_id, data.reason)
 
 
 @router.put("/{exhibition_id}/blocks/{user_id}", status_code=204)

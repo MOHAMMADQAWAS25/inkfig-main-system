@@ -133,7 +133,7 @@ class ExhibitionService:
         cursor: int,
         status: str | None = None,
     ) -> SubmissionPage:
-        if scope == "manage":
+        if scope in ("manage", "history", "withdrawals"):
             await self.authorize(actor, "exhibitions.manage")
         elif scope == "mine":
             await self.authorize(actor, "exhibitions.participate")
@@ -142,9 +142,15 @@ class ExhibitionService:
             exhibition_id, actor, scope, limit + 1, cursor, status
         )
         return SubmissionPage(
+            counts=await self.repository.review_counts(exhibition_id)
+            if scope in ("manage", "history", "withdrawals") and cursor == 0 else None,
             items=rows[:limit],
             next_cursor=cursor + limit if len(rows) > limit else None,
         )
+
+    async def remove_work(self, actor: UUID | None, exhibition_id: UUID, work_id: UUID, reason: str) -> None:
+        manager = await self.authorize(actor, "exhibitions.remove_work")
+        await self.repository.remove_work(exhibition_id, work_id, manager, reason)
 
     async def review(
         self,

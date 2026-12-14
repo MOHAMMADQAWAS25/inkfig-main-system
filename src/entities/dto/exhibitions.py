@@ -111,6 +111,17 @@ class BlockInput(BaseModel):
         return value.strip()
 
 
+class RemovalInput(BaseModel):
+    reason: str = Field(max_length=255)
+
+    @field_validator("reason")
+    @classmethod
+    def nonblank(cls, value: str) -> str:
+        if len(value.strip()) < 3:
+            raise ValueError("A removal reason must contain at least 3 characters.")
+        return value.strip()
+
+
 class DuplicateMatch(BaseModel):
     exhibition_id: UUID
     exhibition_name: str
@@ -120,6 +131,11 @@ class DuplicateMatch(BaseModel):
 
 
 class Submission(BaseModel):
+    history_id: int | None = Field(default=None, exclude_if=lambda value: value is None)
+    action: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    actor_name: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    removal_reason: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    archived_preview: bool = Field(default=False, exclude_if=lambda value: not value)
     possible_duplicate: DuplicateMatch | None = Field(default=None, exclude_if=lambda value: value is None)
     possible_explicit_content: bool = False
     content_flag_timestamp_ms: int | None = None
@@ -147,6 +163,7 @@ class Submission(BaseModel):
 
 
 class SubmissionPage(BaseModel):
+    counts: dict[str, int] | None = Field(default=None, exclude_if=lambda value: value is None)
     items: list[Submission]
     next_cursor: int | None = None
 

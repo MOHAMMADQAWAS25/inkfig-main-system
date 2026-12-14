@@ -741,7 +741,17 @@ class SqlAlchemyWorkRepository:
         parameters: dict[str, object] = {"viewer": viewer_id, "limit": limit}
 
         if submission_id is not None:
-            profile_joins.append("join exhibition_submissions s on s.work_id = w.work_id")
+            # Older approved withdrawals removed the link. Only a recorded
+            # participant or an authorized reviewer can use this private path.
+            profile_joins.append("""join (
+                select submission_id, exhibition_id, work_id, user_id from exhibition_submissions
+                where submission_id=:submission_id
+                union all
+                select h.submission_id,h.exhibition_id,h.work_id,h.participant_id
+                from exhibition_submission_history h
+                where h.submission_id=:submission_id and h.action='withdrawal_approved'
+                  and not exists(select 1 from exhibition_submissions x where x.submission_id=h.submission_id)
+            ) s on s.work_id = w.work_id""")
             filters.extend(["s.exhibition_id = :exhibition_id", "s.submission_id = :submission_id"])
             parameters.update(exhibition_id=exhibition_id, submission_id=submission_id)
             if submission_owner is not None:
