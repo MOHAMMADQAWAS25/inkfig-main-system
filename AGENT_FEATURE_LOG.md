@@ -7904,3 +7904,67 @@ Branch feature/delete-work-categories.
 
 ### Notes
 [Task handoff](docs/collaboration/tasks/INKFIG-DELETE-WORK-TYPES-001.md).
+
+
+## 2026-12-14 - Participant submission history
+
+### Request
+
+Separate current entries from the participant’s exhibition decisions and keep retries accessible from eligible rejections.
+
+### Changes
+
+- Group pending, approved and pending deletion entries under Submissions. Count and filter decisions separately in History.
+- Show one row per decision. Rejected entries with a successor link to the newer attempt. Preserve participation checks and the existing review and upload workflows.
+
+### Repositories
+
+- `inkfig-main-system` provides owner-scoped lists, counters and filters.
+- `inkfig-user-FE` displays participant tabs, decision details and resubmission actions.
+
+### Files
+
+- `src/app/services/exhibition_service.py` Authorize participants and validate personal status filters.
+- `src/entities/repositories/exhibitions.py` Declare per-owner totals.
+- `src/infrastructure/repositories/exhibition_repository.py` Filter by owner before paging and reconstruct each decision using its own action, date and reasons.
+- `src/interface/api/routes/exhibitions.py` Expose current and my_history on the listing route.
+- `tests/test_participant_history.py` Check permissions, filters and pagination.
+- `docs/agent/` and `docs/collaboration/tasks/INKFIG-PARTICIPANT-HISTORY-047.md` record the API, scope and release sequence.
+
+### API
+
+- `GET /api/v1/exhibitions/{id}/submissions` accepts scope=current or my_history, cursor, limit and optional status. First pages include unfiltered current and history counts. Invalid filters return 422. Authentication and participation permission are required (401 or 403). Existing mine and reviewer scopes remain available.
+
+### Database
+
+No migration required. Reuses exhibition_submission_history and existing attempt links.
+
+### Permissions and scope
+
+- Backend requires exhibitions.participate and restricts both lists to the signed-in participant in the selected exhibition. Reviewer names are omitted. Retry also requires works.upload, open participation, a free slot, no block and an eligible latest rejection.
+
+### Frontend
+
+- /:language/exhibition/:id/submissions and ?tab=history provide responsive English and Arabic lists, filters, counters, empty/loading/error states, detail dialogs and pagination. Decision notifications open History. Flutter is unchanged.
+
+### Verification
+
+- [passed] mypy src tests and pytest with local PostgreSQL (371 passed, 2 skipped)
+- [passed] Read-only SQL checks of 34 decisions across 11 participant and exhibition pairs with mocked media. No missing rejection decisions.
+- [passed] npm.cmd test (126 Node and 612 Vitest), npm.cmd run build and 90 browser layout checks using fixtures
+- [passed] SAM validation and build, live health, public gallery, anonymous denial and browser route checks
+- [not run] Live participant mutations to avoid altering exhibition records
+
+### Deployment
+
+Direct main Lambda update followed by Cloudflare web release. No new settings, migrations or backfills. Roll back web first.
+
+### Git
+
+- Branch: `feat/participant-history-1214` to `main`
+- Commit: `6ab8b21`
+- Push: successful
+
+### Notes
+
+History counts decisions, including multiple decisions for one submission. An undecided request creates no history row. The separate category permissions migration on main is unrelated to participant history and was not run for this task.
