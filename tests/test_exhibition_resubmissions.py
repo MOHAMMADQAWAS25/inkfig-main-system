@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from pydantic import ValidationError
-from sqlalchemy import text
+from sqlalchemy import event as sql_event, text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from src.app.services.work_service import WorkService
@@ -62,7 +62,17 @@ async def _exercise() -> None:
     assert "@127.0.0.1:" in url and url.endswith("/watermark_test")
     schema = "revisions_" + uuid4().hex
     engine = create_async_engine(url, connect_args={"server_settings": {"search_path": schema}})
+    # Keep the private ledger isolated in the same per-test schema as the works.
+    @sql_event.listens_for(engine.sync_engine, "before_cursor_execute", retval=True)
+    def scope_ledger(conn: object, cursor: object, statement: str, parameters: object,
+                     context: object, executemany: bool) -> tuple[str, object]:
+        return statement.replace("inkfig_internal.exhibition_media_deletions",
+                                 "exhibition_media_deletions"), parameters
+
     ddl = """
+        create table exhibition_media_deletions(work_id uuid primary key);
+        create table user_accounts(user_id uuid primary key, is_active boolean default true,
+          account_status text default 'active', participation_blocked boolean default false);
         create table exhibitions(exhibition_id uuid primary key, participation_opens_at timestamptz default now()-interval '1 hour',
           participation_closes_at timestamptz default now()+interval '1 hour', event_at timestamptz default now()+interval '2 hours');
         create table exhibition_blocks(exhibition_id uuid, user_id uuid);
@@ -93,6 +103,7 @@ async def _exercise() -> None:
                 if statement.strip():
                     await conn.execute(text(statement))
             for query in [
+                "insert into user_accounts(user_id) values(:owner)",
                 "insert into exhibitions(exhibition_id) values(:event)",
                 "insert into work_types values(:category,'photo',true)",
                 "insert into works(work_id,owner_user_id,upload_exhibition_id,status,title,type_id,storage_path) values(:work,:owner,:event,'published','Art',:category,'old.jpg')",
@@ -115,6 +126,7 @@ async def _exercise() -> None:
                     await repo.resubmit(event,source,owner,UpdateWorkRequest(title=" Art ",type_id=category))
                 await session.rollback()
                 for query, reason in [
+                    ("insert into exhibition_media_deletions values(:work)", "Replace the file"),
                     ("insert into exhibition_blocks values(:event,:owner)", "blocked"),
                     ("update exhibitions set event_at=now()", "not open"),
                     ("update exhibition_submissions set status='approved'", "latest rejected"),
