@@ -8447,3 +8447,63 @@ Let reviewers choose permanent file deletion when rejecting a flagged exhibition
 ### Notes
 
 A removal marker stops new links immediately. Existing signed URLs may remain usable until physical deletion or expiry. No production submissions were rejected during testing.
+
+## 2026-12-15 - Show the current exhibition block action
+
+### Request
+
+Replace repeated blocking with an unblock action for an already blocked participant. Check how this interacts with the all-exhibitions restriction.
+
+### Changes
+
+- Include single-exhibition status in the reviewer list query, independent of blocked-list pagination. Preserve the first reason, reviewer and timestamp on stale duplicate PUT requests.
+- Offer a scoped unblock confirmation without requiring a reason. Keep global participation controls separate and leave their permissions and behavior unchanged.
+
+### Repositories
+
+- `inkfig-main-system` supplies the scoped flag and prevents repeated block updates.
+- `inkfig-user-FE` displays the correct action and confirmation.
+
+### Files
+
+- `src/entities/dto/exhibitions.py` and `src/infrastructure/repositories/exhibition_repository.py` expose reviewer-only state and preserve existing blocks.
+- `tests/test_exhibition_database.py` and `tests/test_exhibition_resubmissions.py` check reviewer state, duplicate writes and unblock.
+- `docs/agent/PROJECT_STATE.md`, `docs/agent/API_OVERVIEW.md` and `docs/collaboration/tasks/INKFIG-PARTICIPANT-MENU-068.md` record the contract.
+
+### API
+
+- `GET /api/v1/exhibitions/{id}/submissions` includes blocked_in_exhibition only for manage, history and withdrawals. Paging and filters are unchanged.
+- `PUT /api/v1/exhibitions/{id}/blocks/{user_id}` still requires a reason. Existing block returns 204 unchanged. DELETE on that route unblocks only that exhibition. Self-blocking remains forbidden.
+
+### Database
+
+No migration required. Uses the existing exhibition and participant unique key.
+
+### Permissions and scope
+
+- Backend checks exhibitions.manage for supervisor, admin and system administrator. All-exhibitions controls remain admin and system administrator only with users.status.manage and existing target restrictions.
+
+### Frontend
+
+- Review Submissions uses the row menu, confirmation, existing busy/error handling and refresh behavior in English and Arabic. No extra status request, route or layout change. Global dialog still checks current restrictions on open.
+
+### Verification
+
+- [passed] mypy src tests and pytest -q (404 passed, 4 opt-in tests skipped). Temporary PostgreSQL suites passed 10 tests including duplicate block preservation. SAM validation passed.
+- [passed] npm.cmd run build and npm.cmd test -- --maxWorkers=3 after rebasing. 650 Vitest cases plus Node tests passed.
+- [passed] Production health, feed, English and Arabic pages and live asset checksums.
+- [not run] Real participant restriction changes and opt-in production database suites. Used isolated data instead.
+
+### Deployment
+
+Direct AWS API release followed by Cloudflare web. No migration, configuration or user service release.
+
+### Git
+
+- Branch: `fix/participant-menu-1215` integrated into `main`
+- Commit: `dc38058`
+- Push: successful
+
+### Notes
+
+An all-exhibitions block only prevents new submissions and resubmissions. Current single-event restrictions remain in effect independently.
