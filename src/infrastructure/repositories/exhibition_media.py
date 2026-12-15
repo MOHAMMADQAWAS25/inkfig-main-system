@@ -77,7 +77,7 @@ async def private_submission_media(storage: SupabaseWorkStorage, rows: Iterable[
     legacy = storage.legacy_review_bucket if isinstance(storage, R2VideoWorkStorage) else None
     for row in rows:
         path = row["storage_path"]
-        if not path:
+        if not path or row.get("media_removed"):
             continue
         media = row.get("media")
         if path.startswith(R2_VIDEO_PREFIX):

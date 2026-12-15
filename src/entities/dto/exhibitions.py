@@ -89,11 +89,14 @@ class WithdrawalInput(BaseModel):
 
 
 class ReviewInput(BaseModel):
+    delete_media: bool = Field(default=False, strict=True)
     status: Literal["approved", "rejected"]
     reason: str | None = Field(default=None, max_length=2000)
 
     @model_validator(mode="after")
     def rejection_reason(self) -> "ReviewInput":
+        if self.delete_media and self.status != "rejected":
+            raise ValueError("Files can only be deleted when rejecting a submission.")
         self.reason = self.reason.strip() if self.reason else None
         if self.status == "rejected" and not self.reason:
             raise ValueError("A rejection reason is required.")
@@ -133,6 +136,7 @@ class DuplicateMatch(BaseModel):
 
 
 class SubmissionAttempt(BaseModel):
+    media_removed: bool = False
     submission_id: UUID
     attempt_number: int
     status: str
@@ -158,6 +162,7 @@ class Submission(BaseModel):
     possible_explicit_content: bool = False
     content_flag_timestamp_ms: int | None = None
     artwork_available: bool = True
+    media_removed: bool = False
     exhibition_upload: bool = False
     rating: RatingState = Field(default_factory=RatingState)
     submission_id: UUID

@@ -561,7 +561,7 @@ class SqlAlchemyWorkRepository:
                 await self._exhibitions.validate_upload(row.upload_exhibition_id, owner_id)
                 if row.resubmission_source_id:
                     parent = await self._exhibitions.require_rejected(row.upload_exhibition_id, owner_id, row.resubmission_source_id)
-                    if not await self._exhibitions.metadata_changed(parent["work_id"], work_id):
+                    if not parent.get("media_removed") and not await self._exhibitions.metadata_changed(parent["work_id"], work_id):
                         compare_path = parent["storage_path"]
             pending = await self._session.scalar(text("""
                 SELECT EXISTS (SELECT 1 FROM public.work_content_reviews
@@ -898,6 +898,7 @@ class SqlAlchemyWorkRepository:
                 {work_exhibitions_sql("w.work_id") if work_id is not None or submission_id is not None else "'[]'::jsonb"} as exhibitions,
                 {has_work_exhibition_sql("w.work_id")} as has_exhibition,
                 {watermark} as watermark_prefix, w.storage_bucket,
+                {"exists(select 1 from inkfig_internal.exhibition_media_deletions d where d.work_id=w.work_id)" if submission_id is not None else "false"} as media_removed,
                 w.owner_user_id,
                 coalesce(p.full_name, 'InkFig artist') as artist_name,
                 p.avatar_object_path as artist_avatar_path,
@@ -961,8 +962,9 @@ class SqlAlchemyWorkRepository:
                 title=r.title,
                 description=r.description,
                 links=r.links,
-                **(private.get(r.storage_path) or delivery_media(self._storage, r.storage_path, r.get("watermark_prefix"), r.media)),
-                video_duration_ms=r.get("video_duration_ms"),
+                **({"image_url": "", "video_url": None, "media": None} if r.get("media_removed") else
+                   private.get(r.storage_path) or delivery_media(self._storage, r.storage_path, r.get("watermark_prefix"), r.media)),
+                video_duration_ms=None if r.get("media_removed") else r.get("video_duration_ms"),
                 mime_type=r.mime_type,
                 like_count=r.like_count,
                 liked_by_me=r.liked,

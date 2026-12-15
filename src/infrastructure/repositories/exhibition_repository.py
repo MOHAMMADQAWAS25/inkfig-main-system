@@ -12,7 +12,7 @@ from src.infrastructure.repositories.exhibition_rating_sql import rating_state_s
 from src.entities.dto.media import ImageSize
 from src.entities.dto.works import UpdateWorkRequest
 from src.entities.dto.exhibitions import SubmissionAttempt
-from src.infrastructure.repositories import resubmissions
+from src.infrastructure.repositories import rejected_media, resubmissions
 from src.entities.dto.exhibitions import (
     Exhibition,
     ExhibitionError,
@@ -375,6 +375,7 @@ class SqlAlchemyExhibitionRepository:
             raise ExhibitionError(403, "You do not have permission to perform this action.")
         row = (await self.session.execute(text("""
             select s.status,s.attempt_number,w.work_id,w.storage_path,w.storage_bucket,w.media,
+                   exists(select 1 from inkfig_internal.exhibition_media_deletions d where d.work_id=w.work_id) media_removed,
                    exists(select 1 from exhibition_submissions c where c.resubmitted_from_id=s.submission_id) superseded
             from exhibition_submissions s join works w on w.work_id=s.work_id and w.owner_user_id=s.user_id
             where s.submission_id=:sid and s.exhibition_id=:eid and s.user_id=:uid and w.status='published'
@@ -556,7 +557,8 @@ class SqlAlchemyExhibitionRepository:
             (
                 await self.session.execute(
                     text(f"""
-            select s.*,w.title,w.description,w.storage_path,w.storage_bucket,w.media,w.video_duration_ms,w.upload_exhibition_id,t.name_en type_name_en,t.name_ar type_name_ar,p.full_name artist_name,
+            select s.*,w.title,w.description,w.storage_path,w.storage_bucket,w.media,w.video_duration_ms,w.upload_exhibition_id,
+                   {"exists(select 1 from inkfig_internal.exhibition_media_deletions d where d.work_id=w.work_id)" if scope != "public" else "false"} as media_removed,t.name_en type_name_en,t.name_ar type_name_ar,p.full_name artist_name,
                    {"lineage.resubmitted_from_id, coalesce(lineage.attempt_number,1) attempt_number, child.submission_id next_submission_id," if scope == "mine" or history else ""}
                    a.account_status as participant_status,
                    case when s.status='removed' then '{{}}'::jsonb
@@ -618,7 +620,7 @@ class SqlAlchemyExhibitionRepository:
                     "work_removed": "deleted",
                 }[row["action"]]
                 data["archived_preview"] = data["status"] == "deleted"
-            available = bool(row["storage_path"]) and (not history or data.get("participant_status") == "active")
+            available = not row.get("media_removed") and bool(row["storage_path"]) and (not history or data.get("participant_status") == "active")
             if not available:
                 data["description"] = ""
             media: dict[str, Any] = private.get(row["storage_path"]) or delivery_media(self.works, row["storage_path"], row.get("watermark_prefix"), row.get("media")) if available else {
@@ -651,17 +653,25 @@ class SqlAlchemyExhibitionRepository:
         actor: UUID,
         status: str,
         reason: str | None,
+        delete_media: bool = False,
     ) -> None:
         await self.lock(exhibition_id)
         previous = (await self.session.execute(text(
-            "select user_id,status,rejection_reason,withdrawal_status from exhibition_submissions where exhibition_id=:id and submission_id=:submission"
+            """select s.work_id,user_id,status,rejection_reason,withdrawal_status,
+                      exists(select 1 from inkfig_internal.exhibition_media_deletions d where d.work_id=s.work_id) media_removed
+               from exhibition_submissions s where exhibition_id=:id and submission_id=:submission for update"""
         ), {"id": exhibition_id, "submission": submission_id})).mappings().first()
         if previous is None:
             raise ExhibitionError(404, "Submission not found.")
-        if previous["status"] == status and previous["rejection_reason"] == (reason if status == "rejected" else None):
+        if delete_media and status != "rejected":
+            raise ExhibitionError(422, "Files can only be deleted when rejecting a submission.")
+        if (previous["status"] == status and previous["rejection_reason"] == (reason if status == "rejected" else None)
+                and bool(previous.get("media_removed")) == delete_media):
             return
         if previous["status"] != "pending":
             raise ExhibitionError(409, "This submission has already been reviewed.")
+        if delete_media:
+            await rejected_media.enqueue(self.session, self.works, exhibition_id, submission_id)
         found = await self.session.scalar(
             text("""update exhibition_submissions set status=cast(:status as varchar),rejection_reason=:reason,
             reviewer_user_id=:actor,reviewed_at=clock_timestamp()
@@ -689,6 +699,8 @@ class SqlAlchemyExhibitionRepository:
         await self.record_decision(submission_id, actor, decision, reason)
         await self.decision_notification(exhibition_id, submission_id, actor, decision, reason, f"submission:{submission_id}:{status}:{found}")
         await self.session.commit()
+        if delete_media:
+            await rejected_media.cleanup(self.session, self.works, previous["work_id"])
         await notify_media_change(submission=submission_id)
         await publish_exhibition_updates(self.session, exhibition_id, previous["user_id"], notification=True)
 

@@ -197,7 +197,7 @@ class ExhibitionService:
     ) -> None:
         user = await self.authorize(actor, "exhibitions.manage")
         await self.repository.review(
-            exhibition_id, submission_id, user, data.status, data.reason
+            exhibition_id, submission_id, user, data.status, data.reason, delete_media=data.delete_media
         )
 
     async def block(

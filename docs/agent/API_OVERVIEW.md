@@ -1,5 +1,7 @@
 # Main API overview
 
+2026-12-15 - [INKFIG-REJECTION-MEDIA-067](../collaboration/tasks/INKFIG-REJECTION-MEDIA-067.md). Submission review PATCH accepts delete_media only as a boolean, default false. True requires a flagged rejection. Private submissions and attempts expose media_removed. A removed file cannot be reused or previewed.
+
 2026-12-15 - [INKFIG-ASYNC-MEDIA-SES-061](../collaboration/tasks/INKFIG-ASYNC-MEDIA-SES-061.md). POST /works/{work_id}/publish?background=true submits an owner-scoped job. GET /works/{work_id}/publication returns private status or a mapped validation error. Both require works.upload. The default remains synchronous for existing clients.
 
 2026-12-15 - [INKFIG-ARTWORK-CATALOG-049](../collaboration/tasks/INKFIG-ARTWORK-CATALOG-049.md). GET /api/v1/works/types returns the new active catalog. Feed and leaderboard filters retain the existing API contract.

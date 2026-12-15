@@ -1,5 +1,7 @@
 # Main API migration checklist
 
+Apply migration 051 before updating the API or publication workers. Preserve the scheduled repair trigger for pending rejected exhibition media deletions, R2 private list/delete access, and the shared database ledger across origin changes. No new environment variables.
+
 ## Main API and media release, 2026-12-15
 
 The SAM stack owns the queues, three consumers and Lambda fallback. Apply 050 first. The browser uses background=true. The current mobile client can still request synchronous processing. The API signs private uploads and submits UUIDs via IMAGE_QUEUE_URL and VIDEO_QUEUE_URL. Keep these and WATERMARK_QUEUE_URL in every HTTP origin. Never run queue consumers on the web host. MEDIA_JOB_KIND selects the worker. Each consumer receives one message per invocation with concurrency two. Upload workers have 90 seconds, a two-minute media lease and 540 seconds of visibility. ImageWorker also repairs stale dispatch and missing embeddings every 15 minutes. Check the dead-letter queues before redriving. A new submission of a failed job changes its UUID.

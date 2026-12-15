@@ -277,7 +277,7 @@ async def test_supervisor_can_review_but_cannot_modify_exhibitions() -> None:
     repo.banner.assert_not_awaited()
 
     await app.review(actor, exhibition, submission, ReviewInput(status="approved"))
-    repo.review.assert_awaited_once_with(exhibition, submission, actor, "approved", None)
+    repo.review.assert_awaited_once_with(exhibition, submission, actor, "approved", None, delete_media=False)
 
 def test_exhibition_limits_preserve_reading_existing_long_content() -> None:
     values = data().model_dump()

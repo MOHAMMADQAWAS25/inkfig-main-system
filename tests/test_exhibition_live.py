@@ -63,6 +63,24 @@ async def test_decision_notification_is_inserted_before_commit_and_delivery_afte
 
 
 @pytest.mark.asyncio
+async def test_deletion_only_runs_after_rejection_commits() -> None:
+    repo, session, _ = fixture()
+    work = uuid4()
+    session.execute.return_value.mappings.return_value.first.return_value["work_id"] = work
+    with (patch("src.infrastructure.repositories.rejected_media.enqueue") as enqueue,
+          patch("src.infrastructure.repositories.rejected_media.cleanup") as cleanup,
+          patch.object(repo, "decision_notification"), patch("src.infrastructure.repositories.exhibition_repository.publish_exhibition_updates")):
+        session.commit.side_effect = RuntimeError
+        with pytest.raises(RuntimeError):
+            await repo.review(uuid4(), uuid4(), uuid4(), "rejected", "Reason", delete_media=True)
+        enqueue.assert_awaited_once()
+        cleanup.assert_not_awaited()
+        session.commit.side_effect = None
+        await repo.review(uuid4(), uuid4(), uuid4(), "rejected", "Reason", delete_media=True)
+        cleanup.assert_awaited_once_with(session, repo.works, work)
+
+
+@pytest.mark.asyncio
 async def test_direct_removal_requires_its_own_permission() -> None:
     repository = AsyncMock(spec=ExhibitionRepository)
     service = ExhibitionService(repository, MagicMock(), MagicMock())

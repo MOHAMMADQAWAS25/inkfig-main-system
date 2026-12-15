@@ -38,7 +38,8 @@ async def attempts(repo: SqlAlchemyExhibitionRepository, exhibition: UUID, selec
               on c.resubmitted_from_id=p.submission_id and c.exhibition_id=p.exhibition_id
              and c.user_id=p.user_id and c.attempt_number>p.attempt_number
         )
-        select s.*, lead(s.submission_id) over(order by s.attempt_number) next_submission_id,
+        select s.*, exists(select 1 from inkfig_internal.exhibition_media_deletions d where d.work_id=s.work_id) media_removed,
+               lead(s.submission_id) over(order by s.attempt_number) next_submission_id,
                case when cast(:owner as uuid) is null then r.full_name end reviewer_name
         from chain s left join user_profiles r on r.user_id=s.reviewer_user_id
         order by s.attempt_number
@@ -56,7 +57,7 @@ async def reuse_media(repo: SqlAlchemyExhibitionRepository, exhibition: UUID, so
     await repo.validate_upload(exhibition, owner)
     parent = await repo.require_rejected(exhibition, owner, source)
     storage = repo.works
-    if not isinstance(storage, R2ImageStorage):
+    if parent.get("media_removed") or not isinstance(storage, R2ImageStorage):
         raise ExhibitionError(409, "Replace the file to resubmit this artwork.")
     try:
         await SqlAlchemyWorkRepository(repo.session, storage)._validate_categories(data.type_id, data.secondary_type_id)

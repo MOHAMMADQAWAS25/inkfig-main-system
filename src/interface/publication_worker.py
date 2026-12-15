@@ -9,6 +9,8 @@ from src.infrastructure.db.postgres.session import get_session_factory
 from src.infrastructure.integrations.publication_queue import dispatch
 from src.infrastructure.repositories.media_jobs import SqlJobStore
 from src.interface.dependencies.works import get_work_service
+from src.infrastructure.integrations.r2_video_storage import work_storage
+from src.infrastructure.repositories import rejected_media
 
 
 async def run(event: dict[str, Any]) -> None:
@@ -18,6 +20,7 @@ async def run(event: dict[str, Any]) -> None:
         if event.get("source") == "aws.events":
             for job in await store.recover():
                 await dispatch(job)
+            await rejected_media.cleanup(db, work_storage(settings))
             await get_work_service(db, settings).repair_missing_embeddings()
             return
         record, = event["Records"]
