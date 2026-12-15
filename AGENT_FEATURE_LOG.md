@@ -8512,3 +8512,105 @@ An all-exhibitions block only prevents new submissions and resubmissions. Curren
 
 - Added PATCH /api/v1/works/types/{type_id} with work_types.edit. Update only the English and Arabic names of active categories and preserve the category ID, code, and artwork references.
 - Migration 20261215_052_edit_work_type_permission.sql grants the permission to Admin and System Administrator.
+
+
+## 2026-12-15 - Timed restrictions and frozen exhibition results
+
+### Request
+
+Support permanent and preset restrictions with one-minute automatic expiry checks, participant notices and stable past results.
+
+### Changes
+
+- Participation-only stops new submissions and resubmissions. Full additionally hides work across the affected exhibitions, suspends voting, review and withdrawal actions, and preserves media. Overlaps keep the stronger effect. Suspended pending submissions at close expire in history. Frozen positions remain stable when entries are subsequently hidden.
+- The user SAM stack runs the restriction expiry Lambda every minute using EventBridge Scheduler. Each pass handles up to 100 due events and 10 account email retries. Database deadlines govern restricted actions. Sign-in can restore a due admin suspension. Delivery can follow the deadline. Keep a single schedule and no timer in the main API or browser.
+- Repeated identical decisions preserve the existing timer. A replaced timer cannot clear a newer block. Existing storage, media ownership and mobile code are unchanged.
+
+### Repositories
+
+- `inkfig-user-system` — account, publishing, reporting and global restrictions, notifications and scheduled expiry.
+- `inkfig-main-system` — per-event restrictions, visibility, workflow and leaderboard rules.
+- `inkfig-user-FE` — restriction controls and bilingual notices.
+
+### Files
+
+- `EC2_MIGRATION.md` — Shared database and scheduler requirements for switching hosts.
+- `docs/agent/API_OVERVIEW.md` — Release handoff and shared contracts.
+- `docs/agent/DECISIONS.md` — Release handoff and shared contracts.
+- `docs/agent/DOMAIN_MODEL.md` — Release handoff and shared contracts.
+- `docs/agent/PROJECT_STATE.md` — Release handoff and shared contracts.
+- `docs/agent/SCREENS.md` — Release handoff and shared contracts.
+- `docs/agent/USER_FLOWS.md` — Release handoff and shared contracts.
+- `docs/collaboration/tasks/INKFIG-RESTRICTIONS-070.md` — Release handoff and shared contracts.
+- `migrations/20261215_053_exhibition_restrictions.sql` — Schema, deadline and visibility enforcement as described below.
+- `src/app/services/exhibition_service.py` — Enforce restriction scope and duration or expose the updated contract.
+- `src/entities/dto/exhibition_leaderboard.py` — Live eligibility and closed standings.
+- `src/entities/dto/exhibitions.py` — Enforce restriction scope and duration or expose the updated contract.
+- `src/entities/repositories/exhibitions.py` — Enforce restriction scope and duration or expose the updated contract.
+- `src/infrastructure/integrations/exhibition_media_worker.py` — Protect renders during temporary suspensions.
+- `src/infrastructure/repositories/exhibition_leaderboard_sql.py` — Live eligibility and closed standings.
+- `src/infrastructure/repositories/exhibition_media.py` — Protect renders during temporary suspensions.
+- `src/infrastructure/repositories/exhibition_rating_repository.py` — Live eligibility and closed standings.
+- `src/infrastructure/repositories/exhibition_rating_sql.py` — Live eligibility and closed standings.
+- `src/infrastructure/repositories/exhibition_repository.py` — Enforce restriction scope and duration or expose the updated contract.
+- `src/infrastructure/repositories/work_exhibition_sql.py` — Enforce restriction scope and duration or expose the updated contract.
+- `src/infrastructure/repositories/work_repository.py` — Enforce restriction scope and duration or expose the updated contract.
+- `src/interface/api/routes/exhibitions.py` — Enforce restriction scope and duration or expose the updated contract.
+- `tests/test_exhibition_leaderboard.py` — Restriction regression tests or updated response fixtures.
+- `tests/test_exhibition_live.py` — Restriction regression tests or updated response fixtures.
+- `tests/test_exhibition_media_lifecycle.py` — Restriction regression tests or updated response fixtures.
+- `tests/test_exhibition_periods.py` — Restriction regression tests or updated response fixtures.
+- `tests/test_exhibition_ratings.py` — Restriction regression tests or updated response fixtures.
+- `tests/test_exhibition_resubmissions.py` — Restriction regression tests or updated response fixtures.
+- `tests/test_preview_delivery.py` — Restriction regression tests or updated response fixtures.
+- `tests/test_related_artworks.py` — Restriction regression tests or updated response fixtures.
+- `tests/test_submission_avatars.py` — Restriction regression tests or updated response fixtures.
+- `tests/test_timed_restrictions.py` — Restriction regression tests or updated response fixtures.
+- `tests/test_work_exhibition_badges.py` — Restriction regression tests or updated response fixtures.
+- `AGENT_FEATURE_LOG.md` — this release record.
+
+### API
+
+- GET and PUT /api/v1/admin/users/{user_id}/restrictions read or change publishing and all-exhibition restrictions. PATCH /api/v1/admin/users/{user_id}/status controls suspension. PUT /api/v1/reports/reporters/{user_id}/restriction controls reporting.
+- GET /api/v1/notifications includes optional restriction data. The browser uses expires_at for local time.
+- PUT and DELETE /api/v1/exhibitions/{exhibition_id}/blocks/{user_id} manage a single exhibition. Block writes take a reason of 3–255 characters and optional duration_hours (1, 24, 168, 720 or null for Always). Exhibition level accepts participation or full. Invalid inputs return 422 and unauthorized operations return 401 or 403.
+- GET /api/v1/exhibitions/{exhibition_id}/submissions includes reviewer restriction details in management scopes. GET /api/v1/exhibitions/{exhibition_id}/leaderboard preserves frozen positions with unavailable entries redacted.
+
+### Database
+
+- User migration 20261215_032_restriction_history.sql adds participation_full (false by default), a reason, internal restriction history, notification metadata and transactional deadline and notification triggers. A unique partial index protects one current block per user, scope and optional exhibition. Due and pending mail indexes support the worker.
+- Main migration 20261215_052_edit_work_type_permission.sql came from the existing main branch. It grants work_types.edit to both administrator roles.
+- Main migration 20261215_053_exhibition_restrictions.sql adds checked single-event levels, block lookup indexes, visibility views, expiry logic, expired history uniqueness and frozen board and score tables. Scores reference the frozen board and survive live artwork removal. Existing single blocks stay full and existing global blocks stay participation-only. Existing blocks remain permanent. Previously ended exhibitions use the available state at migration.
+- Apply 032 then 052 and 053 before the services. Keep these additive schemas and snapshots during application rollback. Do not drop history or replay the baseline.
+
+### Permissions and scope
+
+The backend requires users.status.manage for account, publishing and all-exhibition changes. Admins and system administrators can target lower roles. Reports use reports.manage and exclude self and admin targets. Supervisors and above with exhibitions.manage can manage single exhibitions for lower roles. Participation, voting and personal notifications retain exhibitions.participate, exhibitions.rate and profile.read_own checks.
+
+### Frontend
+
+English and Arabic controls in System Administration, Reports and exhibition menus use Always by default, 1 hour, 1 day, 7 days or 30 days. Reviewer badges show scope and details. Notices include reasons, duration, local expiry and remaining restrictions. Account status changes also use SES. Existing routes retain their normal loading and error handling. The final release includes the separate upload category change from 8007ee9.
+
+### Verification
+
+- [passed] python -m pytest -q on both backends. User 191 passed and one skipped. Main 411 passed and five skipped.
+- [passed] Opt-in PostgreSQL runs for test_restriction_expiry.py and test_timed_restrictions.py with rollback, including the two skipped workflows.
+- [not run] Four other opt-in main database tests were skipped by the standard suite.
+- [passed] python -m mypy src tests on both backends, SAM validation and build.
+- [passed] npm.cmd run build and npm.cmd test -- --maxWorkers=3 on the combined main changes, 657 tests. Vite still warns about large chunks.
+- [passed] Both live health endpoints, EC2 and Lambda feed, three past leaderboards, anonymous access denials, English and Arabic web routes, JS and CSS byte comparisons. Six observed Lambda reports with no errors.
+- [not run] Blocking a real account and sending a real SES notice. Used isolated rollback fixtures for state transitions.
+
+### Deployment
+
+Migrations recorded and both AWS stacks updated directly. Verified Lambda fallback, restarted the EC2 service and restored its API mapping after health and feed checks. Cloudflare Worker version 2be30609-5e56-443c-bd9f-186058741ad7. No new environment values. GitHub deployment skipped for this direct release.
+
+### Git
+
+- Branch: `feat/exhibition-restrictions-070` to `main`
+- Commit: `f52f0d9`
+- Push: successful
+
+### Notes
+
+During the SQLAlchemy integration rehearsal, the raw connection applied DDL before the test transaction. Test data rolled back. Verified schema objects, grants and migration records for all three files and reconciled the ledger without replaying DDL. Confirmed no synthetic accounts remained and repeated both opt-in workflows with rollback. Closed exhibitions use a baseline from the available data. Scheduler invocations can vary within the minute.
