@@ -14,6 +14,7 @@ from src.app.services.work_service import WorkService
 from src.entities.dto.works import (
     CreateWorkUploadRequest,
     ModerateWorkDeletionRequest,
+    GalleryWallWork,
     UpdateWorkRequest,
     WorkFeedResponse,
     WorkResponse,
@@ -179,6 +180,13 @@ async def feed(
     owner_user_id: UUID | None = None,
 ) -> WorkFeedResponse:
     return await service.feed(viewer, limit, before, type_code, owner_user_id)
+
+
+@router.get("/most-liked", response_model=list[GalleryWallWork])
+async def most_liked(
+    service: Annotated[WorkService, Depends(get_work_service)],
+) -> list[GalleryWallWork]:
+    return await service.gallery_wall()
 
 
 @router.get("/search", response_model=WorkSearchFeedResponse)

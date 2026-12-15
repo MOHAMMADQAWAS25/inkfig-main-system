@@ -8614,3 +8614,41 @@ Migrations recorded and both AWS stacks updated directly. Verified Lambda fallba
 ### Notes
 
 During the SQLAlchemy integration rehearsal, the raw connection applied DDL before the test transaction. Test data rolled back. Verified schema objects, grants and migration records for all three files and reconciled the ledger without replaying DDL. Confirmed no synthetic accounts remained and repeated both opt-in workflows with rollback. Closed exhibitions use a baseline from the available data. Scheduler invocations can vary within the minute.
+
+## 2026-12-15 - Rank featured artworks for the homepage
+
+### Request
+Release the approved InkFig homepage gallery wall and exhibition banner.
+
+### Changes
+Rank public, published photos by active-account likes with deterministic ties. Deliver six at most, using small artwork thumbnails and the existing watermarked preview delivery for exhibition entries.
+
+### Repositories
+inkfig-main-system serves the ranking. inkfig-user-FE integrates the homepage. inkfig-user-system is unchanged.
+
+### Files
+The work route, service, repository and DTO define the gallery-wall contract. The API overview and work service test double reflect that contract.
+
+### API
+GET /api/v1/works/most-liked returns public gallery-wall metadata and responsive thumbnail variants.
+
+### Database
+No migration required. Uses the existing public visibility rules and likes.
+
+### Permissions and scope
+Available to guests. Private, moderated, non-image and unavailable exhibition media are excluded by the public delivery rules.
+
+### Frontend
+The homepage uses this endpoint with the existing exhibitions index and participation eligibility APIs.
+
+### Verification
+Pytest passed (411 tests, 5 skipped). Mypy passed. An isolated PostgreSQL check covered ranking, filtering and watermark eligibility.
+
+### Deployment
+Backend release precedes frontend verification. Verify the route on the production origin, including EC2 if it serves traffic.
+
+### Git
+This entry accompanies the gallery-wall commit on main. Production deployment is tracked separately from the main push.
+
+### Notes
+No deployment configuration or identity API changes.

@@ -7,7 +7,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, HttpUrl, field_validator, model_validator
 
-from src.entities.dto.media import ImageMedia
+from src.entities.dto.media import ImageMedia, ImageSize
 from src.entities.dto.work_exhibitions import WorkExhibition
 from src.entities.dto.exhibition_ratings import WorkRatingSummary
 from src.entities.work_video_rules import MAX_VIDEO_POSTER_BYTES
@@ -200,6 +200,16 @@ class WorkResponse(BaseModel):
     liked_by_me: bool = False
     saved_by_me: bool = False
     created_at: datetime
+
+
+class GalleryWallWork(BaseModel):
+    work_id: UUID
+    title: str
+    artist_name: str
+    width: int
+    height: int
+    sizes: list[ImageSize]
+    like_count: int
 
 
 class WorkFeedResponse(BaseModel):

@@ -23,6 +23,7 @@ from src.entities.dto.feed import FeedPosition, InfiniteFeedResponse
 from src.entities.dto.works import (
     CreateWorkUploadRequest,
     ModerateWorkDeletionRequest,
+    GalleryWallWork,
     UpdateWorkRequest,
     WorkFeedResponse,
     WorkResponse,
@@ -786,6 +787,9 @@ class WorkService:
                     result[0], result[1], provider.model_name
                 )
                 await self._assign_tags(result[0])
+
+    async def gallery_wall(self) -> list[GalleryWallWork]:
+        return await self._repository.list_gallery_wall(limit=6)
 
     async def feed(
         self,

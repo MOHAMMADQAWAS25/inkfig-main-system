@@ -11,6 +11,7 @@ from src.entities.dto.works import (
     CreateWorkUploadRequest,
     WorkUploadState,
     ModeratedWorkTarget,
+    GalleryWallWork,
     UpdateWorkRequest,
     WorkResponse,
     WorkSearchResponse,
@@ -22,6 +23,7 @@ from src.entities.dto.works import (
 
 class WorkRepository(Protocol):
     async def save_media(self, work_id: UUID, media: ImageMedia) -> None: ...
+    async def list_gallery_wall(self, limit: int) -> list[GalleryWallWork]: ...
     async def list_feed_cards(
         self,
         viewer_id: UUID | None,

@@ -37,6 +37,8 @@ issuer/type/permissions; exhibition/rating paths additionally verify live DB eli
 Public read does not authorize any write. No browser Supabase service credentials.
 
 ## Artwork and discovery
+
+- GET /works/most-liked returns up to six public photos with responsive gallery-wall thumbnails, dimensions, titles, artist names and active-account like counts. Exhibition photos use watermarked previews. Ties are ordered by newest artwork and ID.
 - GET /feed: chronological cursor cards; optional type_code/owner_user_id.
 - GET /works/types: published system art-type catalog.
 - GET /works, /works/users/{id}: public work collections; GET /works/{id}: single work.

@@ -16,6 +16,7 @@ from src.entities.dto.media import ImageMedia
 from src.entities.dto.video_screening import VideoFrameEmbedding, VideoReviewMatch, VideoScreeningCheckpoint
 from src.entities.dto.works import (
     CreateWorkUploadRequest,
+    GalleryWallWork,
     WorkUploadState,
     ModeratedWorkTarget,
     ModerateWorkDeletionRequest,
@@ -41,6 +42,10 @@ from src.infrastructure.integrations.supabase_storage import SupabaseWorkStorage
 
 
 class FakeWorkRepository:
+    async def list_gallery_wall(self, limit: int) -> list[GalleryWallWork]:
+        assert limit == 6
+        return []
+
     async def finish_screened_photo(
         self, work_id: UUID, owner_id: UUID, token: UUID, media: ImageMedia | None, bucket: str,
         embedding: list[float], model_name: str, flags: dict[str, float],

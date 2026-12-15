@@ -27,6 +27,7 @@ from src.entities.dto.video_screening import (
 from src.entities.dto.works import (
     CreateWorkUploadRequest,
     ModeratedWorkTarget,
+    GalleryWallWork,
     UpdateWorkRequest,
     WorkResponse,
     WorkSearchResponse,
@@ -47,6 +48,7 @@ from src.infrastructure.integrations.notification_realtime import (
     publish_exhibition_updates,
     publish_notifications_changed,
 )
+from src.infrastructure.integrations.r2_video_storage import R2VideoWorkStorage
 from src.infrastructure.integrations.supabase_storage import SupabaseWorkStorage
 from src.infrastructure.repositories.exhibition_repository import SqlAlchemyExhibitionRepository
 from src.infrastructure.repositories.work_tag_repository import SqlAlchemyWorkTagRepository
@@ -832,6 +834,50 @@ class SqlAlchemyWorkRepository:
                 LIMIT :limit
             """), {"limit": limit})).all()
         return [(row.work_id, row.storage_path) for row in rows]
+
+    async def list_gallery_wall(self, limit: int) -> list[GalleryWallWork]:
+        # Rank public photos using active likes, then return only small delivery variants.
+        stmt = text(f"""
+            with candidates as materialized (
+                select w.work_id, w.owner_user_id, w.title, w.media, w.storage_path, w.created_at,
+                       {public_media_sql("w.work_id")} as delivery_prefix
+                from inkfig_internal.visible_works w
+                join public.user_accounts a on a.user_id=w.owner_user_id and a.account_status='active'
+                where w.mime_type like 'image/%'
+                  and jsonb_path_exists(w.media, '$ ? (@.width > 0 && @.height > 0)')
+            ), ranked as (
+                select c.*,
+                       (select count(*) from public.work_likes l
+                        join public.user_accounts a on a.user_id=l.user_id and a.account_status='active'
+                        where l.work_id=c.work_id) as like_count
+                from candidates c
+                where (c.delivery_prefix='__regular__' and jsonb_path_exists(c.media,
+                    '$.sizes[*] ? (@.w > 0 && @.w <= 640 && @.url.type() == "string" && @.url != "")'))
+                   or (:watermarks_available and c.delivery_prefix like '%/previews')
+                order by like_count desc, c.created_at desc, c.work_id desc
+                limit :limit
+            )
+            select ranked.*, coalesce(p.full_name, 'InkFig artist') as artist_name
+            from ranked left join public.user_profiles p on p.user_id=ranked.owner_user_id
+            order by ranked.like_count desc, ranked.created_at desc, ranked.work_id desc
+        """)
+        rows = (await self._session.execute(stmt, {
+            "limit": limit, "watermarks_available": isinstance(self._storage, R2VideoWorkStorage),
+        })).mappings()
+        works: list[GalleryWallWork] = []
+        for row in rows:
+            media = delivery_media(self._storage, row.storage_path, row.delivery_prefix, row.media)["media"]
+            if not media:
+                continue
+            sizes = sorted(
+                (size for size in media["sizes"] if 0 < size["w"] <= 640 and size["url"]),
+                key=lambda size: size["w"],
+            )
+            if sizes:
+                works.append(GalleryWallWork.model_validate({
+                    **row, "width": media["width"], "height": media["height"], "sizes": sizes,
+                }))
+        return works
 
     async def list_published(
         self,
