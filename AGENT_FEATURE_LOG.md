@@ -8659,3 +8659,90 @@ No deployment configuration or identity API changes.
 - Group names and ordering are editable. Category creation and moves require group-management authority. Artwork assignments retain their original category UUIDs.
 - Feed and search accept type_id alongside legacy type_code links. New categories use their UUID to populate the compatibility code column.
 - Verified the backfill, role grants, required group, and filters in an isolated PostgreSQL runtime. Production migration pending.
+
+## 2026-12-15 - Verify gallery, slides and category group releases
+
+### Request
+
+Pull the latest InkFig work, check for defects, fix them and publish the tested changes.
+
+### Changes
+
+- Limit slideshow queries to current and future exhibitions, falling back to the last one to end when the schedule is empty.
+- Refresh short-lived gallery links and metadata for unchanged IDs, handle failed previews, remove stale works and keep retained frames stable.
+- Isolate countdown updates and skip participation checks without permission. Existing publication, watermark, ranking and upload rules remain unchanged.
+
+- Pulled follow-up changes for banner navigation and database-backed category management during release. Verified both ID and existing code filters.
+
+### Repositories
+
+- `inkfig-main-system` implements featured queries and gallery delivery.
+- `inkfig-user-FE` implements preview renewal, slideshow and participation fixes.
+- `inkfig-user-system` was verified unchanged.
+
+### Files
+
+- `docs/agent/PROJECT_STATE.md` Record current contract.
+- `docs/agent/API_OVERVIEW.md` Document APIs.
+- `docs/collaboration/tasks/INKFIG-GALLERY-073.md` Record task scope.
+- `src/infrastructure/repositories/exhibition_repository.py` Limit featured events before pagination.
+- `src/infrastructure/repositories/work_repository.py` Keep media associated with its artwork key.
+- `src/interface/api/routes/exhibitions.py` Accept the featured query.
+- `src/interface/api/routes/works.py` Prevent stale signed media lists.
+- `tests/test_exhibition_periods.py` Cover ordering and fallback.
+- `tests/test_preview_delivery.py` Cover public gallery delivery and caching.
+- Partner changes verified in `inkfig-main-system/migrations/20261215_054_work_type_groups.sql`, category service, DTOs, repositories, models and API routes.
+- Partner changes verified in `inkfig-user-FE/src/features/admin/AdminWorkTypesPage.tsx`, category picker, home filters, slideshow and API helpers.
+- `AGENT_FEATURE_LOG.md` records release evidence.
+
+### API
+
+- `GET /api/v1/works/most-liked` is a public read of up to six visible photos ranked by active likes with title, artist and small previews up to 640 px. The list is private, no-store. Exhibition images use signed watermarked previews only.
+- `GET /api/v1/exhibitions?period=featured` filters the schedule before cursor pagination. Invalid periods return 422.
+- `GET /api/v1/exhibitions/eligible` keeps its existing authorization and response contract.
+
+- `GET /api/v1/works/types/groups` lists public groups. Group POST and PATCH accept bilingual names and position. Category create and edit require group_id. Missing groups return 422 if omitted or 404 if unknown. Feed and search support type_id and legacy type_code.
+
+### Database
+
+- Migration: `20261215_054_work_type_groups.sql` applied and verified in one transaction. Four groups, 23 active types assigned, required group FK, nonnegative positions and direct selection flag. Existing artwork category IDs retained. Group table uses RLS. No media changes.
+- Roll back clients and API together before any schema reversal. Preserve group records and mappings.
+
+### Permissions and scope
+
+- Guests and signed-in users can read public gallery data. Backend visibility filters still apply.
+- Only request eligibility for signed-in users with `exhibitions.participate` during the participation window. The backend enforces eligibility. No role changes.
+
+- Group management requires `work_type_groups.manage` or system authority, verified grants to Admin and System Administrator. Category-specific permissions remain enforced by the API.
+
+### Frontend
+
+- English and Arabic home routes retain search, responsive gallery frames, hover captions, countdown, arrows and preview recovery. Empty results omit unavailable content.
+
+### Verification
+
+- [passed] python -m pytest -q in main (420 passed, 5 skipped) and user (193 passed, 1 skipped).
+- [passed] python -m mypy src tests in both services.
+- [passed] npm.cmd run build and npm.cmd test -- --maxWorkers=3 (126 Node and 663 Vitest).
+- [passed] Read-only database checks returned six ranked photos and two scheduled exhibitions.
+- [passed] Production health, feed, most-liked and featured checks on main Lambda, EC2 and public API. The previous deployed API returned 422 for the new routes.
+- [passed] Playwright against the local production build with live APIs at 1440, 768 and 390 px, including Arabic RTL, gallery images, arrows, search, category ID filter, one gallery call and zero guest eligibility calls.
+- [not run] Opt-in database cases and live signed-in participation. Restricted viewers were covered by automated tests.
+- [failed] Initial Wrangler web activation returned Cloudflare API 10013 after successful asset upload.
+- [failed] Cloudflare activation via Wrangler retries and direct API returned HTTP 500 / 10013. Ray ID a6a787afa8aaafa7-ZDM.
+- [passed] Playwright verified the preceding live version against the updated production API on desktop, tablet and Arabic phone layouts. Search and feed images rendered without browser errors. Rechecked health and homepage after 054. The old admin category form omits group_id and is incompatible until web activation.
+
+### Deployment
+
+- Main Lambda stack UPDATE_COMPLETE and EC2 service updated via SSM. Verified both before restoring public traffic to EC2. User service unchanged. Verified both API origins and the custom domain return all four groups and matching UUID and legacy feeds. Migration 054 ran before the category API. No configuration changes.
+- Cloudflare uploaded web version 59088e36-e149-45de-a86a-37c14ab48d5e. Activation pending. At verification d2c1a455-012e-4f95-a0e5-527434fd8044 still served 100% of traffic. Check for a superseding release before retrying.
+
+### Git
+
+- Branch: `fix/gallery-release-073` to `main`
+- Commit: `d1b21d5` followed by `9535759` from main
+- Push: successful
+
+### Notes
+
+Direct releases used [skip ci] to avoid duplicate deployment. Existing Vite chunk-size warning remains.
