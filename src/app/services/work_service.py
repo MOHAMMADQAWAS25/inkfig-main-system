@@ -124,6 +124,9 @@ class WorkService:
     async def list_type_groups(self) -> list[WorkTypeGroupResponse]:
         return await self._repository.list_type_groups()
 
+    async def delete_type_group(self, group_id: UUID) -> None:
+        await self._repository.delete_type_group(group_id)
+
     async def save_type_group(self, group_id: UUID | None, data: SaveWorkTypeGroupRequest) -> WorkTypeGroupResponse:
         return await self._repository.save_type_group(group_id, data)
 

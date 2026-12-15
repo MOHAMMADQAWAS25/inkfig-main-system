@@ -40,6 +40,7 @@ from src.entities.exceptions.works import (
     WorkSearchUnavailableError,
     WorkTypeNotFoundError,
     WorkTypeGroupNotFoundError,
+    WorkTypeGroupNotEmptyError,
     WorkTypeGroupPermissionError,
 )
 from src.interface.dependencies.authentication import (
@@ -181,6 +182,20 @@ async def update_type_group(
         return await service.save_type_group(group_id, data)
     except WorkTypeGroupNotFoundError as error:
         raise HTTPException(404, "Artwork category group not found.") from error
+
+
+@router.delete("/types/groups/{group_id}", status_code=204)
+async def delete_type_group(
+    group_id: UUID,
+    service: Annotated[WorkService, Depends(get_work_service)],
+    actor: Annotated[UUID, Depends(require_permission("work_type_groups.manage"))],
+) -> None:
+    try:
+        await service.delete_type_group(group_id)
+    except WorkTypeGroupNotFoundError as error:
+        raise HTTPException(404, "Artwork category group not found.") from error
+    except WorkTypeGroupNotEmptyError as error:
+        raise HTTPException(409, "Reassign the categories before deleting this group.") from error
 
 
 @router.patch("/types/{type_id}", response_model=WorkTypeResponse)

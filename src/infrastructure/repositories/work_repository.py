@@ -56,7 +56,8 @@ from src.infrastructure.integrations.supabase_storage import SupabaseWorkStorage
 from src.infrastructure.repositories.exhibition_repository import SqlAlchemyExhibitionRepository
 from src.infrastructure.repositories.work_tag_repository import SqlAlchemyWorkTagRepository
 from src.entities.exceptions.works import (
-    WorkTypeGroupNotFoundError, WorkTypeGroupPermissionError, WorkTypeNotFoundError, WorkVideoIndexUnavailableError,
+    WorkTypeGroupNotEmptyError, WorkTypeGroupNotFoundError, WorkTypeGroupPermissionError,
+    WorkTypeNotFoundError, WorkVideoIndexUnavailableError,
 )
 from src.entities.work_video_rules import (
     R2_PUBLISHED_BUCKET, R2_STAGING_BUCKET, R2_VIDEO_PREFIX, VIDEO_EXTENSIONS,
@@ -264,6 +265,16 @@ class SqlAlchemyWorkRepository:
         response = WorkTypeGroupResponse.model_validate(group, from_attributes=True)
         await self._session.commit()
         return response
+
+    async def delete_type_group(self, group_id: UUID) -> None:
+        group = await self._lock_type_group(group_id)
+        has_categories = await self._session.scalar(
+            select(select(WorkTypeModel.type_id).where(WorkTypeModel.group_id == group_id).exists())
+        )
+        if has_categories:
+            raise WorkTypeGroupNotEmptyError
+        await self._session.delete(group)
+        await self._session.commit()
 
     async def _lock_type_group(self, group_id: UUID) -> WorkTypeGroupModel:
         group = await self._session.scalar(

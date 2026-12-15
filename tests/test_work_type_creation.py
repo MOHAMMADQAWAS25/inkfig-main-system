@@ -9,6 +9,31 @@ from src.entities.exceptions.works import WorkTypeGroupNotFoundError, WorkTypeGr
 from src.interface.dependencies.authentication import AuthenticatedPrincipal, get_optional_principal
 from src.interface.dependencies.works import get_work_service
 from src.main import create_app
+from src.entities.exceptions.works import WorkTypeGroupNotEmptyError
+
+
+@pytest.mark.parametrize(("permissions", "occupied", "status"), [
+    (("work_types.delete",), False, 403),
+    (("work_type_groups.manage",), True, 409),
+    (("work_type_groups.manage",), False, 204),
+])
+def test_delete_category_group_requires_permission_and_an_empty_group(
+    permissions: tuple[str, ...], occupied: bool, status: int,
+) -> None:
+    app = create_app()
+    service = AsyncMock()
+    if occupied:
+        service.delete_type_group.side_effect = WorkTypeGroupNotEmptyError
+    app.dependency_overrides[get_work_service] = lambda: service
+    app.dependency_overrides[get_optional_principal] = lambda: AuthenticatedPrincipal(
+        uuid4(), "admin", frozenset(permissions),
+    )
+    group_id = uuid4()
+    assert TestClient(app).delete(f"/api/v1/works/types/groups/{group_id}").status_code == status
+    if status == 403:
+        service.delete_type_group.assert_not_awaited()
+    else:
+        service.delete_type_group.assert_awaited_once_with(group_id)
 
 
 GROUP = WorkTypeGroupResponse(group_id=uuid4(), name_en="Art", name_ar="فن", position=0)

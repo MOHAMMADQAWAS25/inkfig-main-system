@@ -8746,3 +8746,8 @@ Pull the latest InkFig work, check for defects, fix them and publish the tested 
 ### Notes
 
 Direct releases used [skip ci] to avoid duplicate deployment. Existing Vite chunk-size warning remains.
+
+### 2026-12-15 - Delete empty artwork category groups
+
+- Added permission-protected deletion with a locked membership check and foreign-key protection. Active and inactive categories both prevent deletion.
+- Migration 20261215_055_delete_work_type_groups.sql grants DELETE to the API database role. Verified with permission tests, mypy, and isolated PostgreSQL.

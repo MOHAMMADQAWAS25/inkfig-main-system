@@ -126,6 +126,9 @@ class FakeWorkRepository:
     async def list_type_groups(self) -> list[WorkTypeGroupResponse]:
         raise AssertionError("Unexpected group list")
 
+    async def delete_type_group(self, group_id: UUID) -> None:
+        raise AssertionError("Unexpected group deletion")
+
     async def save_type_group(self, group_id: UUID | None, data: SaveWorkTypeGroupRequest) -> WorkTypeGroupResponse:
         raise AssertionError("Unexpected group write")
 

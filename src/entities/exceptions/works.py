@@ -10,6 +10,10 @@ class WorkTypeGroupPermissionError(Exception):
     pass
 
 
+class WorkTypeGroupNotEmptyError(Exception):
+    pass
+
+
 class WorkSearchUnavailableError(Exception):
     pass
 
