@@ -1,5 +1,7 @@
 # Project state - inkfig-main-system
 
+2026-12-15 - [INKFIG-PARTICIPANT-MENU-068](../collaboration/tasks/INKFIG-PARTICIPANT-MENU-068.md). Reviewer actions reflect the current event block separately from global participation restrictions.
+
 2026-12-15 - [INKFIG-REJECTION-MEDIA-067](../collaboration/tasks/INKFIG-REJECTION-MEDIA-067.md). Flagged exhibition rejection can permanently remove private files. Keep the history and require a replacement file for a new attempt.
 
 Updated: 2026-11-15. Evidence: synchronized source at 579effe plus this docs-only setup.

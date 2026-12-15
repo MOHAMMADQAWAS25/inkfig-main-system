@@ -164,6 +164,7 @@ class Submission(BaseModel):
     artwork_available: bool = True
     media_removed: bool = False
     exhibition_upload: bool = False
+    blocked_in_exhibition: bool | None = Field(default=None, exclude_if=lambda value: value is None)
     rating: RatingState = Field(default_factory=RatingState)
     submission_id: UUID
     work_id: UUID

@@ -254,7 +254,11 @@ async def test_real_database_exhibition_workflow() -> None:
                     with pytest.raises(ExhibitionError, match="blocked"):
                         await repository.validate_upload(exhibition_id, student)
                     assert len(await repository.blocks(exhibition_id, 20, 0)) == 1
+                    reviews = await repository.submissions(exhibition_id, manager, "manage", 20, 0)
+                    assert any(r.user_id == student and r.blocked_in_exhibition for r in reviews)
                     await repository.block(exhibition_id, student, manager, None)
+                    reviews = await repository.submissions(exhibition_id, manager, "manage", 20, 0)
+                    assert any(r.user_id == student and r.blocked_in_exhibition is False for r in reviews)
                     assert (
                         len(
                             await repository.submissions(

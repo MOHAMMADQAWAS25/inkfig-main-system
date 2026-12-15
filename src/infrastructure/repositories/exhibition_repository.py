@@ -561,6 +561,7 @@ class SqlAlchemyExhibitionRepository:
                    {"exists(select 1 from inkfig_internal.exhibition_media_deletions d where d.work_id=w.work_id)" if scope != "public" else "false"} as media_removed,t.name_en type_name_en,t.name_ar type_name_ar,p.full_name artist_name,
                    {"lineage.resubmitted_from_id, coalesce(lineage.attempt_number,1) attempt_number, child.submission_id next_submission_id," if scope == "mine" or history else ""}
                    a.account_status as participant_status,
+                   {"exists(select 1 from exhibition_blocks b where b.exhibition_id=s.exhibition_id and b.user_id=s.user_id) as blocked_in_exhibition," if scope in ("manage", "history", "withdrawals") else ""}
                    case when s.status='removed' then '{{}}'::jsonb
                         else {rating_state_sql()} end as rating,
                    {exhibition_media_sql("s.work_id", "s.exhibition_id")} as watermark_prefix,
@@ -824,12 +825,16 @@ class SqlAlchemyExhibitionRepository:
             )
             if exists is None:
                 raise ExhibitionError(404, "Account not found.")
-            await self.session.execute(
+            inserted = await self.session.scalar(
                 text("""insert into exhibition_blocks(exhibition_id,user_id,blocked_by,reason)
                 values(:id,:user,:actor,:reason) on conflict(exhibition_id,user_id)
-                do update set blocked_by=excluded.blocked_by,reason=excluded.reason,created_at=now()"""),
+                do nothing returning user_id"""),
                 params,
             )
+            if inserted is None:
+                # A stale reviewer must not overwrite an existing decision.
+                await self.session.commit()
+                return
         await self.session.commit()
         await notify_media_change(exhibition=exhibition_id, participant=user_id)
 

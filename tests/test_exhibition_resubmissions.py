@@ -75,7 +75,8 @@ async def _exercise() -> None:
           account_status text default 'active', participation_blocked boolean default false);
         create table exhibitions(exhibition_id uuid primary key, participation_opens_at timestamptz default now()-interval '1 hour',
           participation_closes_at timestamptz default now()+interval '1 hour', event_at timestamptz default now()+interval '2 hours');
-        create table exhibition_blocks(exhibition_id uuid, user_id uuid);
+        create table exhibition_blocks(exhibition_id uuid, user_id uuid, blocked_by uuid, reason text,
+          created_at timestamptz default now(), primary key(exhibition_id,user_id));
         create table user_profiles(user_id uuid, full_name text);
         create table works(work_id uuid primary key, owner_user_id uuid, upload_exhibition_id uuid, status text, title text,
           description text default '', type_id uuid, secondary_type_id uuid, storage_bucket text default 'works-review',
@@ -119,6 +120,15 @@ async def _exercise() -> None:
             with patch.object(repo, "allowed", AsyncMock(return_value=True)), patch(
                 "src.infrastructure.repositories.resubmissions.publish_exhibition_updates", AsyncMock()
             ):
+                reviewer = uuid4()
+                with patch("src.infrastructure.repositories.exhibition_repository.notify_media_change") as notify:
+                    await repo.block(event, owner, reviewer, "Initial reason")
+                    await repo.block(event, owner, uuid4(), "Stale menu")
+                    notify.assert_awaited_once()
+                    saved = (await session.execute(text("select blocked_by,reason from exhibition_blocks"))).one()
+                    assert tuple(saved) == (reviewer, "Initial reason")
+                    await repo.block(event, owner, reviewer, None)
+                    assert await session.scalar(text("select count(*) from exhibition_blocks")) == 0
                 for user, exhibit in [(uuid4(),event),(owner,uuid4())]:
                     with pytest.raises(ExhibitionError, match="not found"):
                         await repo.require_rejected(exhibit,user,source)
