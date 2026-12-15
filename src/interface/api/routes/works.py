@@ -20,6 +20,7 @@ from src.entities.dto.works import (
     WorkSearchFeedResponse,
     WorkTypeResponse,
     CreateWorkTypeRequest,
+    UpdateWorkTypeRequest,
     WorkUploadResponse,
 )
 from src.entities.exceptions.works import (
@@ -143,6 +144,19 @@ async def create_type(
     if created is None:
         raise HTTPException(409, "This artwork category is already in use or reserved.")
     return created
+
+
+@router.patch("/types/{type_id}", response_model=WorkTypeResponse)
+async def update_type(
+    type_id: UUID,
+    data: UpdateWorkTypeRequest,
+    service: Annotated[WorkService, Depends(get_work_service)],
+    actor: Annotated[UUID, Depends(require_permission("work_types.edit"))],
+) -> WorkTypeResponse:
+    updated = await service.update_type(type_id, data)
+    if updated is None:
+        raise HTTPException(404, "Artwork category not found.")
+    return updated
 
 
 @router.delete("/types/{type_id}", status_code=204)

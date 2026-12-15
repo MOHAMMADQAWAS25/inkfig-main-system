@@ -4,7 +4,7 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from src.entities.dto.works import CreateWorkTypeRequest, WorkTypeResponse
+from src.entities.dto.works import CreateWorkTypeRequest, UpdateWorkTypeRequest, WorkTypeResponse
 from src.interface.dependencies.authentication import AuthenticatedPrincipal, get_optional_principal
 from src.interface.dependencies.works import get_work_service
 from src.main import create_app
@@ -82,3 +82,43 @@ def test_delete_category_has_its_own_permission(
         service.delete_type.assert_awaited_once_with(category_id)
     else:
         service.delete_type.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("role", "permissions", "found", "status"),
+    [
+        (None, (), True, 401),
+        ("user", (), True, 403),
+        ("supervisor", ("exhibitions.manage",), True, 403),
+        ("admin", ("work_types.create", "work_types.delete"), True, 403),
+        ("admin", ("work_types.edit",), False, 404),
+        ("admin", ("work_types.edit",), True, 200),
+        ("system_administrator", ("work_types.edit",), True, 200),
+    ],
+)
+def test_edit_category_has_its_own_permission(
+    role: str | None, permissions: tuple[str, ...], found: bool, status: int,
+) -> None:
+    app = create_app()
+    service = AsyncMock()
+    category_id = uuid4()
+    updated = WorkTypeResponse(
+        type_id=category_id, code="graphic-design", name_en="Brand Design", name_ar="تصميم الهوية"
+    )
+    service.update_type.return_value = updated if found else None
+    app.dependency_overrides[get_work_service] = lambda: service
+    principal = AuthenticatedPrincipal(uuid4(), role, frozenset(permissions)) if role else None
+    app.dependency_overrides[get_optional_principal] = lambda: principal
+    response = TestClient(app).patch(
+        f"/api/v1/works/types/{category_id}",
+        json={"name_en": " Brand   Design ", "name_ar": updated.name_ar},
+    )
+    assert response.status_code == status
+    if status in (200, 404):
+        service.update_type.assert_awaited_once_with(
+            category_id, UpdateWorkTypeRequest(name_en="Brand Design", name_ar=updated.name_ar)
+        )
+    else:
+        service.update_type.assert_not_awaited()
+    if status == 200:
+        assert response.json() == updated.model_dump(mode="json")

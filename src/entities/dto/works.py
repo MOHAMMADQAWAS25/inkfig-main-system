@@ -20,7 +20,7 @@ class WorkTypeResponse(BaseModel):
     name_ar: str
 
 
-class CreateWorkTypeRequest(BaseModel):
+class UpdateWorkTypeRequest(BaseModel):
     name_en: str = Field(min_length=1, max_length=120)
     name_ar: str = Field(min_length=1, max_length=120)
 
@@ -36,6 +36,7 @@ class CreateWorkTypeRequest(BaseModel):
             raise ValueError("Enter an English category name.")
         return value
 
+class CreateWorkTypeRequest(UpdateWorkTypeRequest):
     @property
     def code(self) -> str:
         ascii_name = normalize("NFKD", self.name_en).encode("ascii", "ignore").decode().lower()

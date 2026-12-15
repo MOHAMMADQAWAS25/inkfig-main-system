@@ -8507,3 +8507,8 @@ Direct AWS API release followed by Cloudflare web. No migration, configuration o
 ### Notes
 
 An all-exhibitions block only prevents new submissions and resubmissions. Current single-event restrictions remain in effect independently.
+
+### 2026-12-15 - Edit artwork category names
+
+- Added PATCH /api/v1/works/types/{type_id} with work_types.edit. Update only the English and Arabic names of active categories and preserve the category ID, code, and artwork references.
+- Migration 20261215_052_edit_work_type_permission.sql grants the permission to Admin and System Administrator.

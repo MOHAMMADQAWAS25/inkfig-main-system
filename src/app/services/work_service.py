@@ -29,6 +29,7 @@ from src.entities.dto.works import (
     WorkSearchFeedResponse,
     WorkTypeResponse,
     CreateWorkTypeRequest,
+    UpdateWorkTypeRequest,
     WorkUploadResponse,
     WorkUploadState,
 )
@@ -113,6 +114,9 @@ class WorkService:
 
     async def create_type(self, data: CreateWorkTypeRequest) -> WorkTypeResponse | None:
         return await self._repository.create_type(data)
+
+    async def update_type(self, type_id: UUID, data: UpdateWorkTypeRequest) -> WorkTypeResponse | None:
+        return await self._repository.update_type(type_id, data)
 
     async def delete_type(self, type_id: UUID) -> bool:
         return await self._repository.delete_type(type_id)

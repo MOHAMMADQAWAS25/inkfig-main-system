@@ -25,6 +25,7 @@ from src.entities.dto.works import (
     WorkSearchResponse,
     WorkTypeResponse,
     CreateWorkTypeRequest,
+    UpdateWorkTypeRequest,
 )
 from src.entities.exceptions.works import (
     PhotoPublicationInProgressError,
@@ -111,6 +112,9 @@ class FakeWorkRepository:
 
     async def create_type(self, data: CreateWorkTypeRequest) -> WorkTypeResponse | None:
         raise AssertionError("Unexpected category creation")
+
+    async def update_type(self, type_id: UUID, data: UpdateWorkTypeRequest) -> WorkTypeResponse | None:
+        raise AssertionError("Unexpected artwork category edit")
 
     async def delete_type(self, type_id: UUID) -> bool:
         raise AssertionError("Unexpected category deletion")
