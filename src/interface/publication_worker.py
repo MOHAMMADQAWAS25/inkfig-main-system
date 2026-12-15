@@ -1,5 +1,6 @@
 """SQS entry point. Each delivery contains only a random job UUID."""
 import asyncio
+import logging
 from typing import Any
 from uuid import UUID
 
@@ -13,7 +14,29 @@ from src.infrastructure.integrations.r2_video_storage import work_storage
 from src.infrastructure.repositories import rejected_media
 
 
-async def run(event: dict[str, Any]) -> None:
+async def _check_web(work_id: UUID | None, context: Any) -> None:
+    settings = get_settings()
+    if not (settings.google_web_detection and settings.media_storage_mode == "r2"
+            and settings.media_job_kind == "image"):
+        return
+    try:
+        from src.app.services.web_checks import check_next
+        from src.infrastructure.integrations.google_vision import detect
+        from src.infrastructure.integrations.r2_images import R2ImageStorage
+        from src.infrastructure.repositories.web_checks import SqlWebStore
+
+        async with asyncio.timeout(20), get_session_factory()() as db:
+            for _ in range(5 if work_id is None else 1):
+                if context and context.get_remaining_time_in_millis() < 25000:
+                    break
+                if not await check_next(SqlWebStore(db), R2ImageStorage(settings).read_private_source,
+                                        detect, work_id):
+                    break
+    except Exception:
+        logging.getLogger(__name__).warning("Web check deferred to scheduled recovery")
+
+
+async def run(event: dict[str, Any], context: Any = None) -> None:
     settings = get_settings()
     async with get_session_factory()() as db:
         store = SqlJobStore(db)
@@ -22,16 +45,19 @@ async def run(event: dict[str, Any]) -> None:
                 await dispatch(job)
             await rejected_media.cleanup(db, work_storage(settings))
             await get_work_service(db, settings).repair_missing_embeddings()
+            await _check_web(None, context)
             return
         record, = event["Records"]
         if record["eventSource"] != "aws:sqs":
             raise ValueError("Expected a publication job")
-        await PublicationJobs(store, dispatch).process(
+        published = await PublicationJobs(store, dispatch).process(
             UUID(record["body"]), settings.media_job_kind,
             int(record["attributes"]["ApproximateReceiveCount"]),
             get_work_service(db, settings).publish,
         )
+    if published:
+        await _check_web(published, context)
 
 
 def handler(event: dict[str, Any], context: Any) -> None:
-    asyncio.run(run(event))
+    asyncio.run(run(event, context))

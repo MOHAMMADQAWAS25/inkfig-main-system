@@ -58,7 +58,9 @@ def get_work_service(
             model_name=settings.voyage_model,
             dimension=settings.voyage_embedding_dimension,
         )
-    works = SqlAlchemyWorkRepository(session, storage)
+    works = SqlAlchemyWorkRepository(session, storage, web_detection=(
+        settings.google_web_detection and settings.media_storage_mode == "r2"
+    ))
     private = storage.private_photos()
     moderator = RekognitionModerator()
     screening = PhotoContentScreening(embeddings, moderator)

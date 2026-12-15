@@ -27,6 +27,12 @@ from src.infrastructure.integrations.supabase_storage import SupabaseWorkStorage
 from src.infrastructure.integrations.watermark_queue import notify_media_change
 
 
+_WEB_MATCH = """
+    (select jsonb_build_object('status',wc.status,'sources',wc.sources)
+     from inkfig_internal.exhibition_web_checks wc
+     where wc.work_id=s.work_id and s.status='pending') as web_check,
+"""
+
 # Project this scalar only on the manager page. The submission order, not the
 # current filter or page, determines which work came first.
 _DUPLICATE_MATCH = """
@@ -105,10 +111,11 @@ class SqlAlchemyExhibitionRepository:
         session: AsyncSession,
         banners: SupabaseWorkStorage,
         works: SupabaseWorkStorage,
-        *, banner_variants: bool = False,
+        *, banner_variants: bool = False, web_detection: bool = False,
     ) -> None:
         self.session, self.banners, self.works = session, banners, works
         self.banner_variants = banner_variants
+        self.web_detection = web_detection
 
     async def _finalize_closed(self) -> None:
         if await self.session.scalar(text("""
@@ -434,6 +441,15 @@ class SqlAlchemyExhibitionRepository:
             from info p, info c where p.work_id=:old and c.work_id=:new
         """), {"old": previous, "new": current}))
 
+    async def _queue_web_check(self, work_id: UUID) -> None:
+        if self.web_detection:
+            await self.session.execute(text("""
+                insert into inkfig_internal.exhibition_web_checks(work_id)
+                select work_id from public.works where work_id=:id
+                  and upload_exhibition_id is not null and mime_type like 'image/%'
+                on conflict (work_id) do nothing
+            """), {"id": work_id})
+
     async def stage_upload_submission(self, exhibition_id: UUID, user_id: UUID, work_id: UUID,
                                       *, reused: bool = False) -> UUID:
         await self.validate_upload(exhibition_id, user_id)
@@ -452,6 +468,7 @@ class SqlAlchemyExhibitionRepository:
                    "attempt": parent["attempt_number"] + 1, "replaced": not reused})
             if new_id is None:
                 raise ExhibitionError(409, "Only the latest rejected attempt can be resubmitted.")
+            await self._queue_web_check(work_id)
             return new_id
         submission = await self.session.scalar(
             text("""insert into exhibition_submissions(exhibition_id, work_id, user_id)
@@ -463,6 +480,7 @@ class SqlAlchemyExhibitionRepository:
         )
         if submission is None:
             raise ExhibitionError(409, "Start a new upload from the exhibition to participate.")
+        await self._queue_web_check(work_id)
         return submission
 
     async def participant_counts(self, exhibition_id: UUID, owner: UUID) -> dict[str, int]:
@@ -628,6 +646,7 @@ class SqlAlchemyExhibitionRepository:
                    {exhibition_media_sql("s.work_id", "s.exhibition_id")} as watermark_prefix,
                    p.avatar_object_path as artist_avatar_path,
                    {_DUPLICATE_MATCH if scope == "manage" else ""}
+                   {_WEB_MATCH if scope == "manage" and self.web_detection else ""}
                    {"exists(select 1 from public.work_content_reviews r where r.work_id=s.work_id and r.scope='exhibition' and r.status='pending')" if scope == "manage" else "false"} as possible_explicit_content,
                    {"(select video_timestamp_ms from public.work_content_reviews r where r.work_id=s.work_id and r.scope='exhibition' and r.status='pending')" if scope == "manage" else "null"} as content_flag_timestamp_ms
                    from {source} s
@@ -684,6 +703,7 @@ class SqlAlchemyExhibitionRepository:
                 data["archived_preview"] = data["status"] == "deleted"
             available = not row.get("media_removed") and bool(row["storage_path"]) and (not history or data.get("participant_status") == "active")
             if not available:
+                data.pop("web_check", None)
                 data["description"] = ""
             media: dict[str, Any] = private.get(row["storage_path"]) or delivery_media(self.works, row["storage_path"], row.get("watermark_prefix"), row.get("media")) if available else {
                 "image_url": "", "video_url": None,

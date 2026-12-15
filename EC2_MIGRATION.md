@@ -1,5 +1,7 @@
 # Main API migration checklist
 
+Apply 056 before enabling GoogleWebDetection. Keep GOOGLE_WEB_DETECTION identical on EC2 and Lambda. Only ImageWorker reads the SecureString /inkfig/main/google-vision-api-key and contacts Vision. Preserve the 15-minute recovery schedule. Leave the flag false without a credential. Disable it and refresh EC2 to pause checks without affecting decisions.
+
 Apply migration 051 before updating the API or publication workers. Preserve the scheduled repair trigger for pending rejected exhibition media deletions, R2 private list/delete access, and the shared database ledger across origin changes. No new environment variables.
 
 ## Main API and media release, 2026-12-15

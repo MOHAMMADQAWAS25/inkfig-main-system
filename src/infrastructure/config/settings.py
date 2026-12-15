@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     api_prefix: str = "/api/v1"
     cors_origins: list[str] = ["http://localhost:5173"]
     media_storage_mode: Literal["legacy", "r2"] = "legacy"
+    google_web_detection: bool = False
     cf_media_purge_token: str = ""
     cloudflare_zone_id: str = ""
     supabase_url: str = ""

@@ -25,10 +25,10 @@ class PublicationJobs:
     async def process(
         self, job_id: UUID, kind: str, attempt: int,
         publish: Callable[[UUID, UUID], Awaitable[str | None]],
-    ) -> None:
+    ) -> UUID | None:
         job = await self.store.claim(job_id, kind)
         if job is None:
-            return
+            return None
         try:
             result = await publish(job.work_id, job.owner)
         except ExhibitionError as error:
@@ -49,3 +49,5 @@ class PublicationJobs:
             raise
         else:
             await self.store.finish(job_id, result or "published")
+            return job.work_id
+        return None

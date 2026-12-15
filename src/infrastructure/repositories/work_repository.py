@@ -135,9 +135,9 @@ SEARCH_PAGE_SQL = """
 
 
 class SqlAlchemyWorkRepository:
-    def __init__(self, session: AsyncSession, storage: SupabaseWorkStorage) -> None:
+    def __init__(self, session: AsyncSession, storage: SupabaseWorkStorage, *, web_detection: bool = False) -> None:
         self._session, self._storage = session, storage
-        self._exhibitions = SqlAlchemyExhibitionRepository(session, storage, storage)
+        self._exhibitions = SqlAlchemyExhibitionRepository(session, storage, storage, web_detection=web_detection)
 
     async def save_media(self, work_id: UUID, media: ImageMedia) -> None:
         await self._session.execute(

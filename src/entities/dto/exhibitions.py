@@ -160,7 +160,19 @@ class ParticipantRestriction(BaseModel):
     created_at: datetime | None
 
 
+class WebSource(BaseModel):
+    kind: Literal["full", "partial"]
+    url: str
+    image_url: str | None = None
+
+
+class WebCheck(BaseModel):
+    status: Literal["pending", "retrying", "matched", "clear", "unavailable"]
+    sources: list[WebSource]
+
+
 class Submission(BaseModel):
+    web_check: WebCheck | None = Field(default=None, exclude_if=lambda value: value is None)
     restrictions: list[ParticipantRestriction] | None = Field(default=None, exclude_if=lambda value: value is None)
     suspended: bool = Field(default=False, exclude_if=lambda value: not value)
     attempt_number: int = Field(default=1, exclude_if=lambda value: value == 1)

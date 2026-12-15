@@ -3,6 +3,10 @@ Transform: AWS::Serverless-2016-10-31
 Description: InkFig Main System FastAPI Lambda
 
 Parameters:
+  GoogleWebDetection:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
   TestedOriginApiId:
     Type: String
     Default: ""
@@ -94,6 +98,7 @@ Globals:
         API_PREFIX: /api/v1
         CORS_ORIGINS: !Ref CorsOrigins
         MEDIA_STORAGE_MODE: !Ref MediaStorageMode
+        GOOGLE_WEB_DETECTION: !Ref GoogleWebDetection
         SUPABASE_URL: !Ref SupabaseUrl
         SUPABASE_SECRET_KEY: !Ref SupabaseSecretKey
         DATABASE_URL: !Ref DatabaseUrl
@@ -214,6 +219,9 @@ Resources:
           PolicyDocument:
             Version: "2012-10-17"
             Statement:
+              - Effect: Allow
+                Action: ssm:GetParameter
+                Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/inkfig/main/google-vision-api-key"
               - Effect: Allow
                 Action: [sqs:ReceiveMessage, sqs:DeleteMessage, sqs:GetQueueAttributes]
                 Resource: !GetAtt ImageQueue.Arn
