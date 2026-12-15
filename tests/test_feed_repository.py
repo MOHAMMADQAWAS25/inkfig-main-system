@@ -9,7 +9,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.entities.dto.feed import FeedPosition
 from src.infrastructure.integrations.supabase_storage import SupabaseWorkStorage
 from src.infrastructure.repositories.personalized_feed_repository import SqlAlchemyPersonalizedFeedRepository
-from src.infrastructure.repositories.work_repository import SqlAlchemyWorkRepository
+from src.infrastructure.repositories.work_repository import SqlAlchemyWorkRepository, work_category_filter
+
+
+def test_group_filter_uses_bound_uuid_for_primary_and_secondary_categories() -> None:
+    group_id = UUID(int=42)
+    params: dict[str, object] = {}
+    predicate = work_category_filter(f"group:{group_id}", params)
+    assert params == {"group_id": group_id}
+    assert "t.group_id = :group_id" in predicate and "w.secondary_type_id" in predicate
+    assert "cast(" not in predicate
+    legacy: dict[str, object] = {}
+    work_category_filter("group:legacy", legacy)
+    assert legacy == {"type_code": "group:legacy"}
 
 
 @pytest.mark.asyncio

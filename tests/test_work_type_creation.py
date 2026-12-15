@@ -208,3 +208,24 @@ def test_category_move_permission_is_forwarded_and_enforced() -> None:
     )
     assert client.patch(url, json=data.model_dump(mode="json")).status_code == 200
     service.update_type.assert_awaited_with(category_id, data, True)
+
+
+@pytest.mark.parametrize(("path", "method"), [
+    ("/feed", "infinite_feed"),
+    ("/works", "feed"),
+    ("/works/search?query=flower", "search"),
+])
+def test_category_group_filter_reaches_each_listing(path: str, method: str) -> None:
+    app = create_app()
+    service = AsyncMock()
+    listing = getattr(service, method)
+    listing.return_value = {"items": []}
+    app.dependency_overrides[get_work_service] = lambda: service
+    app.dependency_overrides[get_optional_principal] = lambda: None
+    group_id = uuid4()
+    url = "/api/v1" + path + ("&" if "?" in path else "?") + "group_id="
+    client = TestClient(app)
+    assert client.get(url + "invalid").status_code == 422
+    listing.assert_not_awaited()
+    assert client.get(url + str(group_id)).status_code == 200
+    assert listing.await_args.args[3] == f"group:{group_id}"

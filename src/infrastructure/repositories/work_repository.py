@@ -69,13 +69,30 @@ logger = logging.getLogger(__name__)
 
 
 RETIRED_WORK_TYPE_CODES = ("audio", "games", "interactive", "vr-ar")
-WORK_CATEGORY_FILTER = """(t.code = :type_code or 'id:' || cast(t.type_id as text) = :type_code or w.secondary_type_id = (
-    select category.type_id from work_types category where category.code = :type_code or 'id:' || cast(category.type_id as text) = :type_code
-) or exists (
-    select 1 from work_types category
-    where 'group:' || cast(category.group_id as text) = :type_code
-      and category.type_id in (w.type_id, w.secondary_type_id)
-))"""
+
+def work_category_filter(type_code: str, parameters: dict[str, object]) -> str:
+    # Keep indexed UUID columns bare. The same predicate must apply before
+    # pagination to feed candidates, selected cards, legacy lists and search.
+    prefix, _, value = type_code.partition(":")
+    if prefix in ("group", "id") and value:
+        try:
+            category_id = UUID(value)
+        except ValueError:
+            pass  # Treat unrelated legacy codes as ordinary text.
+        else:
+            if prefix == "group":
+                parameters["group_id"] = category_id
+                return """(t.group_id = :group_id or w.secondary_type_id in (
+                    select type_id from work_types where group_id = :group_id
+                ))"""
+            parameters["type_id"] = category_id
+            return "(w.type_id = :type_id or w.secondary_type_id = :type_id)"
+    parameters["type_code"] = type_code
+    return """(t.code = :type_code or w.secondary_type_id in (
+        select type_id from work_types where code = :type_code
+    ))"""
+
+
 SECONDARY_CATEGORY_FIELDS = """w.secondary_type_id,
     secondary_type.name_en as secondary_type_name_en, secondary_type.name_ar as secondary_type_name_ar"""
 
@@ -147,8 +164,7 @@ class SqlAlchemyWorkRepository:
             filters.append("(w.created_at, w.work_id) < (:created_at, :work_id)")
             parameters.update(created_at=before.created_at, work_id=before.work_id)
         if type_code is not None:
-            filters.append(WORK_CATEGORY_FILTER)
-            parameters["type_code"] = type_code
+            filters.append(work_category_filter(type_code, parameters))
         if owner_id is not None:
             filters.append("w.owner_user_id = :owner_id")
             parameters["owner_id"] = owner_id
@@ -970,8 +986,7 @@ class SqlAlchemyWorkRepository:
             filters.append("exists(select 1 from inkfig_internal.visible_works v where v.work_id = w.work_id)")
 
         if type_code is not None:
-            filters.append(WORK_CATEGORY_FILTER)
-            parameters["type_code"] = type_code
+            filters.append(work_category_filter(type_code, parameters))
         if before is not None:
             filters.append("w.created_at < :before")
             parameters["before"] = before
@@ -1391,8 +1406,7 @@ class SqlAlchemyWorkRepository:
             filters.append("w.owner_user_id = :owner_id")
             parameters["owner_id"] = owner_id
         if type_code is not None:
-            filters.append(WORK_CATEGORY_FILTER)
-            parameters["type_code"] = type_code
+            filters.append(work_category_filter(type_code, parameters))
         ranked_page = SEARCH_PAGE_SQL.format(filters=" and ".join(filters))
         rows = (
             await self._session.execute(
