@@ -236,9 +236,10 @@ async def feed(
     before: datetime | None = None,
     type_code: str | None = Query(default=None, min_length=1, max_length=64),
     type_id: UUID | None = None,
+    group_id: UUID | None = None,
     owner_user_id: UUID | None = None,
 ) -> WorkFeedResponse:
-    return await service.feed(viewer, limit, before, f"id:{type_id}" if type_id else type_code, owner_user_id)
+    return await service.feed(viewer, limit, before, f"id:{type_id}" if type_id else f"group:{group_id}" if group_id else type_code, owner_user_id)
 
 
 @router.get("/most-liked", response_model=list[GalleryWallWork])
@@ -258,6 +259,7 @@ async def search(
     limit: int = Query(20, ge=1, le=50),
     type_code: str | None = Query(default=None, min_length=1, max_length=64),
     type_id: UUID | None = None,
+    group_id: UUID | None = None,
     cursor: int = Query(0, ge=0, le=10_000),
     owner_user_id: UUID | None = None,
 ) -> WorkSearchFeedResponse:
@@ -266,7 +268,7 @@ async def search(
         raise HTTPException(422, "Search query must contain 3 to 60 characters.")
     try:
         return await service.search(
-            query, viewer, limit, f"id:{type_id}" if type_id else type_code, cursor, owner_user_id
+            query, viewer, limit, f"id:{type_id}" if type_id else f"group:{group_id}" if group_id else type_code, cursor, owner_user_id
         )
     except WorkSearchUnavailableError as error:
         raise HTTPException(

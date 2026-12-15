@@ -71,6 +71,10 @@ logger = logging.getLogger(__name__)
 RETIRED_WORK_TYPE_CODES = ("audio", "games", "interactive", "vr-ar")
 WORK_CATEGORY_FILTER = """(t.code = :type_code or 'id:' || cast(t.type_id as text) = :type_code or w.secondary_type_id = (
     select category.type_id from work_types category where category.code = :type_code or 'id:' || cast(category.type_id as text) = :type_code
+) or exists (
+    select 1 from work_types category
+    where 'group:' || cast(category.group_id as text) = :type_code
+      and category.type_id in (w.type_id, w.secondary_type_id)
 ))"""
 SECONDARY_CATEGORY_FIELDS = """w.secondary_type_id,
     secondary_type.name_en as secondary_type_name_en, secondary_type.name_ar as secondary_type_name_ar"""
