@@ -8315,3 +8315,67 @@ No frontend changes in this repository.
 ### Notes
 
 The EC2 estimate excludes traffic, variable service usage and tax. A single instance has no automatic host failover. A browser reload stops the current toast and polling. The server can finish the queued work after the tab closes.
+
+## 2026-12-15 - Automatic EC2 main API release retention
+
+### Request
+
+Keep the active EC2 API build and two previous working versions for rollback. Clean older builds after a successful start and health check.
+
+### Changes
+
+- Mark verified extracted packages as staged and record successful activation order after Uvicorn starts and the local main API returns a healthy response.
+- Preserve the active digest and the two most recently active distinct healthy alternatives. A failed start cannot evict a working build. A later healthy start may discard failed staged builds.
+- Limit removal to managed release directories. Skip links, mount points, unrelated names and unmarked old directories. Isolate cleanup failures from the server.
+- Leave Lambda artifacts, storage, databases, upload jobs and application behavior unchanged.
+
+### Repositories
+
+- `inkfig-main-system` owns the EC2 bootstrap and retention checks.
+
+### Files
+
+- `ec2-origin.yaml` installs the release marker, local readiness check and retention helper alongside the main API launcher.
+- `tests/test_ec2_retention.py` tests the embedded launcher and policy.
+- `EC2_MIGRATION.md`, `docs/agent/PROJECT_STATE.md`, `docs/agent/DECISIONS.md` and `docs/collaboration/tasks/INKFIG-EC2-RETENTION-066.md` explain operation and rollback.
+
+### API
+
+No API changes
+
+### Database
+
+No migration required
+
+### Permissions and scope
+
+- Runs under the existing inkfig service account on the EC2 API host. No additional IAM permissions or user privileges. Backend authorization is unchanged.
+
+### Frontend
+
+No frontend changes
+
+### Verification
+
+- [passed] python -m mypy src tests (148 source files)
+- [passed] python -m pytest -q (398 passed, 4 skipped)
+- [not run] Four opt-in database integration cases requiring separate test database configuration
+- [passed] sam validate, sam validate --lint --template-file ec2-origin.yaml, sam build, CloudFormation template validation and git diff --cached --check
+- [passed] Isolated synthetic cache test on the EC2 host as inkfig with five versions, a rollback, a failed staged build and a symlink
+- [passed] Lambda fallback and EC2 returned 200 on /health and /api/v1/feed?limit=1. Public main API health and feed and user API health returned 200 after restoring EC2.
+- [passed] Verified launcher hashes, successful active marker, service status, one 219 MiB release, zero production releases removed and 14 GiB available.
+
+### Deployment
+
+- Deployed directly through Systems Manager and CloudFormation. Used the Lambda API during the host update. Restored the EC2 mapping after verification. Existing instance retained and both stacks reached UPDATE_COMPLETE.
+- No migration, frontend deployment, configuration variables or additional service required.
+
+### Git
+
+- Branch: `feat/ec2-release-retention-1215` to `main`
+- Commit: `575d3dd`
+- Push: successful
+
+### Notes
+
+The cache speeds recovery. A rollback still requires selecting the desired package and compatible settings. Cleanup runs on healthy service starts. This change does not prune remote deployment packages.
