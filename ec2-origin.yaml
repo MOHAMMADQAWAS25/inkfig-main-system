@@ -115,9 +115,89 @@ Resources:
           python3.12 -m venv /opt/inkfig
           /opt/inkfig/bin/pip install uvicorn==0.35.0 boto3==1.40.18
           useradd --system --home /var/lib/inkfig --shell /sbin/nologin inkfig
+          cat > /opt/inkfig/retention.py <<'PY'
+          """Local cache policy for the single systemd-managed InkFig API."""
+          import json
+          import os
+          import re
+          import tempfile
+          import time
+          from http.client import HTTPConnection
+
+
+          def mark(release, order):
+              # Zero means extracted, but not yet known to have served a healthy API.
+              with tempfile.NamedTemporaryFile(dir=release, delete=False) as stamp:
+                  stamp.write(f"{release.name} {order}".encode("ascii"))
+              os.replace(stamp.name, release / ".inkfig-release")
+
+
+          def managed(path):
+              return (re.fullmatch("[0-9a-f]{64}", path.name) and not path.is_symlink()
+                      and path.is_dir() and not path.is_mount() and (path / "src/main.py").is_file())
+
+
+          def retain(active):
+              if not managed(active):
+                  raise ValueError("invalid active release")
+              previous = []
+              for path in active.parent.iterdir():
+                  if path == active or not managed(path):
+                      continue
+                  stamp = path / ".inkfig-release"
+                  if stamp.is_symlink() or not stamp.is_file():
+                      continue
+                  match = re.fullmatch(path.name + r" ([0-9]{1,20})", stamp.read_text("ascii"))
+                  if match:
+                      previous.append((int(match[1]), path))
+              previous.sort(reverse=True)
+              # The active release never competes for one of the two rollback slots.
+              mark(active, 1 + (previous[0][0] if previous else 0))
+              removed = 0
+              for index, (order, path) in enumerate(previous):
+                  if order and index < 2:
+                      continue
+                  # A partial deletion must never look like a reusable release.
+                  with tempfile.TemporaryDirectory(dir=active.parent) as tmp:
+                      path.rename(os.path.join(tmp, "obsolete"))
+                  removed += 1
+              print("InkFig retention", active.name, "removed", removed, flush=True)
+
+
+          def healthy():
+              connection = HTTPConnection("127.0.0.1", 8000, timeout=3)
+              try:
+                  connection.request("GET", "/health")
+                  response = connection.getresponse()
+                  if response.status != 200:
+                      return False
+                  data = json.load(response)
+                  return data.get("service") == "inkfig-main-system" and data.get("status") == "ok"
+              finally:
+                  connection.close()
+
+
+          def after_start(server, active):
+              # Never delay serving traffic or fail the API because cleanup failed.
+              try:
+                  for _ in range(60):
+                      if server.should_exit:
+                          return
+                      if server.started:
+                          if healthy() and not server.should_exit:
+                              retain(active)
+                              return
+                          break
+                      time.sleep(0.5)
+                  print("InkFig retention skipped: API not healthy", flush=True)
+              except Exception as exc:
+                  print("InkFig retention skipped:", type(exc).__name__, flush=True)
+          PY
           cat > /opt/inkfig/serve.py <<'PY'
           import base64, hashlib, os, pathlib, sys, urllib.request, zipfile
           import boto3, uvicorn
+          from threading import Thread
+          import retention
 
           # One release and one runtime configuration for both origins.
           meta = boto3.client('lambda').get_function(FunctionName='${ApiFunctionArn}')
@@ -126,6 +206,8 @@ Resources:
           digest = base64.b64decode(config['CodeSha256']).hex()
           root = pathlib.Path('/var/lib/inkfig')
           release = root / digest
+          if release.is_symlink():
+              raise RuntimeError('Invalid release directory')
           if not release.is_dir():
               import tempfile
               with tempfile.TemporaryDirectory(dir=root) as tmp:
@@ -138,16 +220,21 @@ Resources:
                       if hashlib.file_digest(source, 'sha256').hexdigest() != digest:
                           raise RuntimeError('Release checksum failed')
                   with zipfile.ZipFile(archive) as package:
-                      package.extractall(pathlib.Path(tmp) / 'app')
-                  (pathlib.Path(tmp) / 'app').rename(release)
+                      package.extractall(pathlib.Path(tmp) / digest)
+                  candidate = pathlib.Path(tmp) / digest
+                  retention.mark(candidate, 0)
+                  candidate.rename(release)
           os.environ.update(config['Environment']['Variables'])
           sys.path.insert(0, str(release))
           from src.main import app
           from starlette.middleware.gzip import GZipMiddleware
           app.add_middleware(GZipMiddleware, minimum_size=2048, compresslevel=4)
           print('InkFig release', digest, flush=True)
-          uvicorn.run(app, host='0.0.0.0', port=8000, access_log=False,
-                      proxy_headers=False, timeout_keep_alive=15, timeout_graceful_shutdown=30)
+          server = uvicorn.Server(uvicorn.Config(
+              app, host='0.0.0.0', port=8000, access_log=False, proxy_headers=False,
+              timeout_keep_alive=15, timeout_graceful_shutdown=30))
+          Thread(target=retention.after_start, args=(server, release), daemon=True).start()
+          server.run()
           PY
           cat > /etc/systemd/system/inkfig.service <<'UNIT'
           [Unit]

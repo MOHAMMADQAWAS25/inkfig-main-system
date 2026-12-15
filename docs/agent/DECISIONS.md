@@ -1,5 +1,7 @@
 # Main-system decisions
 
+2026-12-15 - [INKFIG-EC2-RETENTION-066](../collaboration/tasks/INKFIG-EC2-RETENTION-066.md). Use successful activation order for local rollback slots. Failed starts do not evict known-good releases. Only prune managed release directories on EC2.
+
 2026-12-15 - [INKFIG-ASYNC-MEDIA-SES-061](../collaboration/tasks/INKFIG-ASYNC-MEDIA-SES-061.md). Each queue permits two concurrent invocations. Publication has a 90 second timeout, 540 second visibility and DLQ after five deliveries. A 15 minute scheduled repair requeues stale jobs and repairs missing embeddings outside interactive searches.
 
 2026-12-15 - [INKFIG-ARTWORK-CATALOG-049](../collaboration/tasks/INKFIG-ARTWORK-CATALOG-049.md). Lock both tables in exclusive mode with NOWAIT inside the migration transaction. Retain old type rows and IDs. Never replay this reset after new assignments.
