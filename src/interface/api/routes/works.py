@@ -195,7 +195,7 @@ async def delete_type_group(
     except WorkTypeGroupNotFoundError as error:
         raise HTTPException(404, "Artwork category group not found.") from error
     except WorkTypeGroupNotEmptyError as error:
-        raise HTTPException(409, "Reassign the categories before deleting this group.") from error
+        raise HTTPException(409, "This group still contains active or archived categories and cannot be deleted.") from error
 
 
 @router.patch("/types/{type_id}", response_model=WorkTypeResponse)

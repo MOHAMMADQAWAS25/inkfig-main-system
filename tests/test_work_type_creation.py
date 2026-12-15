@@ -5,32 +5,38 @@ import pytest
 from fastapi.testclient import TestClient
 
 from src.entities.dto.works import CreateWorkTypeRequest, UpdateWorkTypeRequest, WorkTypeResponse, WorkTypeGroupResponse
-from src.entities.exceptions.works import WorkTypeGroupNotFoundError, WorkTypeGroupPermissionError
+from src.entities.exceptions.works import WorkTypeGroupNotEmptyError, WorkTypeGroupNotFoundError, WorkTypeGroupPermissionError
 from src.interface.dependencies.authentication import AuthenticatedPrincipal, get_optional_principal
 from src.interface.dependencies.works import get_work_service
 from src.main import create_app
-from src.entities.exceptions.works import WorkTypeGroupNotEmptyError
 
 
-@pytest.mark.parametrize(("permissions", "occupied", "status"), [
-    (("work_types.delete",), False, 403),
-    (("work_type_groups.manage",), True, 409),
-    (("work_type_groups.manage",), False, 204),
+@pytest.mark.parametrize(("permissions", "failure", "status"), [
+    (None, None, 401),
+    (("work_types.delete",), None, 403),
+    (("work_type_groups.manage",), WorkTypeGroupNotFoundError, 404),
+    (("work_type_groups.manage",), WorkTypeGroupNotEmptyError, 409),
+    (("work_type_groups.manage",), None, 204),
+    (("system.manage",), None, 204),
 ])
 def test_delete_category_group_requires_permission_and_an_empty_group(
-    permissions: tuple[str, ...], occupied: bool, status: int,
+    permissions: tuple[str, ...] | None, failure: type[Exception] | None, status: int,
 ) -> None:
     app = create_app()
     service = AsyncMock()
-    if occupied:
-        service.delete_type_group.side_effect = WorkTypeGroupNotEmptyError
+    service.delete_type_group.side_effect = failure
     app.dependency_overrides[get_work_service] = lambda: service
-    app.dependency_overrides[get_optional_principal] = lambda: AuthenticatedPrincipal(
+    app.dependency_overrides[get_optional_principal] = lambda: None if permissions is None else AuthenticatedPrincipal(
         uuid4(), "admin", frozenset(permissions),
     )
     group_id = uuid4()
-    assert TestClient(app).delete(f"/api/v1/works/types/groups/{group_id}").status_code == status
-    if status == 403:
+    response = TestClient(app).delete(f"/api/v1/works/types/groups/{group_id}")
+    assert response.status_code == status
+    if status == 204:
+        assert response.content == b""
+    if status == 409:
+        assert "archived" in response.json()["detail"]
+    if status in (401, 403):
         service.delete_type_group.assert_not_awaited()
     else:
         service.delete_type_group.assert_awaited_once_with(group_id)
