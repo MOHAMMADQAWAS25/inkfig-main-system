@@ -41,7 +41,8 @@ from src.interface.dependencies.authentication import (
     get_optional_user,
     require_permission,
 )
-from src.interface.dependencies.works import get_work_service
+from src.app.services.media_jobs import PublicationJobs
+from src.interface.dependencies.works import get_publication_jobs, get_work_service
 
 router = APIRouter(prefix="/works", tags=["works"])
 
@@ -273,13 +274,36 @@ async def prepare_upload(
         raise HTTPException(503, "Image storage is temporarily unavailable.") from e
 
 
+@router.get("/{work_id}/publication")
+async def publication_status(
+    work_id: UUID,
+    user: Annotated[UUID, Depends(require_permission("works.upload"))],
+    jobs: Annotated[PublicationJobs | None, Depends(get_publication_jobs)],
+) -> JSONResponse:
+    job = await jobs.store.status(work_id, user) if jobs else None
+    headers = {"Cache-Control": "private, no-store"}
+    if not job:
+        raise HTTPException(404, "Work not found.", headers=headers)
+    if job.state == "failed":
+        raise HTTPException(job.error_status or 503, job.error_detail, headers=headers)
+    return JSONResponse({"status": job.state}, headers=headers)
+
+
 @router.post("/{work_id}/publish", status_code=204, response_model=None)
 async def publish(
     work_id: UUID,
     service: Annotated[WorkService, Depends(get_work_service)],
     user: Annotated[UUID, Depends(require_permission("works.upload"))],
+    jobs: Annotated[PublicationJobs | None, Depends(get_publication_jobs)],
+    background: bool = False,
 ) -> Response | None:
     try:
+        if background and jobs:
+            job = await jobs.submit(work_id, user)
+            if job.state == "published":
+                return None
+            return JSONResponse({"status": job.state}, status_code=202,
+                                headers={"Cache-Control": "private, no-store"})
         state = await service.publish(work_id, user)
         if state == "pending_review":
             return JSONResponse({"status": state}, status_code=202, headers={"Cache-Control": "private, no-store"})

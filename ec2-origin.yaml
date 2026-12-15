@@ -1,0 +1,239 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: InkFig main API private EC2 origin and isolated HTTP gateway
+Parameters:
+  Vpc:
+    Type: AWS::EC2::VPC::Id
+  Subnet:
+    Type: AWS::EC2::Subnet::Id
+  Image:
+    Type: AWS::EC2::Image::Id
+  ApiFunctionArn:
+    Type: String
+  NotificationApi:
+    Type: String
+  ImageQueueArn:
+    Type: String
+  VideoQueueArn:
+    Type: String
+  WatermarkQueueArn:
+    Type: String
+Resources:
+  GatewayGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      VpcId: !Ref Vpc
+      GroupDescription: Private link from API Gateway
+  OriginGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      VpcId: !Ref Vpc
+      GroupDescription: Only the API Gateway link can reach Uvicorn
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 8000
+          ToPort: 8000
+          SourceSecurityGroupId: !Ref GatewayGroup
+  Link:
+    Type: AWS::ApiGatewayV2::VpcLink
+    Properties:
+      Name: !Ref AWS::StackName
+      SecurityGroupIds: [!Ref GatewayGroup]
+      SubnetIds: [!Ref Subnet]
+  Role:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ec2.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"
+      Policies:
+        - PolicyName: MainApi
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: lambda:GetFunction
+                Resource: !Ref ApiFunctionArn
+              - Effect: Allow
+                Action: sqs:SendMessage
+                Resource: [!Ref ImageQueueArn, !Ref VideoQueueArn, !Ref WatermarkQueueArn]
+              - Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Sub "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:inkfig/main/voyage-*"
+              - Effect: Allow
+                Action: rekognition:DetectModerationLabels
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: !Ref AWS::Region
+              - Effect: Allow
+                Action: execute-api:ManageConnections
+                Resource: !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${NotificationApi}/production/POST/@connections/*"
+  Profile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles: [!Ref Role]
+  Boot:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateData:
+        CreditSpecification:
+          CpuCredits: standard
+        MetadataOptions:
+          HttpTokens: required
+          HttpPutResponseHopLimit: 1
+  Origin:
+    Type: AWS::EC2::Instance
+    Properties:
+      InstanceType: t3.micro
+      LaunchTemplate:
+        LaunchTemplateId: !Ref Boot
+        Version: !GetAtt Boot.LatestVersionNumber
+      IamInstanceProfile: !Ref Profile
+      ImageId: !Ref Image
+      SubnetId: !Ref Subnet
+      SecurityGroupIds: [!Ref OriginGroup]
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs:
+            Encrypted: true
+            DeleteOnTermination: true
+            VolumeType: gp3
+            VolumeSize: 16
+      Tags:
+        - Key: Name
+          Value: !Ref AWS::StackName
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          set -eu
+          dnf -y install python3.12 python3.12-pip
+          python3.12 -m venv /opt/inkfig
+          /opt/inkfig/bin/pip install uvicorn==0.35.0 boto3==1.40.18
+          useradd --system --home /var/lib/inkfig --shell /sbin/nologin inkfig
+          cat > /opt/inkfig/serve.py <<'PY'
+          import base64, hashlib, os, pathlib, sys, urllib.request, zipfile
+          import boto3, uvicorn
+
+          # One release and one runtime configuration for both origins.
+          meta = boto3.client('lambda').get_function(FunctionName='${ApiFunctionArn}')
+          config = meta['Configuration']
+          assert config['Runtime'] == 'python3.12' and config['LastUpdateStatus'] == 'Successful'
+          digest = base64.b64decode(config['CodeSha256']).hex()
+          root = pathlib.Path('/var/lib/inkfig')
+          release = root / digest
+          if not release.is_dir():
+              import tempfile
+              with tempfile.TemporaryDirectory(dir=root) as tmp:
+                  archive = pathlib.Path(tmp) / 'release.zip'
+                  with urllib.request.urlopen(meta['Code']['Location'], timeout=60) as response:
+                      with archive.open('wb') as target:
+                          import shutil
+                          shutil.copyfileobj(response, target)
+                  with archive.open('rb') as source:
+                      if hashlib.file_digest(source, 'sha256').hexdigest() != digest:
+                          raise RuntimeError('Release checksum failed')
+                  with zipfile.ZipFile(archive) as package:
+                      package.extractall(pathlib.Path(tmp) / 'app')
+                  (pathlib.Path(tmp) / 'app').rename(release)
+          os.environ.update(config['Environment']['Variables'])
+          sys.path.insert(0, str(release))
+          from src.main import app
+          from starlette.middleware.gzip import GZipMiddleware
+          app.add_middleware(GZipMiddleware, minimum_size=2048, compresslevel=4)
+          print('InkFig release', digest, flush=True)
+          uvicorn.run(app, host='0.0.0.0', port=8000, access_log=False,
+                      proxy_headers=False, timeout_keep_alive=15, timeout_graceful_shutdown=30)
+          PY
+          cat > /etc/systemd/system/inkfig.service <<'UNIT'
+          [Unit]
+          After=network-online.target
+          Wants=network-online.target
+          [Service]
+          User=inkfig
+          StateDirectory=inkfig
+          WorkingDirectory=/var/lib/inkfig
+          ExecStart=/opt/inkfig/bin/python /opt/inkfig/serve.py
+          Environment=AWS_DEFAULT_REGION=${AWS::Region}
+          NoNewPrivileges=true
+          ProtectSystem=strict
+          ProtectHome=true
+          PrivateTmp=true
+          UMask=0077
+          Restart=always
+          RestartSec=15
+          TimeoutStopSec=35
+          [Install]
+          WantedBy=multi-user.target
+          UNIT
+          systemctl daemon-reload
+          systemctl enable --now inkfig
+  Registry:
+    Type: AWS::ServiceDiscovery::HttpNamespace
+    Properties:
+      Name: !Ref AWS::StackName
+  Service:
+    Type: AWS::ServiceDiscovery::Service
+    Properties:
+      Name: api
+      NamespaceId: !Ref Registry
+      Type: HTTP
+  Registration:
+    Type: AWS::ServiceDiscovery::Instance
+    Properties:
+      ServiceId: !GetAtt Service.Id
+      InstanceId: !Ref Origin
+      InstanceAttributes:
+        AWS_INSTANCE_IPV4: !GetAtt Origin.PrivateIp
+        AWS_INSTANCE_PORT: "8000"
+  Gateway:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      Name: !Ref AWS::StackName
+      ProtocolType: HTTP
+  Integration:
+    Type: AWS::ApiGatewayV2::Integration
+    DependsOn: Registration
+    Properties:
+      ApiId: !Ref Gateway
+      ConnectionId: !Ref Link
+      ConnectionType: VPC_LINK
+      IntegrationType: HTTP_PROXY
+      IntegrationMethod: ANY
+      IntegrationUri: !GetAtt Service.Arn
+      PayloadFormatVersion: "1.0"
+      TimeoutInMillis: 30000
+      RequestParameters:
+        "overwrite:path": "$request.path"
+  Route:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref Gateway
+      RouteKey: "$default"
+      Target: !Sub "integrations/${Integration}"
+  Feed:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref Gateway
+      RouteKey: "GET /api/v1/feed"
+      Target: !Sub "integrations/${Integration}"
+  Stage:
+    Type: AWS::ApiGatewayV2::Stage
+    DependsOn: [Route, Feed]
+    Properties:
+      ApiId: !Ref Gateway
+      StageName: "$default"
+      AutoDeploy: true
+      RouteSettings:
+        "GET /api/v1/feed":
+          ThrottlingBurstLimit: 40
+          ThrottlingRateLimit: 20
+Outputs:
+  GatewayId:
+    Value: !Ref Gateway
+  Server:
+    Value: !Ref Origin

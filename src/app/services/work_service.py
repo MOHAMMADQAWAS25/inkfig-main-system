@@ -86,6 +86,8 @@ class WorkService:
         thumbnail_renderer: Callable[[bytes], bytes] | None = None,
         duration_reader: Callable[[bytes, str], int] | None = None,
         private_exhibitions: bool = True,
+        background_index_repair: bool = False,
+        video_processing_seconds: int = 24,
         private_processor: WorkMediaProcessor | None = None,
     ) -> None:
         self._repository, self._storage, self._bucket = repository, storage, bucket
@@ -93,6 +95,8 @@ class WorkService:
         self._min_similarity = min_similarity
         self._media_processor = media_processor
         self._private_exhibitions = private_exhibitions
+        self._background_index_repair = background_index_repair
+        self._video_processing_seconds = video_processing_seconds
         self._private_processor = private_processor
         self._tag_service = tag_service
         self._personalized_feed = personalized_feed
@@ -628,7 +632,7 @@ class WorkService:
         release = True
         mime = "video/mp4" if path.endswith(".mp4") else "video/webm"
         try:
-            async with asyncio.timeout(24):
+            async with asyncio.timeout(self._video_processing_seconds):
                 original_storage = self._storage
                 if not path.startswith(R2_VIDEO_PREFIX):
                     if not await original_storage.photo_object_exists(path):
@@ -731,7 +735,8 @@ class WorkService:
         if self._embedding_provider is None:
             raise WorkSearchUnavailableError
         try:
-            await self._backfill_missing_embeddings()
+            if not self._background_index_repair:
+                await self.repair_missing_embeddings()
             embedding = await self._embedding_provider.embed_query(normalized)
         except Exception as error:
             raise WorkSearchUnavailableError from error
@@ -747,11 +752,11 @@ class WorkService:
         next_cursor = cursor + limit if len(items) > limit else None
         return WorkSearchFeedResponse(items=items[:limit], next_cursor=next_cursor)
 
-    async def _backfill_missing_embeddings(self) -> None:
+    async def repair_missing_embeddings(self) -> None:
         if self._embedding_provider is None:
             return
         provider = self._embedding_provider
-        # Bound the synchronous recovery work in a search request.
+        # Keep each repair batch bounded.
         keyed = await self._repository.pending_photo_indexes(1)
         for work_id, path in keyed:
             await self._index_keyed_photo(work_id, path)

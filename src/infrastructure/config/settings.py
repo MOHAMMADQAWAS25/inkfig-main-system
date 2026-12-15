@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     voyage_min_similarity: float = 0.20
     websocket_management_endpoint: str = ""
     watermark_queue_url: str = ""
+    image_queue_url: str = ""
+    video_queue_url: str = ""
+    media_job_kind: Literal["image", "video"] = "image"
 
     model_config = SettingsConfigDict(
         env_file=".env",

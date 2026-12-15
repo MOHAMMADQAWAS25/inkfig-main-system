@@ -3,9 +3,14 @@ Transform: AWS::Serverless-2016-10-31
 Description: InkFig Main System FastAPI Lambda
 
 Parameters:
+  TestedOriginApiId:
+    Type: String
+    Default: ""
+    Description: Optional tested HTTP gateway for the main EC2 API. Empty keeps Lambda.
+    AllowedPattern: "^[a-z0-9]*$"
   WatermarkConcurrency:
     Type: Number
-    Default: 5
+    Default: 2
     MinValue: 2
     MaxValue: 1000
     Description: Maximum concurrent exhibition renders from SQS.
@@ -70,6 +75,9 @@ Parameters:
   NotificationWebSocketApiId:
     Type: String
     Description: WebSocket API ID exported by inkfig-user-system.
+
+Conditions:
+  UseTestedOrigin: !Not [!Equals [!Ref TestedOriginApiId, ""]]
 
 Globals:
   Function:
@@ -173,6 +181,164 @@ Resources:
           Properties:
             Schedule: rate(15 minutes)
 
+  ImageDeadLetters:
+    Type: AWS::SQS::Queue
+    Properties:
+      SqsManagedSseEnabled: true
+      MessageRetentionPeriod: 1209600
+
+  ImageQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      SqsManagedSseEnabled: true
+      VisibilityTimeout: 540
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt ImageDeadLetters.Arn
+        maxReceiveCount: 5
+
+  ImageWorkerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/AWSXrayWriteOnlyAccess"
+      Policies:
+        - PolicyName: ProcessImage
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [sqs:ReceiveMessage, sqs:DeleteMessage, sqs:GetQueueAttributes]
+                Resource: !GetAtt ImageQueue.Arn
+              - Effect: Allow
+                Action: sqs:SendMessage
+                Resource:
+                  - !GetAtt WatermarkQueue.Arn
+                  - !GetAtt ImageQueue.Arn
+                  - !GetAtt VideoQueue.Arn
+              - Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Sub "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:inkfig/main/voyage-*"
+              - Effect: Allow
+                Action: rekognition:DetectModerationLabels
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: !Ref AWS::Region
+              - Effect: Allow
+                Action: execute-api:ManageConnections
+                Resource: !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${NotificationWebSocketApiId}/production/POST/@connections/*"
+
+  ImageWorker:
+    Type: AWS::Serverless::Function
+    Properties:
+      Role: !GetAtt ImageWorkerRole.Arn
+      CodeUri: .
+      Handler: src.interface.publication_worker.handler
+      Timeout: 90
+      MemorySize: 1024
+      Environment:
+        Variables:
+          MEDIA_JOB_KIND: image
+          WATERMARK_QUEUE_URL: !Ref WatermarkQueue
+          IMAGE_QUEUE_URL: !Ref ImageQueue
+          VIDEO_QUEUE_URL: !Ref VideoQueue
+      Events:
+        ImageJobs:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt ImageQueue.Arn
+            BatchSize: 1
+            ScalingConfig:
+              MaximumConcurrency: 2
+        RepairPublication:
+          Type: Schedule
+          Properties:
+            Schedule: rate(15 minutes)
+            RetryPolicy:
+              MaximumRetryAttempts: 0
+
+  VideoDeadLetters:
+    Type: AWS::SQS::Queue
+    Properties:
+      SqsManagedSseEnabled: true
+      MessageRetentionPeriod: 1209600
+
+  VideoQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      SqsManagedSseEnabled: true
+      VisibilityTimeout: 540
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt VideoDeadLetters.Arn
+        maxReceiveCount: 5
+
+  VideoWorkerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/AWSXrayWriteOnlyAccess"
+      Policies:
+        - PolicyName: ProcessVideo
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [sqs:ReceiveMessage, sqs:DeleteMessage, sqs:GetQueueAttributes]
+                Resource: !GetAtt VideoQueue.Arn
+              - Effect: Allow
+                Action: sqs:SendMessage
+                Resource:
+                  - !GetAtt WatermarkQueue.Arn
+              - Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Sub "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:inkfig/main/voyage-*"
+              - Effect: Allow
+                Action: rekognition:DetectModerationLabels
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: !Ref AWS::Region
+              - Effect: Allow
+                Action: execute-api:ManageConnections
+                Resource: !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${NotificationWebSocketApiId}/production/POST/@connections/*"
+
+  VideoWorker:
+    Type: AWS::Serverless::Function
+    Properties:
+      Role: !GetAtt VideoWorkerRole.Arn
+      CodeUri: .
+      Handler: src.interface.publication_worker.handler
+      Timeout: 90
+      MemorySize: 2048
+      Environment:
+        Variables:
+          MEDIA_JOB_KIND: video
+          WATERMARK_QUEUE_URL: !Ref WatermarkQueue
+      Events:
+        VideoJobs:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt VideoQueue.Arn
+            BatchSize: 1
+            ScalingConfig:
+              MaximumConcurrency: 2
+
   HttpApi:
     Type: AWS::Serverless::HttpApi
     Properties:
@@ -204,7 +370,7 @@ Resources:
     DependsOn:
       - HttpApiApiGatewayDefaultStage
     Properties:
-      ApiId: !Ref HttpApi
+      ApiId: !If [UseTestedOrigin, !Ref TestedOriginApiId, !Ref HttpApi]
       DomainName: !Ref ApiDomainName
       Stage: $default
 
@@ -217,6 +383,8 @@ Resources:
       Environment:
         Variables:
           WATERMARK_QUEUE_URL: !Ref WatermarkQueue
+          IMAGE_QUEUE_URL: !Ref ImageQueue
+          VIDEO_QUEUE_URL: !Ref VideoQueue
       Tags:
         Project: !Ref ProjectName
         Service: main-system
@@ -225,7 +393,10 @@ Resources:
         - Statement:
             - Effect: Allow
               Action: sqs:SendMessage
-              Resource: !GetAtt WatermarkQueue.Arn
+              Resource:
+                - !GetAtt WatermarkQueue.Arn
+                - !GetAtt ImageQueue.Arn
+                - !GetAtt VideoQueue.Arn
             - Effect: Allow
               Action:
                 - secretsmanager:GetSecretValue

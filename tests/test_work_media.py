@@ -161,6 +161,6 @@ async def test_publish_maps_small_image_to_422() -> None:
 
     service = RejectingService(FakeWorkRepository(), FakeWorkStorage(), "works")
     with pytest.raises(HTTPException) as error:
-        await publish(uuid4(), service, uuid4())
+        await publish(uuid4(), service, uuid4(), None)
     assert error.value.status_code == 422
     assert "200 pixels wide and 300 pixels tall" in error.value.detail

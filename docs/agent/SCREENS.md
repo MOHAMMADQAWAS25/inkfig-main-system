@@ -1,5 +1,7 @@
 # Screens supported by the main backend
 
+2026-12-15 - [INKFIG-ASYNC-MEDIA-SES-061](../collaboration/tasks/INKFIG-ASYNC-MEDIA-SES-061.md). The browser keeps showing upload progress and awaits a final decision. A queued response does not imply public visibility.
+
 2026-12-15 - [INKFIG-ARTWORK-CATALOG-049](../collaboration/tasks/INKFIG-ARTWORK-CATALOG-049.md). Active categories come from the API. Cached choices can persist for up to five minutes. No web bundle change.
 
 2026-12-15 - [INKFIG-STAFF-ARTWORK-EDITS-048](../collaboration/tasks/INKFIG-STAFF-ARTWORK-EDITS-048.md). Shared metadata editor on profiles and artwork details, exhibition gallery, leaderboard and review menus. No file replacement or moderation actions in the editor.

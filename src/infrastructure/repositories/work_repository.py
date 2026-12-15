@@ -363,7 +363,7 @@ class SqlAlchemyWorkRepository:
                 return None
             return await self._session.scalar(text("""
                 INSERT INTO public.video_publication_claims AS claim (work_id, token, expires_at)
-                VALUES (:id, :token, clock_timestamp() + interval '60 seconds')
+                VALUES (:id, :token, clock_timestamp() + interval '120 seconds')
                 ON CONFLICT (work_id) DO UPDATE
                 SET token = excluded.token, expires_at = excluded.expires_at
                 WHERE claim.expires_at <= clock_timestamp()
@@ -588,7 +588,7 @@ class SqlAlchemyWorkRepository:
                 return None
             return await self._session.scalar(text("""
                 INSERT INTO public.photo_processing_claims AS claim (work_id, stage, token, expires_at)
-                VALUES (:id, :stage, :token, clock_timestamp() + interval '60 seconds')
+                VALUES (:id, :stage, :token, clock_timestamp() + interval '120 seconds')
                 ON CONFLICT (work_id, stage) DO UPDATE
                 SET token = excluded.token, expires_at = excluded.expires_at
                 WHERE claim.expires_at <= clock_timestamp()

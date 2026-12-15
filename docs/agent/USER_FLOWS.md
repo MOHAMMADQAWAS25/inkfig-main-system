@@ -1,5 +1,7 @@
 # Main-system end-to-end flows
 
+2026-12-15 - [INKFIG-ASYNC-MEDIA-SES-061](../collaboration/tasks/INKFIG-ASYNC-MEDIA-SES-061.md). Apply migration 050 before the main SAM release. Check both worker mappings, DLQs, owner-only status, approval and upload privacy. See EC2_MIGRATION.md before any HTTP origin switch.
+
 2026-12-15 - [INKFIG-ARTWORK-CATALOG-049](../collaboration/tasks/INKFIG-ARTWORK-CATALOG-049.md). Existing artwork can be recategorized through the metadata editor. New uploads still require one or two active choices.
 
 2026-12-15 - [INKFIG-STAFF-ARTWORK-EDITS-048](../collaboration/tasks/INKFIG-STAFF-ARTWORK-EDITS-048.md). Open the three-dot menu and select Edit post. Staff may change title, description, types and links on published regular posts or pending and approved exhibition works within their permission scope.

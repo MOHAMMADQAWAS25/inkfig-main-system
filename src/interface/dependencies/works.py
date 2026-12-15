@@ -6,6 +6,9 @@ from src.app.services.related_artworks_service import RelatedArtworksService
 from src.infrastructure.repositories.related_artworks_repository import SqlAlchemyRelatedArtworksRepository
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.app.services.media_jobs import PublicationJobs
+from src.infrastructure.repositories.media_jobs import SqlJobStore
+from src.infrastructure.integrations.publication_queue import dispatch
 from src.app.services.personalized_feed import PersonalizedHomeFeed
 from src.app.services.work_service import WorkService
 from src.app.services.photo_content_screening import PhotoContentScreening
@@ -23,6 +26,15 @@ from src.infrastructure.integrations.work_video import prepare_video_embedding_c
 from src.infrastructure.repositories.personalized_feed_repository import SqlAlchemyPersonalizedFeedRepository
 from src.infrastructure.repositories.work_repository import SqlAlchemyWorkRepository
 from src.infrastructure.repositories.work_tag_repository import SqlAlchemyWorkTagRepository
+
+
+def get_publication_jobs(
+    session: Annotated[AsyncSession, Depends(get_database_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> PublicationJobs | None:
+    if settings.image_queue_url and settings.video_queue_url:
+        return PublicationJobs(SqlJobStore(session), dispatch)
+    return None
 
 
 def get_related_artworks_service(
@@ -68,6 +80,8 @@ def get_work_service(
         storage if isinstance(storage, R2VideoWorkStorage) else None,
         thumbnail_renderer=review_thumbnail,
         duration_reader=read_video_duration_ms,
+        background_index_repair=bool(settings.image_queue_url and settings.video_queue_url),
+        video_processing_seconds=70 if settings.media_job_kind == "video" else 24,
         private_exhibitions=settings.media_storage_mode == "r2",
         private_processor=ArtworkMediaProcessor(private, validate_work_image_dimensions),
     )

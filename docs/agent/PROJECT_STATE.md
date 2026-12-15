@@ -4,6 +4,8 @@ Start with [instructions](../../AGENTS.md) and [active handoff](../collaboration
 
 ## Latest operational checkpoint
 
+2026-12-15 - [INKFIG-ASYNC-MEDIA-SES-061](../collaboration/tasks/INKFIG-ASYNC-MEDIA-SES-061.md). Migration 050 adds private job state. Photo, video and watermark work use separate Lambda consumers. The main HTTP API supports a separate EC2 origin.
+
 2026-12-15 - [INKFIG-ARTWORK-CATALOG-049](../collaboration/tasks/INKFIG-ARTWORK-CATALOG-049.md). Migration 049 switches to 22 English/Arabic categories plus Other. Existing artworks start in Other with no secondary type.
 
 2026-12-15 - [INKFIG-STAFF-ARTWORK-EDITS-048](../collaboration/tasks/INKFIG-STAFF-ARTWORK-EDITS-048.md). Main migration 048 grants two metadata permissions. Refresh existing sessions to expose the staff edit controls.

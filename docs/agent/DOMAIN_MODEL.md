@@ -1,5 +1,7 @@
 # Main domain model
 
+2026-12-15 - [INKFIG-ASYNC-MEDIA-SES-061](../collaboration/tasks/INKFIG-ASYNC-MEDIA-SES-061.md). inkfig_internal.media_jobs has one row per work. A new job UUID fences failed retries. Authorization and work restrictions are rechecked on consumption. Queue messages contain UUIDs only.
+
 2026-12-15 - [INKFIG-ARTWORK-CATALOG-049](../collaboration/tasks/INKFIG-ARTWORK-CATALOG-049.md). Migration 049 resets both category fields across all works, including unpublished entries. It does not change automatic tags or embeddings.
 
 2026-12-15 - [INKFIG-STAFF-ARTWORK-EDITS-048](../collaboration/tasks/INKFIG-STAFF-ARTWORK-EDITS-048.md). works.edit_any grants Admin and System Administrator public editing. exhibition_works.edit_any also grants Supervisor exhibition editing. Existing exhibition_works.edit still governs owners.
