@@ -1,5 +1,7 @@
 # Main-system end-to-end flows
 
+2026-12-16 - [INKFIG-WEB-DETECTION-086](../collaboration/tasks/INKFIG-WEB-DETECTION-086.md). With opt-in enabled, image publication queues a private web check. A scheduled retry can finish later. Only pending Review Submissions shows Found online. Open details for up to five full or partial external matches. No fetching previews, automatic decisions or polling. Reopen the queue to see completed checks.
+
 2026-12-15 - [INKFIG-RESTRICTIONS-070](../collaboration/tasks/INKFIG-RESTRICTIONS-070.md). Participation-only stops new submissions and resubmissions. Full additionally hides work across the affected exhibitions, suspends voting, review and withdrawal actions, and preserves media. Overlaps keep the stronger effect. Suspended pending submissions at close expire in history. Frozen positions remain stable when entries are subsequently hidden.
 
 2026-12-15 - [INKFIG-ASYNC-MEDIA-SES-061](../collaboration/tasks/INKFIG-ASYNC-MEDIA-SES-061.md). Apply migration 050 before the main SAM release. Check both worker mappings, DLQs, owner-only status, approval and upload privacy. See EC2_MIGRATION.md before any HTTP origin switch.

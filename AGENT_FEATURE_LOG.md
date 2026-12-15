@@ -8819,3 +8819,69 @@ Direct AWS main API release, EC2 and Lambda digest `abe87202c04b2c41`. Restored 
 ### Notes
 
 All 46 visible works had primary code other during verification. Migration 049 previously reset the catalog. Other groups can legitimately be empty. Preserve assignments until reviewed. The initial package preflight stopped before upload on inconsistent line-ending comparisons. Verified the full ZIP with byte comparisons for binaries and normalized line endings for text.
+
+## 2026-12-16 - Optional Google Web Detection for exhibition photo review
+
+### Request
+
+Give reviewers evidence of web matches for new exhibition photos. Keep the feature separate from video and internal duplicate detection.
+
+### Changes
+
+- Queue checks atomically with eligible submissions when enabled. Read the private original after publication, strip metadata and send a bounded JPEG. Retry failures through the existing recovery schedule.
+- Return up to five external full or partial matches. Ignore visual similarity alone. No automatic decisions. Preserve AWS moderation, original storage and the internal 80% whole-work duplicate threshold.
+
+### Repositories
+
+- `inkfig-main-system` stores checks and integrates Google Vision through ImageWorker.
+- `inkfig-user-FE` displays the advisory matches.
+
+### Files
+
+- `migrations/20261216_056_exhibition_web_checks.sql`, `template.yaml`, `EC2_MIGRATION.md` add the internal table, flag, parameter access and deployment instructions.
+- `src/app/services/{media_jobs,web_checks}.py`, `src/interface/publication_worker.py`, `src/infrastructure/integrations/google_vision.py` handle publication, web lookup and retries.
+- `src/infrastructure/repositories/{web_checks,work_repository,exhibition_repository}.py`, `src/entities/dto/exhibitions.py`, `src/infrastructure/config/settings.py` and `src/interface/dependencies/{works,exhibitions}.py` connect the opt-in query and queue.
+- `src/features/exhibitions/{MyExhibitionSubmissionsPage.tsx,exhibitionApi.ts,WebMatch.tsx,webMatch.css}` and `src/i18n/resources.ts` add bilingual review states and safe external links.
+- `tests/test_web_checks.py`, `tests/exhibitions.test.tsx` cover data handling and reviewer visibility. Updated agent memory and task 086.
+
+### API
+
+- `GET /api/v1/exhibitions/{exhibition_id}/submissions?scope=manage` optionally returns web_check with status and sources for pending images. Existing request parameters, pagination, authentication and errors remain unchanged. Unavailable checks are distinct from empty results.
+
+### Database
+
+- Migration: `20261216_056_exhibition_web_checks.sql`
+- Internal work_id primary key references works with cascade. Default pending, empty source array, zero attempts and due now. Checked status, source shape and three-attempt bound. Partial due index. No client grants or backfill. Disable the flag and keep the table on rollback.
+
+### Permissions and scope
+
+- Backend validates `exhibitions.manage` for authorized supervisors, admins and system administrators across exhibitions. No results for public, personal or history views. Only the image worker received an explicit grant for the named SSM parameter.
+
+### Frontend
+
+- Pending review rows open details with match type and external links. English and Arabic support waiting, retry, no-match and unavailable states. No background polling or external image requests.
+
+### Verification
+
+- [passed] python -m pytest -q — 438 passed, 5 skipped. Eight targeted tests passed again after correcting a fixture annotation.
+- [passed] python -m mypy src tests — 155 files after fixture fix.
+- [passed] sam validate, sam build and sam package.
+- [passed] npm.cmd run build after correcting a translation comma. npm.cmd test -- --maxWorkers=3 — 126 Node and 698 Vitest tests.
+- [passed] Database SQL checks with nonexistent IDs, API health, exhibition listing, unauthenticated reviewer guard, EC2 release digest, English and Arabic homepage and bundle.
+- [failed] Google Web Detection with synthetic image from PC and AWS — HTTP 403 ACCESS_DENIED.
+- [not run] Live student image submission — scanning disabled until Google access is confirmed.
+
+### Deployment
+
+- Applied 056 before direct AWS release. Retried CloudFormation with SAM transform capability. Verified Lambda and EC2 and restored EC2 as primary. Deployed web via Wrangler version c8a04b04-aa08-414b-a6e8-cb941118e90c.
+- Encrypted credential saved. GoogleWebDetection remains false. Verify access first, enable the flag on the main stack and refresh the EC2 process to inherit GOOGLE_WEB_DETECTION.
+
+### Git
+
+- Branch: `feat/web-detection-086` to `main`
+- Commit: main backend `8e29e3e`, frontend `571b5c5`
+- Push: successful
+
+### Notes
+
+A web match can be the artist's own publication. No existing media was scanned. No service setting or billing cause was confirmed for Google's refusal.
