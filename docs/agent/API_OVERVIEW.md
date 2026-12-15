@@ -1,5 +1,7 @@
 # Main API overview
 
+2026-12-15 - [INKFIG-GALLERY-073](../collaboration/tasks/INKFIG-GALLERY-073.md). GET /api/v1/works/most-liked returns up to six public photo previews, including signed watermarked exhibition sizes, with private, no-store headers. GET /api/v1/exhibitions?period=featured pages current and upcoming events, falling back to the latest event by end time only when the schedule is empty.
+
 2026-12-15 - [INKFIG-RESTRICTIONS-070](../collaboration/tasks/INKFIG-RESTRICTIONS-070.md). Shared contracts follow.
 
 - GET and PUT /api/v1/admin/users/{user_id}/restrictions read or change publishing and all-exhibition restrictions. PATCH /api/v1/admin/users/{user_id}/status controls suspension. PUT /api/v1/reports/reporters/{user_id}/restriction controls reporting.

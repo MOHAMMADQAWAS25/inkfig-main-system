@@ -244,6 +244,14 @@ class SqlAlchemyExhibitionRepository:
         condition = {"upcoming": "event_at > now()", "current": f"event_at <= now() and {end} > now()", "past": f"{end} <= now()"}.get(
             period, "true"
         )
+        if period == "featured":
+            # Apply the homepage fallback before paging. A longer event may end
+            # more recently than an event which started later.
+            condition = f"""case when exists (select 1 from exhibitions where {end} > now())
+                then {end} > now()
+                else exhibition_id = (select exhibition_id from exhibitions
+                    order by {end} desc, event_at desc, exhibition_id desc limit 1)
+                end"""
         order = "asc" if period in ("upcoming", "current") else "desc"
         rows = (
             (

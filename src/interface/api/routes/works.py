@@ -185,7 +185,9 @@ async def feed(
 @router.get("/most-liked", response_model=list[GalleryWallWork])
 async def most_liked(
     service: Annotated[WorkService, Depends(get_work_service)],
+    response: Response,
 ) -> list[GalleryWallWork]:
+    response.headers["Cache-Control"] = "private, no-store"
     return await service.gallery_wall()
 
 

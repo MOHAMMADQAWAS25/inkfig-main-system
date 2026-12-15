@@ -4,11 +4,48 @@ from unittest.mock import AsyncMock, MagicMock
 from uuid import UUID
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.infrastructure.integrations.r2_video_storage import R2VideoWorkStorage
 from src.infrastructure.integrations.supabase_storage import SupabaseWorkStorage
 from src.infrastructure.repositories.exhibition_repository import SqlAlchemyExhibitionRepository
+from src.infrastructure.repositories.work_repository import SqlAlchemyWorkRepository
+from src.interface.dependencies.works import get_work_service
+from src.main import create_app
+
+
+def test_gallery_wall_response_is_not_cached_or_routed_as_a_work_id() -> None:
+    app = create_app()
+    service = AsyncMock()
+    service.gallery_wall.return_value = []
+    app.dependency_overrides[get_work_service] = lambda: service
+    response = TestClient(app).get("/api/v1/works/most-liked")
+    assert response.status_code == 200 and response.json() == []
+    assert "no-store" in response.headers["cache-control"]
+    service.gallery_wall.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+async def test_gallery_wall_only_returns_small_public_and_marked_sizes() -> None:
+    session = MagicMock(spec=AsyncSession)
+    storage = MagicMock(spec=R2VideoWorkStorage)
+    storage.exhibition_media_url.side_effect = lambda key: "/signed/" + key
+    result = MagicMock()
+    session.execute = AsyncMock(return_value=result)
+    result.mappings.return_value = [
+        dict(work_id=UUID(int=i), storage_path="original.jpg", title="Work",
+                     artist_name="Artist", like_count=10-i, delivery_prefix=prefix,
+                     media={"width": 960, "height": 800, "sizes": [
+                         {"w": 960, "url": "/large"}, {"w": 236, "url": "/small"}]})
+        for i, prefix in enumerate(("__regular__", "marked/previews", "", "unavailable"))
+    ]
+    items = await SqlAlchemyWorkRepository(session, storage).list_gallery_wall(6)
+    assert session.execute.call_args.args[1] == {"limit": 6, "watermarks_available": True}
+    assert len(items) == 2
+    assert [s.url for s in items[0].sizes] == ["/small"]
+    assert items[1].sizes and all(s.url.startswith("/signed/marked/previews/") and s.w <= 640
+                                  for s in items[1].sizes)
 
 
 @pytest.mark.asyncio

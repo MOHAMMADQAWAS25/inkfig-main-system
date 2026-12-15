@@ -39,7 +39,7 @@ def test_end_requires_timezone_and_defaults_legacy_payloads_to_24_hours() -> Non
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("period", ["current", "upcoming", "past"])
+@pytest.mark.parametrize("period", ["current", "upcoming", "past", "featured"])
 async def test_period_filters_apply_before_pagination_with_disjoint_boundaries(period: str) -> None:
     session = MagicMock(spec=AsyncSession)
     session.scalar.return_value = False
@@ -54,6 +54,11 @@ async def test_period_filters_apply_before_pagination_with_disjoint_boundaries(p
         assert "event_at <= now() and coalesce(event_ends_at,event_at + interval '24 hours') > now()" in query
     elif period == "past":
         assert "coalesce(event_ends_at,event_at + interval '24 hours') <= now()" in query
+    elif period == "featured":
+        end = "coalesce(event_ends_at,event_at + interval '24 hours')"
+        assert f"exists (select 1 from exhibitions where {end} > now())" in query
+        assert f"then {end} > now()" in query
+        assert f"order by {end} desc, event_at desc, exhibition_id desc limit 1" in query
     else:
         assert "where event_at > now()" in query
     assert "limit :limit offset :cursor" in query
@@ -68,6 +73,8 @@ def test_current_period_api_contract_and_migration() -> None:
     response = TestClient(app).get("/api/v1/exhibitions?period=current&cursor=20")
     assert response.status_code == 200
     service.list.assert_awaited_once_with(20, 20, "current")
+    assert TestClient(app).get("/api/v1/exhibitions?period=featured").status_code == 200
+    service.list.assert_awaited_with(20, 0, "featured")
     assert TestClient(app).get("/api/v1/exhibitions?period=invalid").status_code == 422
     sql = (Path(__file__).resolve().parents[1] / "migrations/20261020_017_exhibition_end_time.sql").read_text()
     assert "event_ends_at > event_at" in sql

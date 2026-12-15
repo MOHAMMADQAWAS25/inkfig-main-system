@@ -866,7 +866,7 @@ class SqlAlchemyWorkRepository:
         })).mappings()
         works: list[GalleryWallWork] = []
         for row in rows:
-            media = delivery_media(self._storage, row.storage_path, row.delivery_prefix, row.media)["media"]
+            media = delivery_media(self._storage, row["storage_path"], row["delivery_prefix"], row["media"])["media"]
             if not media:
                 continue
             sizes = sorted(
