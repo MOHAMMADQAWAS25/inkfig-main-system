@@ -15,6 +15,7 @@ from src.infrastructure.repositories.exhibition_repository import SqlAlchemyExhi
 @pytest.mark.parametrize("prefix, widths", [("marked/previews", [236, 360]), ("marked", []), ("", [])])
 async def test_only_existing_marked_previews_are_listed(prefix: str, widths: list[int]) -> None:
     session = MagicMock(spec=AsyncSession)
+    session.scalar.return_value = False
     storage = MagicMock(spec=R2VideoWorkStorage)
     storage.exhibition_media_url.side_effect = lambda key: "/signed/" + key
     storage.profile_avatar_url.return_value = None
@@ -46,6 +47,7 @@ async def test_only_existing_marked_previews_are_listed(prefix: str, widths: lis
 def test_banner_variant_sql_is_opt_in_for_supabase() -> None:
     banners = SupabaseWorkStorage("https://example.test", "unused", "exhibition-banners")
     session = MagicMock(spec=AsyncSession)
+    session.scalar.return_value = False
     assert SqlAlchemyExhibitionRepository(session, banners, banners)._banner_columns() == ""
     repo = SqlAlchemyExhibitionRepository(session, banners, banners, banner_variants=True)
     assert "exhibition-banners" in repo._banner_columns()

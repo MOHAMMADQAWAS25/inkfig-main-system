@@ -57,7 +57,7 @@ class SqlAlchemyExhibitionRatingRepository:
               and s.status='approved' and e.event_at<=now()
               and exists(select 1 from inkfig_internal.visible_works v where v.work_id=w.work_id)
               and owner.account_status='active' and owner.is_active=true
-              and not exists(select 1 from exhibition_blocks b
+              and not exists(select 1 from full_exhibition_blocks b
                              where b.exhibition_id=s.exhibition_id and b.user_id=s.user_id)"""),
             {"exhibition": exhibition_id, "work": work_id, "viewer": actor})
         if data is None:

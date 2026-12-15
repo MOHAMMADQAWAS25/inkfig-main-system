@@ -195,7 +195,10 @@ def test_relational_rating_uniqueness_counts_visibility_window_and_cascades() ->
                 "create table exhibitions(exhibition_id text primary key,creator_user_id text,event_at text,event_ends_at text)",
                 "create table works(work_id text primary key,owner_user_id text,status text)",
                 "create table exhibition_submissions(exhibition_id text,work_id text,user_id text,status text,unique(exhibition_id,work_id))",
-                "create table exhibition_blocks(exhibition_id text,user_id text)",
+                 "attach database ':memory:' as inkfig_internal",
+                "create table inkfig_internal.final_boards(exhibition_id text)",
+                "create table inkfig_internal.final_scores(exhibition_id text,work_id text,created_at text,type_id text,secondary_type_id text,average real,vote_count int,leaderboard_score real)",
+                "create table full_exhibition_blocks(exhibition_id text,user_id text)",
                 "create table user_roles(user_id text,role_code text)",
                 "create table role_permissions(role_code text,permission_code text)",
             ]: db.execute(text(statement))
@@ -233,8 +236,8 @@ def test_relational_rating_uniqueness_counts_visibility_window_and_cascades() ->
             assert summary() == {"average":5.0,"vote_count":1,"leaderboard_score":3.75}
             db.execute(text("update user_accounts set account_status='active' where user_id='two'"))
             assert summary()["vote_count"] == 2
-            db.execute(text("insert into exhibition_blocks values('event','two')")); assert summary()["vote_count"] == 1
-            db.execute(text("delete from exhibition_blocks"))
+            db.execute(text("insert into full_exhibition_blocks values('event','two')")); assert summary()["vote_count"] == 1
+            db.execute(text("delete from full_exhibition_blocks"))
             denial = rating_denial_sql().replace("cast(:viewer as uuid)",":viewer").replace("statement_timestamp()",":now")
             def reason(viewer: str | None, now: str = "2026-11-01T11:00:00") -> str | None:
                 return cast(str | None,db.scalar(text(f"select {denial} from exhibition_submissions s join exhibitions e on e.exhibition_id=s.exhibition_id join works w on w.work_id=s.work_id join user_accounts owner on owner.user_id=w.owner_user_id"),{"viewer":viewer,"now":now}))
@@ -246,8 +249,8 @@ def test_relational_rating_uniqueness_counts_visibility_window_and_cascades() ->
             db.execute(text("update user_accounts set email_verified_at='verified' where user_id='one'"))
             db.execute(text("update user_accounts set account_status='admin_suspended' where user_id='one'")); assert reason("one") == "restricted"
             db.execute(text("update user_accounts set account_status='active' where user_id='one'"))
-            db.execute(text("insert into exhibition_blocks values('event','one')")); assert reason("one") == "restricted"
-            db.execute(text("delete from exhibition_blocks"))
+            db.execute(text("insert into full_exhibition_blocks values('event','one')")); assert reason("one") == "restricted"
+            db.execute(text("delete from full_exhibition_blocks"))
             db.execute(text("update exhibition_submissions set status='pending'")); assert reason("one") == "restricted"
             db.execute(text("update exhibition_submissions set status='approved'"))
             db.execute(text("delete from exhibition_ratings where user_id='one'")); assert summary()["vote_count"] == 1

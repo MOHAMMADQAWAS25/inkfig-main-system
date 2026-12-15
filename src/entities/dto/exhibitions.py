@@ -106,6 +106,8 @@ class ReviewInput(BaseModel):
 
 
 class BlockInput(BaseModel):
+    duration_hours: Literal[1, 24, 168, 720] | None = None
+    level: Literal["full", "participation"] = "full"
     reason: str = Field(min_length=3, max_length=255)
 
     @field_validator("reason")
@@ -149,7 +151,18 @@ class SubmissionAttempt(BaseModel):
     next_submission_id: UUID | None
 
 
+class ParticipantRestriction(BaseModel):
+    expires_at: datetime | None = None
+    scope: Literal["single", "participation"]
+    level: Literal["full", "participation"]
+    reason: str | None
+    actor: str | None
+    created_at: datetime | None
+
+
 class Submission(BaseModel):
+    restrictions: list[ParticipantRestriction] | None = Field(default=None, exclude_if=lambda value: value is None)
+    suspended: bool = Field(default=False, exclude_if=lambda value: not value)
     attempt_number: int = Field(default=1, exclude_if=lambda value: value == 1)
     resubmitted_from_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     next_submission_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)

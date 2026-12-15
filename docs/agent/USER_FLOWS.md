@@ -1,5 +1,7 @@
 # Main-system end-to-end flows
 
+2026-12-15 - [INKFIG-RESTRICTIONS-070](../collaboration/tasks/INKFIG-RESTRICTIONS-070.md). Participation-only stops new submissions and resubmissions. Full additionally hides work across the affected exhibitions, suspends voting, review and withdrawal actions, and preserves media. Overlaps keep the stronger effect. Suspended pending submissions at close expire in history. Frozen positions remain stable when entries are subsequently hidden.
+
 2026-12-15 - [INKFIG-ASYNC-MEDIA-SES-061](../collaboration/tasks/INKFIG-ASYNC-MEDIA-SES-061.md). Apply migration 050 before the main SAM release. Check both worker mappings, DLQs, owner-only status, approval and upload privacy. See EC2_MIGRATION.md before any HTTP origin switch.
 
 2026-12-15 - [INKFIG-ARTWORK-CATALOG-049](../collaboration/tasks/INKFIG-ARTWORK-CATALOG-049.md). Existing artwork can be recategorized through the metadata editor. New uploads still require one or two active choices.

@@ -24,7 +24,7 @@ def fixture(status: str = "pending") -> tuple[SqlAlchemyExhibitionRepository, As
     owner = uuid4()
     result.mappings.return_value.first.return_value = {"user_id": owner, "status": status, "rejection_reason": None, "withdrawal_status": None, "withdrawal_requested_at": datetime.now(UTC)}
     session.execute.return_value = result
-    session.scalar.return_value = datetime.now(UTC)
+    session.scalar.side_effect = lambda statement, *_: False if "full_exhibition_blocks" in str(statement) else datetime.now(UTC)
     repo = SqlAlchemyExhibitionRepository(cast(AsyncSession, session), MagicMock(), MagicMock())
     return repo, session, owner
 

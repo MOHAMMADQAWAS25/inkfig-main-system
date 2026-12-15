@@ -74,3 +74,7 @@ Supply values securely per environment. The following are names only. Reconcile 
 ## File storage and exhibition media (manual 043)
 
 Preserve MEDIA_STORAGE_MODE on both APIs, watermark worker and avatar cleanup. Keep R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_MEDIA_BASE_URL, CLOUDFLARE_ZONE_ID and CF_MEDIA_PURGE_TOKEN in backend configuration. Retain legacy Supabase settings for rollback. Allow outbound R2 and Cloudflare zone cache purge calls. Preserve server clock, no-store private responses, 60/300 second URLs and durable private prefixes. Use [the storage runbook](docs/PRIVATE_MEDIA.md) independently of compute migration. The mode helper targets two Lambda stacks. Adapt it before EC2 cutover so both processes and workers receive the same verified setting. Never run the transfer at startup.
+
+## Timed restrictions, 2026-12-15
+
+The user SAM stack runs the restriction expiry Lambda every minute using EventBridge Scheduler. Each pass handles up to 100 due events and 10 account email retries. Database deadlines govern restricted actions. Sign-in can restore a due admin suspension. Delivery can follow the deadline. Keep a single schedule and no timer in the main API or browser. Apply user 032 and main 052 and 053 before switching traffic. Both the EC2 service and Lambda fallback require the same visibility views and frozen boards. Check a past leaderboard after each switch. Keep the user schedule and the database records through any main host rollback. No new EC2 permissions or environment variables are needed.

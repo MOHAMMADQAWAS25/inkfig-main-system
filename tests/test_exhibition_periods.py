@@ -42,6 +42,7 @@ def test_end_requires_timezone_and_defaults_legacy_payloads_to_24_hours() -> Non
 @pytest.mark.parametrize("period", ["current", "upcoming", "past"])
 async def test_period_filters_apply_before_pagination_with_disjoint_boundaries(period: str) -> None:
     session = MagicMock(spec=AsyncSession)
+    session.scalar.return_value = False
     result = MagicMock()
     result.mappings.return_value.all.return_value = []
     session.execute = AsyncMock(return_value=result)
@@ -78,6 +79,7 @@ def test_current_period_api_contract_and_migration() -> None:
 async def test_save_persists_the_explicit_end_date() -> None:
     data = ExhibitionInput(**schedule(), event_ends_at=datetime(2026, 10, 24, tzinfo=UTC))  # type: ignore[arg-type]
     session = MagicMock(spec=AsyncSession)
+    session.scalar.return_value = False
     result = MagicMock()
     row = {**data.model_dump(), "exhibition_id": uuid4(), "creator_user_id": uuid4(), "created_at": data.event_at, "banner_path": None}
     result.mappings.return_value.first.return_value = row

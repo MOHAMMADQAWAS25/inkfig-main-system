@@ -14,7 +14,7 @@ def work_exhibitions_sql(work_id: str) -> str:
         from exhibition_submissions es
         join exhibitions e on e.exhibition_id=es.exhibition_id
         where es.work_id={work_id} and es.status='approved' and e.event_at<=now()
-          and not exists(select 1 from exhibition_blocks eb
+          and not exists(select 1 from full_exhibition_blocks eb
                          where eb.exhibition_id=es.exhibition_id and eb.user_id=es.user_id)
     ), '[]'::jsonb)"""
 
@@ -25,5 +25,5 @@ def has_work_exhibition_sql(work_id: str) -> str:
     return f"""exists(select 1 from exhibition_submissions es
         join exhibitions e on e.exhibition_id=es.exhibition_id
         where es.work_id={work_id} and es.status='approved' and e.event_at<=now()
-          and not exists(select 1 from exhibition_blocks eb
+          and not exists(select 1 from full_exhibition_blocks eb
                          where eb.exhibition_id=es.exhibition_id and eb.user_id=es.user_id))"""

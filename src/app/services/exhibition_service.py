@@ -166,7 +166,7 @@ class ExhibitionService:
             raise ExhibitionError(422, "Select a current submission status.")
         if scope == "my_history" and status not in (
             None, "submission_approved", "submission_rejected", "withdrawal_approved",
-            "withdrawal_rejected", "work_removed",
+            "withdrawal_rejected", "work_removed", "expired",
         ):
             raise ExhibitionError(422, "Select a submission decision.")
         await self.repository.get(exhibition_id)
@@ -201,12 +201,13 @@ class ExhibitionService:
         )
 
     async def block(
-        self, actor: UUID | None, exhibition_id: UUID, user_id: UUID, reason: str | None
+        self, actor: UUID | None, exhibition_id: UUID, user_id: UUID, reason: str | None, level: str = "full",
+        duration_hours: int | None = None,
     ) -> None:
         manager = await self.authorize(actor, "exhibitions.manage")
         if manager == user_id:
             raise ExhibitionError(409, "You cannot block yourself.")
-        await self.repository.block(exhibition_id, user_id, manager, reason)
+        await self.repository.block(exhibition_id, user_id, manager, reason, level, duration_hours)
 
     async def withdraw(
         self,

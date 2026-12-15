@@ -62,7 +62,8 @@ async def eligible_exhibitions(
     service: Service,
     actor: Actor,
     limit: int = Query(20, ge=1, le=50),
-    cursor: int = Query(0, ge=0, le=100000),    exhibition_id: UUID | None = None,
+    cursor: int = Query(0, ge=0, le=100000),
+    exhibition_id: UUID | None = None,
 ) -> ExhibitionPage:
     return await service.eligible(actor, limit, cursor, exhibition_id)
 
@@ -123,7 +124,7 @@ async def submissions(
     scope: Literal["public", "mine", "current", "my_history", "manage", "history", "withdrawals"] = "public",
     status: Literal["pending", "approved", "rejected", "removed", "withdrawal_pending", "submission_approved",
                     "submission_rejected", "withdrawal_approved", "withdrawal_rejected",
-                    "work_removed"] | None = None,
+                    "work_removed","expired"] | None = None,
     limit: int = Query(20, ge=1, le=50),
     cursor: int = Query(0, ge=0, le=100000),
 ) -> SubmissionPage:
@@ -212,7 +213,7 @@ async def remove_work(
 async def block(
     exhibition_id: UUID, user_id: UUID, data: BlockInput, service: Service, actor: Actor
 ) -> None:
-    await service.block(actor, exhibition_id, user_id, data.reason)
+    await service.block(actor, exhibition_id, user_id, data.reason, data.level, data.duration_hours)
 
 
 @router.post("/{exhibition_id}/submissions/{submission_id}/withdrawal", status_code=204)

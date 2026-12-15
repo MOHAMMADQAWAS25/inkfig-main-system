@@ -8,6 +8,7 @@ from src.entities.dto.exhibitions import Exhibition
 
 
 class LeaderboardItem(BaseModel):
+    unavailable: bool = False
     rank: int
     work_id: UUID
     title: str

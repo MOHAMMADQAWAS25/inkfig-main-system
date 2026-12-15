@@ -1,5 +1,7 @@
 # Main-system decisions
 
+2026-12-15 - [INKFIG-RESTRICTIONS-070](../collaboration/tasks/INKFIG-RESTRICTIONS-070.md). The user SAM stack runs the restriction expiry Lambda every minute using EventBridge Scheduler. Each pass handles up to 100 due events and 10 account email retries. Database deadlines govern restricted actions. Sign-in can restore a due admin suspension. Delivery can follow the deadline. Keep a single schedule and no timer in the main API or browser.
+
 2026-12-15 - [INKFIG-EC2-RETENTION-066](../collaboration/tasks/INKFIG-EC2-RETENTION-066.md). Use successful activation order for local rollback slots. Failed starts do not evict known-good releases. Only prune managed release directories on EC2.
 
 2026-12-15 - [INKFIG-ASYNC-MEDIA-SES-061](../collaboration/tasks/INKFIG-ASYNC-MEDIA-SES-061.md). Each queue permits two concurrent invocations. Publication has a 90 second timeout, 540 second visibility and DLQ after five deliveries. A 15 minute scheduled repair requeues stale jobs and repairs missing embeddings outside interactive searches.

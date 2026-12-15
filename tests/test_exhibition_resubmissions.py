@@ -66,17 +66,20 @@ async def _exercise() -> None:
     @sql_event.listens_for(engine.sync_engine, "before_cursor_execute", retval=True)
     def scope_ledger(conn: object, cursor: object, statement: str, parameters: object,
                      context: object, executemany: bool) -> tuple[str, object]:
-        return statement.replace("inkfig_internal.exhibition_media_deletions",
-                                 "exhibition_media_deletions"), parameters
+        return statement.replace("inkfig_internal.", ""), parameters
 
     ddl = """
+        create function block_until(uuid,text,uuid default null) returns timestamptz language sql as 'select null::timestamptz';
+        create table restriction_history(user_id uuid,actor_id uuid,exhibition_id uuid,scope text,previous_level text,
+          new_level text,reason text,duration_hours int,current_block boolean default true,expires_at timestamptz);
+        create table user_roles(user_id uuid,role_code text);
         create table exhibition_media_deletions(work_id uuid primary key);
         create table user_accounts(user_id uuid primary key, is_active boolean default true,
           account_status text default 'active', participation_blocked boolean default false);
         create table exhibitions(exhibition_id uuid primary key, participation_opens_at timestamptz default now()-interval '1 hour',
           participation_closes_at timestamptz default now()+interval '1 hour', event_at timestamptz default now()+interval '2 hours');
         create table exhibition_blocks(exhibition_id uuid, user_id uuid, blocked_by uuid, reason text,
-          created_at timestamptz default now(), primary key(exhibition_id,user_id));
+          created_at timestamptz default now(), level text default 'full', primary key(exhibition_id,user_id));
         create table user_profiles(user_id uuid, full_name text);
         create table works(work_id uuid primary key, owner_user_id uuid, upload_exhibition_id uuid, status text, title text,
           description text default '', type_id uuid, secondary_type_id uuid, storage_bucket text default 'works-review',
@@ -121,10 +124,11 @@ async def _exercise() -> None:
                 "src.infrastructure.repositories.resubmissions.publish_exhibition_updates", AsyncMock()
             ):
                 reviewer = uuid4()
-                with patch("src.infrastructure.repositories.exhibition_repository.notify_media_change") as notify:
+                await session.execute(text("insert into user_roles values(:user,'user'),(:actor,'supervisor')"),{"user":owner,"actor":reviewer})
+                with patch("src.infrastructure.repositories.exhibition_repository.publish_exhibition_updates", AsyncMock()), patch("src.infrastructure.repositories.exhibition_repository.notify_media_change") as notify:
                     await repo.block(event, owner, reviewer, "Initial reason")
-                    await repo.block(event, owner, uuid4(), "Stale menu")
-                    notify.assert_awaited_once()
+                    await repo.block(event, owner, reviewer, "Stale menu")
+                    notify.assert_not_awaited()
                     saved = (await session.execute(text("select blocked_by,reason from exhibition_blocks"))).one()
                     assert tuple(saved) == (reviewer, "Initial reason")
                     await repo.block(event, owner, reviewer, None)

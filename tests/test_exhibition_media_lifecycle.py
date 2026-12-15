@@ -18,7 +18,7 @@ def test_pending_video_is_queued_without_leaking_its_watermarked_copy() -> None:
             "create table works(work_id text,status text,storage_path text,mime_type text,owner_user_id text)",
             "create table user_accounts(user_id text,account_status text)",
             "create table exhibition_submissions(submission_id text,exhibition_id text,work_id text,user_id text,status text)",
-            "create table exhibition_blocks(exhibition_id text,user_id text)",
+            "create table full_exhibition_blocks(exhibition_id text,user_id text)",
             "create table exhibition_media(submission_id text,logo_path text,object_prefix text,ready bool,retry_at text,render_version integer, exhibition_name text,cleanup_prefix text)",
         ):
             db.execute(text(ddl))
@@ -64,6 +64,11 @@ def test_pending_video_is_queued_without_leaking_its_watermarked_copy() -> None:
         assert not db.execute(text(CANDIDATE)).mappings().one()["current_render"]
         db.execute(text("update exhibition_media set render_version=12 where submission_id='i'"))
         assert db.execute(text(CANDIDATE)).first() is None
+        assert db.execute(selector, {"work_id": "image"}).scalar() == "i/marked/previews"
+        db.execute(text("insert into full_exhibition_blocks select exhibition_id,user_id from exhibition_submissions where submission_id='i'"))
+        assert db.execute(selector, {"work_id": "image"}).scalar() is None
+        assert db.execute(text(CANDIDATE)).first() is None
+        db.execute(text("delete from full_exhibition_blocks"))
         assert db.execute(selector, {"work_id": "image"}).scalar() == "i/marked/previews"
 
         db.execute(text("insert into exhibitions values ('new-event','2026-12-02','new.webp','2026-12-03','Next exhibition')"))

@@ -35,7 +35,7 @@ def test_badge_eligibility_uses_relational_data_not_client_flags() -> None:
             connection.execute(text("create table works(work_id text)"))
             connection.execute(text("create table exhibitions(exhibition_id text,name text,event_at text)"))
             connection.execute(text("create table exhibition_submissions(exhibition_id text,work_id text,user_id text,status text)"))
-            connection.execute(text("create table exhibition_blocks(exhibition_id text,user_id text)"))
+            connection.execute(text("create table full_exhibition_blocks(exhibition_id text,user_id text)"))
             connection.execute(text("insert into works values('art')"))
             for identifier, date, status, owner in [
                 ("past", "2025-01-01", "approved", "artist"),
@@ -47,7 +47,7 @@ def test_badge_eligibility_uses_relational_data_not_client_flags() -> None:
             ]:
                 connection.execute(text("insert into exhibitions values(:id,:id,:date)"), {"id": identifier, "date": date})
                 connection.execute(text("insert into exhibition_submissions values(:id,'art',:owner,:status)"), {"id": identifier, "owner": owner, "status": status})
-            connection.execute(text("insert into exhibition_blocks values('blocked','artist')"))
+            connection.execute(text("insert into full_exhibition_blocks values('blocked','artist')"))
             result = json.loads(connection.scalar(text(f"select {sql} from works w")) or "[]")
             assert {(row["exhibition_id"], row["year"]) for row in result} == {("past", 2025), ("current", 2026)}
             assert connection.scalar(text(f"select {flag_sql} from works w")) == 1

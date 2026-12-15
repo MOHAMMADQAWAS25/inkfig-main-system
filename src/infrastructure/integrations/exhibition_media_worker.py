@@ -38,10 +38,8 @@ with desired as (
     from exhibition_submissions s
     join exhibitions e using (exhibition_id)
     join works w using (work_id)
-    join user_accounts owner on owner.user_id = w.owner_user_id and owner.account_status = 'active'
+    -- Temporary account and exhibition restrictions affect reads, not render retention.
     where w.status = 'published' {submission_filter}
-      and not exists(select 1 from exhibition_blocks b
-                     where b.exhibition_id=s.exhibition_id and b.user_id=s.user_id)
       and (s.status = 'approved' or (s.status = 'pending' and w.mime_type like 'video/%'))
 )
 select coalesce(m.submission_id,d.submission_id) submission_id, d.logo_path, d.name,

@@ -7,6 +7,10 @@ def leaderboard_sql() -> str:
     # unrated works, including works whose votes all stopped being eligible.
     return f"""
     with scores as (
+      select f.work_id, f.created_at, f.average, f.vote_count, f.leaderboard_score
+      from inkfig_internal.final_scores f where f.exhibition_id=:id
+        and (cast(:type_id as uuid) is null or cast(:type_id as uuid) in (f.type_id,f.secondary_type_id))
+      union all
       select s.work_id, s.created_at, avg(r.score) average, count(*) vote_count,
              {bayesian_rating_sql()} leaderboard_score
       from exhibition_submissions s
@@ -16,12 +20,13 @@ def leaderboard_sql() -> str:
       join user_accounts participant on participant.user_id=s.user_id
       join exhibition_ratings r on r.exhibition_id=s.exhibition_id and r.work_id=s.work_id
       join user_accounts voter on voter.user_id=r.user_id
-      where s.exhibition_id=:id and s.status='approved' and event.event_at<=statement_timestamp()
+      where not exists(select 1 from inkfig_internal.final_boards where exhibition_id=:id)
+        and s.exhibition_id=:id and s.status='approved' and event.event_at<=statement_timestamp()
         and (cast(:type_id as uuid) is null
              or cast(:type_id as uuid) in (artwork.type_id, artwork.secondary_type_id))
         and artwork.status='published' and owner.account_status='active' and owner.is_active=true
         and participant.account_status='active' and participant.is_active=true
-        and not exists(select 1 from exhibition_blocks b
+        and not exists(select 1 from full_exhibition_blocks b
                        where b.exhibition_id=s.exhibition_id and b.user_id=s.user_id)
         and {counted_vote_sql()}
       group by s.work_id,s.created_at
@@ -41,6 +46,11 @@ def leaderboard_sql() -> str:
       t.name_en type_name_en,t.name_ar type_name_ar
     from exhibitions e left join page on true
     left join inkfig_internal.visible_works w on w.work_id=page.work_id
+      and exists(select 1 from exhibition_submissions live join user_accounts artist on artist.user_id=live.user_id
+                 where live.exhibition_id=e.exhibition_id and live.work_id=page.work_id and live.status='approved'
+                   and artist.is_active=true and artist.account_status='active'
+                   and not exists(select 1 from full_exhibition_blocks b
+                       where b.exhibition_id=e.exhibition_id and b.user_id=live.user_id))
     left join user_profiles p on p.user_id=w.owner_user_id
     left join work_types t on t.type_id=w.type_id
     where e.exhibition_id=:id

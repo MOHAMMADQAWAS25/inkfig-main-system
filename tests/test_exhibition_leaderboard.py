@@ -19,7 +19,10 @@ def test_leaderboard_ranks_before_pagination_and_excludes_invalid_votes() -> Non
             "create table exhibition_submissions(exhibition_id text,work_id text,user_id text,status text,created_at text,submission_id text)",
             "create table exhibition_ratings(exhibition_id text,work_id text,user_id text,score int)",
             "create table exhibition_media(submission_id text,logo_path text,object_prefix text,ready bool,render_version integer)",
-            "create table exhibition_blocks(exhibition_id text,user_id text)",
+             "attach database ':memory:' as inkfig_internal",
+                "create table inkfig_internal.final_boards(exhibition_id text)",
+                "create table inkfig_internal.final_scores(exhibition_id text,work_id text,created_at text,type_id text,secondary_type_id text,average real,vote_count int,leaderboard_score real)",
+                "create table full_exhibition_blocks(exhibition_id text,user_id text)",
         ):
             db.execute(text(ddl))
         db.execute(text("insert into exhibitions values ('e','organizer','2026-10-01','2026-12-01',null),('other','organizer','2026-10-01','2026-12-01',null)"))
@@ -30,7 +33,7 @@ def test_leaderboard_ranks_before_pagination_and_excludes_invalid_votes() -> Non
                 "verified": None if user == "unverified" else "2026-01-01",
             })
         db.execute(text("insert into user_profiles values ('owner','Artist',null)"))
-        db.execute(text("insert into exhibition_blocks values ('e','blocked')"))
+        db.execute(text("insert into full_exhibition_blocks values ('e','blocked')"))
         for work in ("a", "b", "c", "d", "e", "unrated", "invalid", "rejected", "private"):
             db.execute(text("insert into works values (:w,'owner',:status,:w,:w,'art',null,12345,null)"), {"w": work, "status": "draft" if work == "private" else "published"})
             db.execute(text("insert into exhibition_submissions values ('e',:w,'owner',:status,'2026-10-01',:w)"), {"w": work, "status": "rejected" if work == "rejected" else "approved"})

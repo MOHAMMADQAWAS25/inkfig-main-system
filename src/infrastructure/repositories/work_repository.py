@@ -274,7 +274,8 @@ class SqlAlchemyWorkRepository:
     async def _require_public_publishing(self, owner: UUID) -> None:
         # Read current restrictions, including for drafts started before a block.
         allowed = await self._session.scalar(text("""
-            SELECT NOT publishing_blocked FROM user_accounts
+            SELECT NOT publishing_blocked OR inkfig_internal.block_until(user_id,'publishing')<=statement_timestamp()
+            FROM user_accounts
             WHERE user_id=:owner AND is_active AND account_status='active'
               AND email_verified_at IS NOT NULL FOR SHARE
         """), {"owner": owner})

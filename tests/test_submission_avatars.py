@@ -18,6 +18,7 @@ async def test_submission_avatar_uses_existing_join_and_public_storage_url(
     path: str | None,
 ) -> None:
     session = MagicMock(spec=AsyncSession)
+    session.scalar.return_value = False
     result = MagicMock()
     result.mappings.return_value.all.return_value = [{
         "submission_id": UUID(int=1), "work_id": UUID(int=2),

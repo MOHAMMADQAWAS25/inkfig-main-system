@@ -66,6 +66,7 @@ class SqlAlchemyExhibitionRepository:
     async def leaderboard(self, exhibition_id: UUID, limit: int, cursor: int, type_id: UUID | None = None) -> dict[str, Any]:
         from src.infrastructure.repositories.exhibition_leaderboard_sql import leaderboard_sql
 
+        await self._finalize_closed()
         rows = (await self.session.execute(text(leaderboard_sql()), {
             "id": exhibition_id, "limit": limit, "cursor": cursor, "type_id": type_id,
         })).mappings().all()
@@ -74,6 +75,13 @@ class SqlAlchemyExhibitionRepository:
         items = []
         for row in rows:
             if row["work_id"] is None:
+                continue
+            if not row["storage_path"]:
+                # Do not mint a URL or return the real work ID for a hidden position.
+                items.append({key: row[key] for key in ("rank", "average", "vote_count", "leaderboard_score")} | {
+                    "unavailable": True, "work_id": UUID(int=0), "title": "", "artist_name": "",
+                    "image_url": "", "artist_avatar_url": None, "type_name_en": "", "type_name_ar": "",
+                })
                 continue
             media = delivery_media(self.works, row["storage_path"], row.get("watermark_prefix"), row.get("media"))
             items.append({key: row[key] for key in (
@@ -102,6 +110,14 @@ class SqlAlchemyExhibitionRepository:
         self.session, self.banners, self.works = session, banners, works
         self.banner_variants = banner_variants
 
+    async def _finalize_closed(self) -> None:
+        if await self.session.scalar(text("""
+            select exists(select 1 from exhibitions e where coalesce(e.event_ends_at,e.event_at+interval '24 hours')<=statement_timestamp()
+              and not exists(select 1 from inkfig_internal.final_boards f where f.exhibition_id=e.exhibition_id))
+        """)):
+            await self.session.execute(text("select inkfig_internal.freeze_boards()"))
+            await self.session.commit()
+
     async def pending_counts(self) -> dict[str, Any]:
         rows = (await self.session.execute(text("""
             select s.exhibition_id,
@@ -111,6 +127,8 @@ class SqlAlchemyExhibitionRepository:
             join user_accounts a on a.user_id=s.user_id
             where a.account_status='active' and w.status='published'
               and (s.status='pending' or s.withdrawal_status='pending')
+              and not exists(select 1 from full_exhibition_blocks b where b.exhibition_id=s.exhibition_id and b.user_id=s.user_id)
+              and not exists(select 1 from exhibition_submission_history h where h.submission_id=s.submission_id and h.action='expired')
             group by s.exhibition_id
         """))).mappings().all()
         items = [dict(row) for row in rows]
@@ -276,8 +294,8 @@ class SqlAlchemyExhibitionRepository:
             select e.* from exhibitions e
             where e.participation_opens_at <= now() and now() < e.participation_closes_at
             and e.event_at > now() and (cast(:id as uuid) is null or e.exhibition_id=:id)
-            and exists(select 1 from user_accounts where user_id=:user and not participation_blocked)
-            and not exists(select 1 from exhibition_blocks b where b.exhibition_id=e.exhibition_id and b.user_id=:user)
+            and exists(select 1 from user_accounts where user_id=:user and (not participation_blocked or inkfig_internal.block_until(user_id,'participation')<=statement_timestamp()))
+            and not exists(select 1 from exhibition_blocks b where b.exhibition_id=e.exhibition_id and b.user_id=:user and coalesce(inkfig_internal.block_until(b.user_id,'single',b.exhibition_id),'infinity')>statement_timestamp())
             and (select count(*) from exhibition_submissions s where s.exhibition_id=e.exhibition_id and s.user_id=:user and s.status in ('pending','approved')) < 10
             order by e.event_at,e.exhibition_id limit :limit offset :cursor
         """),
@@ -308,6 +326,12 @@ class SqlAlchemyExhibitionRepository:
         params = {**data.model_dump(), "creator": user_id, "id": exhibition_id,
                   "new_id": new_id, "logo_path": logo_path}
         if exhibition_id:
+            if await self.session.scalar(text("""
+                select exists(select 1 from exhibitions where exhibition_id=:id
+                  and event_ends_at<=statement_timestamp()
+                  and (event_at is distinct from :event_at or event_ends_at is distinct from :event_ends_at))
+            """), params):
+                raise ExhibitionError(409, "A finished exhibition cannot be rescheduled.")
             statement = """update exhibitions set name=:name,description=:description,event_at=:event_at,event_ends_at=:event_ends_at,
                 participation_opens_at=:participation_opens_at,participation_closes_at=:participation_closes_at,
                 updated_at=now() where exhibition_id=:id returning *"""
@@ -339,7 +363,8 @@ class SqlAlchemyExhibitionRepository:
         await self.lock(exhibition_id)
         # A shared lock serializes final admission with an administrator changing this flag.
         if not await self.session.scalar(text("""
-            SELECT NOT participation_blocked FROM user_accounts
+            SELECT NOT participation_blocked OR inkfig_internal.block_until(user_id,'participation')<=statement_timestamp()
+            FROM user_accounts
             WHERE user_id=:user AND is_active AND account_status='active' FOR SHARE
         """), {"user": user_id}):
             raise ExhibitionError(403, "Participation in all exhibitions is blocked for this account.")
@@ -354,7 +379,7 @@ class SqlAlchemyExhibitionRepository:
             raise ExhibitionError(409, "Participation is not open.")
         blocked = await self.session.scalar(
             text(
-                "select exists(select 1 from exhibition_blocks where exhibition_id=:id and user_id=:user)"
+                "select exists(select 1 from exhibition_blocks b where exhibition_id=:id and user_id=:user and coalesce(inkfig_internal.block_until(b.user_id,'single',b.exhibition_id),'infinity')>statement_timestamp())"
             ),
             params,
         )
@@ -439,7 +464,9 @@ class SqlAlchemyExhibitionRepository:
                     where h.exhibition_id=:id and h.participant_id=:owner) as history
             from exhibition_submissions s join works w on w.work_id=s.work_id
             join user_accounts a on a.user_id=s.user_id
-            where s.exhibition_id=:id and s.user_id=:owner and s.status in ('pending','approved')
+            where s.exhibition_id=:id and s.user_id=:owner
+              and not exists(select 1 from exhibition_submission_history h where h.submission_id=s.submission_id and h.action='expired')
+              and s.status in ('pending','approved')
               and a.account_status='active' and w.status='published'
         """), {"id": exhibition_id, "owner": owner})).one()
         return dict(row._mapping)
@@ -451,7 +478,10 @@ class SqlAlchemyExhibitionRepository:
                    (select count(*) from exhibition_submission_history where exhibition_id=:id) history
             from exhibition_submissions s join works w on w.work_id=s.work_id
             join user_accounts a on a.user_id=s.user_id
-            where s.exhibition_id=:id and a.account_status='active' and w.status='published'
+            where s.exhibition_id=:id
+              and not exists(select 1 from full_exhibition_blocks b where b.exhibition_id=s.exhibition_id and b.user_id=s.user_id)
+              and not exists(select 1 from exhibition_submission_history h where h.submission_id=s.submission_id and h.action='expired')
+              and a.account_status='active' and w.status='published'
         """), {"id": exhibition_id})).one()
         return dict(row._mapping)
 
@@ -493,6 +523,8 @@ class SqlAlchemyExhibitionRepository:
         cursor: int,
         status: str | None = None,
     ) -> list[Submission]:
+        if scope != "public":
+            await self._finalize_closed()
         condition = (
             "s.status='approved' and exists(select 1 from exhibitions e where e.exhibition_id=s.exhibition_id and e.event_at <= now())"
             if scope == "public"
@@ -513,6 +545,12 @@ class SqlAlchemyExhibitionRepository:
             sort = "s.withdrawal_requested_at desc,s.submission_id desc"
         if scope == "manage" and status is None:
             condition = "s.status <> 'removed'"
+        if scope in ("withdrawals", "manage"):
+            condition += """ and (s.status<>'pending' and s.withdrawal_status is distinct from 'pending'
+                or not exists(select 1 from full_exhibition_blocks b where b.exhibition_id=s.exhibition_id and b.user_id=s.user_id))"""
+        if not history and scope != "public":
+            condition += """ and not exists(select 1 from exhibition_submission_history h
+                where h.submission_id=s.submission_id and h.action='expired')"""
         if scope == "mine":
             source = """(
                 select s.submission_id, s.exhibition_id, s.work_id, s.user_id, s.status,
@@ -536,7 +574,7 @@ class SqlAlchemyExhibitionRepository:
             source = f"""(
                 select h.history_id,h.action,h.created_at,h.submission_id,h.exhibition_id,h.work_id,
                        h.participant_id user_id,{"actor.full_name" if scope == "history" else "null::text"} actor_name,h.work_title,
-                       coalesce(current_entry.status,'removed') status,
+                       case when h.action='expired' then 'removed' else coalesce(current_entry.status,'removed') end status,
                        case when h.action='submission_rejected' then h.reason end rejection_reason,
                        case when h.action='work_removed' then h.reason end removal_reason,
                        h.request_reason withdrawal_reason,
@@ -552,6 +590,20 @@ class SqlAlchemyExhibitionRepository:
             filter_field = "s.action"
         # Keep the decision readable if separate site-wide moderation later
         # deletes the artwork. Only active, published media can be previewed.
+        restrictions = ""
+        if scope in ("manage", "history", "withdrawals"):
+            restrictions = """
+                (select jsonb_agg(info) from (
+                   select 'single' scope,b.level,b.reason,staff.full_name actor,b.created_at,
+                          inkfig_internal.block_until(b.user_id,'single',b.exhibition_id) expires_at
+                   from exhibition_blocks b left join user_profiles staff on staff.user_id=b.blocked_by
+                   where b.exhibition_id=s.exhibition_id and b.user_id=s.user_id and coalesce(inkfig_internal.block_until(b.user_id,'single',b.exhibition_id),'infinity')>statement_timestamp()
+                   union all
+                   select 'participation',case when a.participation_full then 'full' else 'participation' end,
+                          a.participation_reason,(select full_name from user_profiles where user_id=a.participation_updated_by),
+                          a.participation_updated_at,inkfig_internal.block_until(a.user_id,'participation')
+                   where a.participation_blocked and coalesce(inkfig_internal.block_until(a.user_id,'participation'),'infinity')>statement_timestamp()
+                ) info) restrictions,"""
         join = "left join" if history else "join"
         rows = (
             (
@@ -560,8 +612,9 @@ class SqlAlchemyExhibitionRepository:
             select s.*,w.title,w.description,w.storage_path,w.storage_bucket,w.media,w.video_duration_ms,w.upload_exhibition_id,
                    {"exists(select 1 from inkfig_internal.exhibition_media_deletions d where d.work_id=w.work_id)" if scope != "public" else "false"} as media_removed,t.name_en type_name_en,t.name_ar type_name_ar,p.full_name artist_name,
                    {"lineage.resubmitted_from_id, coalesce(lineage.attempt_number,1) attempt_number, child.submission_id next_submission_id," if scope == "mine" or history else ""}
-                   a.account_status as participant_status,
-                   {"exists(select 1 from exhibition_blocks b where b.exhibition_id=s.exhibition_id and b.user_id=s.user_id) as blocked_in_exhibition," if scope in ("manage", "history", "withdrawals") else ""}
+                   a.account_status as participant_status,{restrictions}
+                   {"exists(select 1 from full_exhibition_blocks b where b.exhibition_id=s.exhibition_id and b.user_id=s.user_id) suspended," if scope in ("mine","current","manage","withdrawals","history") else ""}
+                   {"exists(select 1 from exhibition_blocks b where b.exhibition_id=s.exhibition_id and b.user_id=s.user_id and coalesce(inkfig_internal.block_until(b.user_id,'single',b.exhibition_id),'infinity')>statement_timestamp()) as blocked_in_exhibition," if scope in ("manage", "history", "withdrawals") else ""}
                    case when s.status='removed' then '{{}}'::jsonb
                         else {rating_state_sql()} end as rating,
                    {exhibition_media_sql("s.work_id", "s.exhibition_id")} as watermark_prefix,
@@ -580,7 +633,7 @@ class SqlAlchemyExhibitionRepository:
             where s.exhibition_id=:id and {condition}
             {"and a.account_status='active'" if not history else ""}
             and (cast(:status as text) is null or {filter_field}=:status)
-            {"and not exists(select 1 from exhibition_blocks b where b.exhibition_id=s.exhibition_id and b.user_id=s.user_id)" if scope == "public" else ""}
+            {"and not exists(select 1 from full_exhibition_blocks b where b.exhibition_id=s.exhibition_id and b.user_id=s.user_id)" if scope == "public" else ""}
             order by {sort} limit :limit offset :cursor
         """),
                     {
@@ -618,7 +671,7 @@ class SqlAlchemyExhibitionRepository:
                 data["status"] = {
                     "submission_approved": "approved", "submission_rejected": "rejected",
                     "withdrawal_approved": "deleted", "withdrawal_rejected": "approved",
-                    "work_removed": "deleted",
+                    "work_removed": "deleted", "expired": "expired",
                 }[row["action"]]
                 data["archived_preview"] = data["status"] == "deleted"
             available = not row.get("media_removed") and bool(row["storage_path"]) and (not history or data.get("participant_status") == "active")
@@ -647,6 +700,21 @@ class SqlAlchemyExhibitionRepository:
             )
         return result
 
+    async def _assert_request_active(self, exhibition: UUID, participant: UUID, submission: UUID) -> None:
+        params = {"id": exhibition, "user": participant, "submission": submission}
+        # The event lock serializes local changes. Hold a shared account lock against global changes.
+        await self.session.scalar(text("select user_id from user_accounts where user_id=:user for share"), params)
+        if await self.session.scalar(text("""
+            select exists(select 1 from full_exhibition_blocks where exhibition_id=:id and user_id=:user)
+              or exists(select 1 from exhibition_submission_history where submission_id=:submission and action='expired')
+              or exists(select 1 from exhibition_submissions s join exhibitions e using(exhibition_id)
+                        where s.submission_id=:submission and s.status='pending'
+                          and e.event_ends_at<=statement_timestamp()
+                          and not exists(select 1 from inkfig_internal.final_boards f where f.exhibition_id=e.exhibition_id)
+                          and inkfig_internal.full_at(s.user_id,s.exhibition_id,e.event_ends_at))
+        """), params):
+            raise ExhibitionError(409, "This request is suspended or expired.")
+
     async def review(
         self,
         exhibition_id: UUID,
@@ -664,6 +732,7 @@ class SqlAlchemyExhibitionRepository:
         ), {"id": exhibition_id, "submission": submission_id})).mappings().first()
         if previous is None:
             raise ExhibitionError(404, "Submission not found.")
+        await self._assert_request_active(exhibition_id, previous["user_id"], submission_id)
         if delete_media and status != "rejected":
             raise ExhibitionError(422, "Files can only be deleted when rejecting a submission.")
         if (previous["status"] == status and previous["rejection_reason"] == (reason if status == "rejected" else None)
@@ -729,6 +798,7 @@ class SqlAlchemyExhibitionRepository:
         )
         if row is None:
             raise ExhibitionError(404, "Submission not found.")
+        await self._assert_request_active(exhibition_id, actor, submission_id)
         if row["status"] == "pending":
             await self.session.execute(
                 text(
@@ -781,6 +851,7 @@ class SqlAlchemyExhibitionRepository:
         )).mappings().first()
         if record is None:
             raise ExhibitionError(409, "No pending deletion request was found.")
+        await self._assert_request_active(exhibition_id, record["user_id"], submission_id)
         await self.record_decision(submission_id, actor, f"withdrawal_{status}", reason)
         await self.decision_notification(exhibition_id, submission_id, actor, f"withdrawal_{status}", reason, f"withdrawal:{submission_id}:{record['withdrawal_requested_at']}")
         await self.session.execute(
@@ -803,46 +874,57 @@ class SqlAlchemyExhibitionRepository:
         await publish_exhibition_updates(self.session, exhibition_id, record["user_id"], notification=True)
 
     async def block(
-        self, exhibition_id: UUID, user_id: UUID, actor: UUID, reason: str | None
+        self, exhibition_id: UUID, user_id: UUID, actor: UUID, reason: str | None, level: str = "full",
+        duration_hours: int | None = None,
     ) -> None:
         await self.lock(exhibition_id)
-        params = {
-            "id": exhibition_id,
-            "user": user_id,
-            "actor": actor,
-            "reason": reason,
-        }
+        params = {"id": exhibition_id, "user": user_id, "actor": actor, "reason": reason, "level": level}
+        roles = (await self.session.execute(text("""
+            select r.user_id,r.role_code from user_roles r
+            where r.user_id in (:actor,:user) order by r.user_id for share
+        """), params)).all()
+        ranks = {"viewer": 0, "user": 1, "supervisor": 2, "admin": 3, "system_administrator": 4}
+        rank = {row.user_id: ranks.get(row.role_code, -1) for row in roles}
+        if user_id not in rank:
+            raise ExhibitionError(404, "Account not found.")
+        if rank.get(actor, -1) < 2 or rank[actor] <= rank[user_id] or rank[user_id] < 0:
+            raise ExhibitionError(403, "You cannot manage restrictions for this account.")
+        await self.session.scalar(text("select user_id from user_accounts where user_id=:user for update"), params)
+        old = await self.session.scalar(text("""
+            select level from exhibition_blocks where exhibition_id=:id and user_id=:user
+        """), params) or "none"
+        new = level if reason is not None else "none"
+        if old == new and (new == "none" or await self.session.scalar(text("""
+            select coalesce((select duration_hours is not distinct from cast(:hours as integer)
+                and coalesce(expires_at,'infinity')>statement_timestamp() from inkfig_internal.restriction_history
+                where current_block and user_id=:user and scope='single' and exhibition_id=:id),
+                cast(:hours as integer) is null)
+        """), {**params,"hours":duration_hours})):
+            return
         if reason is None:
-            await self.session.execute(
-                text(
-                    "delete from exhibition_blocks where exhibition_id=:id and user_id=:user"
-                ),
-                params,
-            )
+            await self.session.execute(text(
+                "delete from exhibition_blocks where exhibition_id=:id and user_id=:user"
+            ), params)
         else:
-            exists = await self.session.scalar(
-                text("select user_id from user_accounts where user_id=:user"), params
-            )
-            if exists is None:
-                raise ExhibitionError(404, "Account not found.")
-            inserted = await self.session.scalar(
-                text("""insert into exhibition_blocks(exhibition_id,user_id,blocked_by,reason)
-                values(:id,:user,:actor,:reason) on conflict(exhibition_id,user_id)
-                do nothing returning user_id"""),
-                params,
-            )
-            if inserted is None:
-                # A stale reviewer must not overwrite an existing decision.
-                await self.session.commit()
-                return
+            await self.session.execute(text("""
+                insert into exhibition_blocks(exhibition_id,user_id,blocked_by,reason,level)
+                values(:id,:user,:actor,:reason,:level) on conflict(exhibition_id,user_id)
+                do update set level=excluded.level,blocked_by=excluded.blocked_by,
+                              reason=excluded.reason,created_at=clock_timestamp()
+            """), params)
+        await self.session.execute(text("""
+            insert into inkfig_internal.restriction_history
+              (user_id,actor_id,exhibition_id,scope,previous_level,new_level,reason,duration_hours)
+            values(:user,:actor,:id,'single',:old,:new,:reason,:hours)
+        """), {**params, "old": old, "new": new, "hours": duration_hours})
         await self.session.commit()
-        await notify_media_change(exhibition=exhibition_id, participant=user_id)
+        await publish_exhibition_updates(self.session, exhibition_id, user_id, notification=True)
 
     async def participation_blocks(self, target: UUID, limit: int, cursor: int) -> list[dict[str, Any]]:
         rows = (await self.session.execute(text("""
-            SELECT e.exhibition_id, e.name, e.event_at, b.reason
+            SELECT e.exhibition_id, e.name, e.event_at, b.reason,b.level,inkfig_internal.block_until(b.user_id,'single',b.exhibition_id) expires_at
             FROM exhibitions e LEFT JOIN exhibition_blocks b
-              ON b.exhibition_id=e.exhibition_id AND b.user_id=:target
+              ON b.exhibition_id=e.exhibition_id AND b.user_id=:target and coalesce(inkfig_internal.block_until(b.user_id,'single',b.exhibition_id),'infinity')>statement_timestamp()
             ORDER BY (b.user_id IS NOT NULL) DESC, e.event_at DESC, e.exhibition_id
             LIMIT :limit OFFSET :cursor
         """), {"target": target, "limit": limit, "cursor": cursor})).mappings()
@@ -854,8 +936,9 @@ class SqlAlchemyExhibitionRepository:
         rows = (
             (
                 await self.session.execute(
-                    text("""select b.user_id,p.full_name,b.reason from exhibition_blocks b
-            join user_profiles p on p.user_id=b.user_id where exhibition_id=:id
+                    text("""select b.user_id,p.full_name,b.reason,b.level,
+                    inkfig_internal.block_until(b.user_id,'single',b.exhibition_id) expires_at from exhibition_blocks b
+            join user_profiles p on p.user_id=b.user_id where exhibition_id=:id and coalesce(inkfig_internal.block_until(b.user_id,'single',b.exhibition_id),'infinity')>statement_timestamp()
             order by b.created_at desc,b.user_id desc limit :limit offset :cursor"""),
                     {"id": exhibition_id, "limit": limit, "cursor": cursor},
                 )
@@ -867,7 +950,8 @@ class SqlAlchemyExhibitionRepository:
             {
                 "user_id": str(r["user_id"]),
                 "full_name": r["full_name"],
-                "reason": r["reason"],
+                "reason": r["reason"], "level": r["level"],
+                **({"expires_at": r["expires_at"].isoformat()} if r["expires_at"] else {}),
             }
             for r in rows
         ]
