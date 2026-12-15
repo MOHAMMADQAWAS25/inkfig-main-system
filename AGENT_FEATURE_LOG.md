@@ -8751,3 +8751,71 @@ Direct releases used [skip ci] to avoid duplicate deployment. Existing Vite chun
 
 - Added permission-protected deletion with a locked membership check and foreign-key protection. Active and inactive categories both prevent deletion.
 - Migration 20261215_055_delete_work_type_groups.sql grants DELETE to the API database role. Verified with permission tests, mypy, and isolated PostgreSQL.
+
+## 2026-12-15 - Verify category groups and restore API parity
+
+### Request
+
+Pull and review all three repositories and verify the incoming website, backend and database changes together.
+
+### Changes
+
+- Reconciled two rounds of incoming changes. The website had controls that the previous production API did not support.
+- Bound group and category UUIDs directly in the shared SQL filter for feeds, personalized candidates, lists and search. Primary and secondary matches use the same filter. Legacy codes still work.
+- Pinned Pydantic to the deployed version 2.14.4 because 2.11 ignored exclude_if on public exhibition responses.
+- Preserved the locked group check for all categories. Explain archived membership to administrators and refresh both lists after a missing group or conflict. No artwork reclassification, worker, mobile or user-service changes.
+
+### Repositories
+
+- `inkfig-main-system` provides the category API, pinned runtime dependency and tests.
+- `inkfig-user-FE` provides the admin feedback and catalog refresh tests.
+
+### Files
+
+- `requirements.txt`, `src/interface/api/routes/works.py`, `src/infrastructure/repositories/work_repository.py` and `personalized_feed_repository.py` cover backend changes.
+- `tests/test_feed_repository.py` and `tests/test_work_type_creation.py` cover group matching, listing parameters and deletion responses.
+- `src/features/admin/AdminWorkTypesPage.tsx`, `src/i18n/resources.ts` and `tests/admin-work-type-deletion.test.tsx` cover web behavior and translations.
+- `docs/collaboration/tasks/INKFIG-CATEGORY-079.md` records integration and rollback.
+
+### API
+
+- `DELETE /api/v1/works/types/groups/{group_id}` returns 204 for an empty group, 404 if missing, 409 for active or archived members, 401/403 without authorization.
+- `GET /api/v1/feed`, `GET /api/v1/works` and `GET /api/v1/works/search` support optional group_id. Invalid UUIDs return 422. The website sends one selector at a time.
+
+### Database
+
+- Migration: `20261215_055_delete_work_type_groups.sql` from the main backend applied once. It grants DELETE on work_type_groups to service_role, which already had effective access. RLS remains enabled. No schema, category, index, foreign key, or media changes. No backfill. Preserve pre-existing grants on rollback. No migration required in the web or user repositories.
+
+### Permissions and scope
+
+- Backend enforces work_type_groups.manage or system.manage for deletion. Admin and System Administrator hold group management. Neither anon nor authenticated can directly delete groups. Existing visibility and viewer scopes apply to lists.
+
+### Frontend
+
+- English and Arabic administration refresh the category list from the server after group changes. Confirmations remain mandatory. Homepage controls use the latest grouped filters and countdown.
+
+### Verification
+
+- [failed] Initial Python runs used incomplete system packages and a cached environment with incompatible Pydantic. Clean pinned environments resolved both.
+- [passed] python -m pytest -q -rs and python -m mypy src tests in both backends. Main 430 passed, user 193 passed.
+- [not run] Six opt-in database cases skipped by their environment gates.
+- [passed] Local PostgreSQL migrations 054 and 055, role grants, archived and active categories, empty and repeated deletion, concurrent assignment and primary/secondary group matching.
+- [passed] npm.cmd test -- --maxWorkers=3 and npm.cmd run build. 126 Node, 686 Vitest. Existing Vite large chunk warning.
+- [passed] Chrome production build at 320 to 1920 px in English and Arabic, simulated admin conflict and successful deletion, timer and one feed request per selection.
+- [passed] Lambda, EC2 and public health, group membership, paging, route schema, no-store, CORS and deployment digest. Migration ledger shows zero pending in both repositories.
+- [not run] No real administrator deletion or paid semantic search performed in production.
+- [passed] Published Chrome checks with public APIs at desktop and phone widths in English and Arabic and repeated simulated administration checks. Public group and type requests each returned HTTP 200.
+
+### Deployment
+
+Direct AWS main API release, EC2 and Lambda digest `abe87202c04b2c41`. Restored EC2 after verifying the new service and retention. Direct Cloudflare Worker `6bf56c30-a1cf-44ef-8916-5abece4aa2a2` serves index-Dmu7yxnv.js. User API health verified. No user release required.
+
+### Git
+
+- Branch: `fix/category-release-079` to `main`
+- Commit: main backend `11cbf78` including `8b1d995`, frontend `40cce16`
+- Push: successful
+
+### Notes
+
+All 46 visible works had primary code other during verification. Migration 049 previously reset the catalog. Other groups can legitimately be empty. Preserve assignments until reviewed. The initial package preflight stopped before upload on inconsistent line-ending comparisons. Verified the full ZIP with byte comparisons for binaries and normalized line endings for text.

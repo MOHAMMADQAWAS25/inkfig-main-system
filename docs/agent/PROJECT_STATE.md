@@ -1,5 +1,7 @@
 # Project state - inkfig-main-system
 
+2026-12-15 - [INKFIG-CATEGORY-079](../collaboration/tasks/INKFIG-CATEGORY-079.md). Applied main 055. Group filters cover both categories. Active and archived members prevent deletion. The main API and web client are live.
+
 2026-12-15 - [INKFIG-GALLERY-073](../collaboration/tasks/INKFIG-GALLERY-073.md). The homepage retains frame positions during refresh, updates signed artwork URLs before expiry and hides removed work. Eligibility requests require exhibitions.participate and an active registration window. Only a visible countdown needs one-second updates.
 
 2026-12-15 - [INKFIG-RESTRICTIONS-070](../collaboration/tasks/INKFIG-RESTRICTIONS-070.md). Shared DB requires user 032 and main 053. Exhibition blocks respect strength and expiry. Closed leaderboard results are frozen.
