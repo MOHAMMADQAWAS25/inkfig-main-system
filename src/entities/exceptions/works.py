@@ -2,6 +2,14 @@ class WorkTypeNotFoundError(Exception):
     pass
 
 
+class WorkTypeGroupNotFoundError(Exception):
+    pass
+
+
+class WorkTypeGroupPermissionError(Exception):
+    pass
+
+
 class WorkSearchUnavailableError(Exception):
     pass
 

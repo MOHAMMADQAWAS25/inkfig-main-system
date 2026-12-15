@@ -21,6 +21,14 @@ from sqlalchemy.orm import Mapped, mapped_column
 from src.infrastructure.db.postgres.base import Base
 
 
+class WorkTypeGroupModel(Base):
+    __tablename__ = "work_type_groups"
+    group_id: Mapped[UUID] = mapped_column(PostgresUUID(as_uuid=True), primary_key=True)
+    name_en: Mapped[str] = mapped_column(String(120), nullable=False)
+    name_ar: Mapped[str] = mapped_column(String(120), nullable=False)
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
 class WorkTypeModel(Base):
     __tablename__ = "work_types"
     type_id: Mapped[UUID] = mapped_column(PostgresUUID(as_uuid=True), primary_key=True)
@@ -28,6 +36,9 @@ class WorkTypeModel(Base):
     name_en: Mapped[str] = mapped_column(String(120), nullable=False)
     name_ar: Mapped[str] = mapped_column(String(120), nullable=False)
     is_active: Mapped[bool] = mapped_column(default=True, nullable=False)
+    group_id: Mapped[UUID] = mapped_column(ForeignKey("work_type_groups.group_id"), nullable=False)
+    position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    direct_selection: Mapped[bool] = mapped_column(default=False, nullable=False)
 
 
 class WorkModel(Base):

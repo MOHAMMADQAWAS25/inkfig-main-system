@@ -21,6 +21,7 @@ async def infinite_feed(
     cursor: str | None = None,
     limit: int = Query(20, ge=1, le=50),
     type_code: str | None = Query(default=None, min_length=1, max_length=64),
+    type_id: UUID | None = None,
     owner_user_id: UUID | None = None,
 ) -> InfiniteFeedResponse:
     # Personalized interaction state must never enter shared/CDN caches.
@@ -28,7 +29,7 @@ async def infinite_feed(
     response.headers["Vary"] = "Cookie, Authorization"
     try:
         return await service.infinite_feed(
-            viewer, limit, cursor, type_code, owner_user_id
+            viewer, limit, cursor, f"id:{type_id}" if type_id else type_code, owner_user_id
         )
     except FeedSessionExpiredError as error:
         raise HTTPException(409, str(error)) from error

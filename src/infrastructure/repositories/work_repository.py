@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID, uuid4
 
-from sqlalchemy import and_, case, delete, func, or_, select, text, update
+from sqlalchemy import and_, delete, func, or_, select, text, update
 from src.infrastructure.repositories.work_exhibition_sql import work_exhibitions_sql, has_work_exhibition_sql
 from src.infrastructure.repositories.exhibition_rating_sql import work_rating_sql
 from sqlalchemy.dialects.postgresql import insert
@@ -35,6 +35,8 @@ from src.entities.dto.works import (
     WorkTypeResponse,
     CreateWorkTypeRequest,
     UpdateWorkTypeRequest,
+    SaveWorkTypeGroupRequest,
+    WorkTypeGroupResponse,
 )
 from src.infrastructure.db.postgres.models.work import (
     WorkDeletionAuditModel,
@@ -43,6 +45,7 @@ from src.infrastructure.db.postgres.models.work import (
     WorkModel,
     WorkSaveModel,
     WorkTypeModel,
+    WorkTypeGroupModel,
 )
 from src.infrastructure.integrations.notification_realtime import (
     publish_exhibition_updates,
@@ -52,7 +55,9 @@ from src.infrastructure.integrations.r2_video_storage import R2VideoWorkStorage
 from src.infrastructure.integrations.supabase_storage import SupabaseWorkStorage
 from src.infrastructure.repositories.exhibition_repository import SqlAlchemyExhibitionRepository
 from src.infrastructure.repositories.work_tag_repository import SqlAlchemyWorkTagRepository
-from src.entities.exceptions.works import WorkTypeNotFoundError, WorkVideoIndexUnavailableError
+from src.entities.exceptions.works import (
+    WorkTypeGroupNotFoundError, WorkTypeGroupPermissionError, WorkTypeNotFoundError, WorkVideoIndexUnavailableError,
+)
 from src.entities.work_video_rules import (
     R2_PUBLISHED_BUCKET, R2_STAGING_BUCKET, R2_VIDEO_PREFIX, VIDEO_EXTENSIONS,
     VIDEO_SEARCH_MIN_SIMILARITY,
@@ -63,9 +68,8 @@ logger = logging.getLogger(__name__)
 
 
 RETIRED_WORK_TYPE_CODES = ("audio", "games", "interactive", "vr-ar")
-WORK_TYPE_ORDER = ("photography", "digital-art", "hand-art", "ai-art", "video", "animation", "other")
-WORK_CATEGORY_FILTER = """(t.code = :type_code or w.secondary_type_id = (
-    select category.type_id from work_types category where category.code = :type_code
+WORK_CATEGORY_FILTER = """(t.code = :type_code or 'id:' || cast(t.type_id as text) = :type_code or w.secondary_type_id = (
+    select category.type_id from work_types category where category.code = :type_code or 'id:' || cast(category.type_id as text) = :type_code
 ))"""
 SECONDARY_CATEGORY_FIELDS = """w.secondary_type_id,
     secondary_type.name_en as secondary_type_name_en, secondary_type.name_ar as secondary_type_name_ar"""
@@ -197,59 +201,91 @@ class SqlAlchemyWorkRepository:
         ]
 
     async def list_types(self) -> list[WorkTypeResponse]:
-        rows = (
-            await self._session.execute(
-                select(WorkTypeModel)
-                .where(WorkTypeModel.is_active.is_(True), WorkTypeModel.code.not_in(RETIRED_WORK_TYPE_CODES))
-                .order_by(
-                    case(
-                        {code: index for index, code in enumerate(WORK_TYPE_ORDER)},
-                        value=WorkTypeModel.code,
-                        else_=len(WORK_TYPE_ORDER),
-                    ),
-                    WorkTypeModel.name_en,
-                    WorkTypeModel.code,
-                )
-            )
-        ).scalars()
-        return [
-            WorkTypeResponse(
-                type_id=r.type_id, code=r.code, name_en=r.name_en, name_ar=r.name_ar
-            )
-            for r in rows
-        ]
-
-    async def create_type(self, data: CreateWorkTypeRequest) -> WorkTypeResponse | None:
-        code = data.code
-        if code in (*WORK_TYPE_ORDER, *RETIRED_WORK_TYPE_CODES, "all"):
-            return None
-        type_id = uuid4()
-        created = await self._session.scalar(
-            insert(WorkTypeModel)
-            .values(type_id=type_id, code=code, name_en=data.name_en, name_ar=data.name_ar, is_active=True)
-            .on_conflict_do_nothing(index_elements=[WorkTypeModel.code])
-            .returning(WorkTypeModel.type_id)
+        rows = await self._session.execute(
+            select(WorkTypeModel, WorkTypeGroupModel)
+            .join(WorkTypeGroupModel, WorkTypeGroupModel.group_id == WorkTypeModel.group_id)
+            .where(WorkTypeModel.is_active.is_(True), WorkTypeModel.code.not_in(RETIRED_WORK_TYPE_CODES))
+            .order_by(WorkTypeGroupModel.position, WorkTypeGroupModel.group_id,
+                      WorkTypeModel.position, WorkTypeModel.name_en, WorkTypeModel.type_id)
         )
-        await self._session.commit()
-        if created is None:
-            return None
-        return WorkTypeResponse(type_id=type_id, code=code, name_en=data.name_en, name_ar=data.name_ar)
+        return [self._type_response(category, group) for category, group in rows]
 
-    async def update_type(self, type_id: UUID, data: UpdateWorkTypeRequest) -> WorkTypeResponse | None:
-        code = await self._session.scalar(
-            update(WorkTypeModel)
-            .where(
+    async def create_type(self, data: CreateWorkTypeRequest) -> WorkTypeResponse:
+        group = await self._lock_type_group(data.group_id)
+        type_id = uuid4()
+        category = WorkTypeModel(
+            type_id=type_id, code=str(type_id), name_en=data.name_en, name_ar=data.name_ar,
+            is_active=True, group_id=group.group_id, position=await self._next_type_position(group.group_id),
+            direct_selection=False,
+        )
+        self._session.add(category)
+        response = self._type_response(category, group)
+        await self._session.commit()
+        return response
+
+    async def update_type(self, type_id: UUID, data: UpdateWorkTypeRequest, can_move: bool) -> WorkTypeResponse | None:
+        category = await self._session.scalar(
+            select(WorkTypeModel).where(
                 WorkTypeModel.type_id == type_id,
                 WorkTypeModel.is_active.is_(True),
                 WorkTypeModel.code.not_in(RETIRED_WORK_TYPE_CODES),
-            )
-            .values(name_en=data.name_en, name_ar=data.name_ar)
-            .returning(WorkTypeModel.code)
+            ).with_for_update()
         )
-        await self._session.commit()
-        if code is None:
+        if category is None:
             return None
-        return WorkTypeResponse(type_id=type_id, code=code, name_en=data.name_en, name_ar=data.name_ar)
+        moving = category.group_id != data.group_id
+        if moving and not can_move:
+            raise WorkTypeGroupPermissionError
+        group = await self._lock_type_group(data.group_id)
+        if moving:
+            category.position = await self._next_type_position(group.group_id)
+            category.group_id = group.group_id
+        category.name_en = data.name_en
+        category.name_ar = data.name_ar
+        response = self._type_response(category, group)
+        await self._session.commit()
+        return response
+
+    async def list_type_groups(self) -> list[WorkTypeGroupResponse]:
+        groups = await self._session.scalars(
+            select(WorkTypeGroupModel).order_by(WorkTypeGroupModel.position, WorkTypeGroupModel.group_id)
+        )
+        return [WorkTypeGroupResponse.model_validate(group, from_attributes=True) for group in groups]
+
+    async def save_type_group(self, group_id: UUID | None, data: SaveWorkTypeGroupRequest) -> WorkTypeGroupResponse:
+        if group_id is None:
+            group = WorkTypeGroupModel(group_id=uuid4(), **data.model_dump())
+            self._session.add(group)
+        else:
+            group = await self._lock_type_group(group_id)
+            group.name_en = data.name_en
+            group.name_ar = data.name_ar
+            group.position = data.position
+        response = WorkTypeGroupResponse.model_validate(group, from_attributes=True)
+        await self._session.commit()
+        return response
+
+    async def _lock_type_group(self, group_id: UUID) -> WorkTypeGroupModel:
+        group = await self._session.scalar(
+            select(WorkTypeGroupModel).where(WorkTypeGroupModel.group_id == group_id).with_for_update()
+        )
+        if group is None:
+            raise WorkTypeGroupNotFoundError
+        return group
+
+    async def _next_type_position(self, group_id: UUID) -> int:
+        return await self._session.scalar(
+            select(func.coalesce(func.max(WorkTypeModel.position), 0) + 1)
+            .where(WorkTypeModel.group_id == group_id)
+        ) or 1
+
+    @staticmethod
+    def _type_response(category: WorkTypeModel, group: WorkTypeGroupModel) -> WorkTypeResponse:
+        return WorkTypeResponse(
+            type_id=category.type_id, code=category.code, name_en=category.name_en, name_ar=category.name_ar,
+            group=WorkTypeGroupResponse.model_validate(group, from_attributes=True),
+            position=category.position, direct_selection=category.direct_selection,
+        )
 
     async def delete_type(self, type_id: UUID) -> bool:
         removed = await self._session.scalar(

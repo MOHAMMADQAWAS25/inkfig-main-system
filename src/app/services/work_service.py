@@ -31,6 +31,8 @@ from src.entities.dto.works import (
     WorkTypeResponse,
     CreateWorkTypeRequest,
     UpdateWorkTypeRequest,
+    SaveWorkTypeGroupRequest,
+    WorkTypeGroupResponse,
     WorkUploadResponse,
     WorkUploadState,
 )
@@ -113,11 +115,17 @@ class WorkService:
     async def list_types(self) -> list[WorkTypeResponse]:
         return await self._repository.list_types()
 
-    async def create_type(self, data: CreateWorkTypeRequest) -> WorkTypeResponse | None:
+    async def create_type(self, data: CreateWorkTypeRequest) -> WorkTypeResponse:
         return await self._repository.create_type(data)
 
-    async def update_type(self, type_id: UUID, data: UpdateWorkTypeRequest) -> WorkTypeResponse | None:
-        return await self._repository.update_type(type_id, data)
+    async def update_type(self, type_id: UUID, data: UpdateWorkTypeRequest, can_move: bool) -> WorkTypeResponse | None:
+        return await self._repository.update_type(type_id, data, can_move)
+
+    async def list_type_groups(self) -> list[WorkTypeGroupResponse]:
+        return await self._repository.list_type_groups()
+
+    async def save_type_group(self, group_id: UUID | None, data: SaveWorkTypeGroupRequest) -> WorkTypeGroupResponse:
+        return await self._repository.save_type_group(group_id, data)
 
     async def delete_type(self, type_id: UUID) -> bool:
         return await self._repository.delete_type(type_id)

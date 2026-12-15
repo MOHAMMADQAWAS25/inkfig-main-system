@@ -27,6 +27,8 @@ from src.entities.dto.works import (
     WorkTypeResponse,
     CreateWorkTypeRequest,
     UpdateWorkTypeRequest,
+    SaveWorkTypeGroupRequest,
+    WorkTypeGroupResponse,
 )
 from src.entities.exceptions.works import (
     PhotoPublicationInProgressError,
@@ -115,11 +117,17 @@ class FakeWorkRepository:
         self.moderation: tuple[ModeratedWorkTarget, UUID, str] | None = None
         self.moderation_work: ModeratedWorkTarget | None = None
 
-    async def create_type(self, data: CreateWorkTypeRequest) -> WorkTypeResponse | None:
+    async def create_type(self, data: CreateWorkTypeRequest) -> WorkTypeResponse:
         raise AssertionError("Unexpected category creation")
 
-    async def update_type(self, type_id: UUID, data: UpdateWorkTypeRequest) -> WorkTypeResponse | None:
+    async def update_type(self, type_id: UUID, data: UpdateWorkTypeRequest, can_move: bool) -> WorkTypeResponse | None:
         raise AssertionError("Unexpected artwork category edit")
+
+    async def list_type_groups(self) -> list[WorkTypeGroupResponse]:
+        raise AssertionError("Unexpected group list")
+
+    async def save_type_group(self, group_id: UUID | None, data: SaveWorkTypeGroupRequest) -> WorkTypeGroupResponse:
+        raise AssertionError("Unexpected group write")
 
     async def delete_type(self, type_id: UUID) -> bool:
         raise AssertionError("Unexpected category deletion")

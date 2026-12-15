@@ -8652,3 +8652,10 @@ This entry accompanies the gallery-wall commit on main. Production deployment is
 
 ### Notes
 No deployment configuration or identity API changes.
+
+### 2026-12-15 - Store artwork category groups
+
+- Migration 20261215_054_work_type_groups.sql seeds Digital Art, Hand Art, Video, and Other. It backfills every category, enforces the group foreign key, and grants work_type_groups.manage to Admin and System Administrator.
+- Group names and ordering are editable. Category creation and moves require group-management authority. Artwork assignments retain their original category UUIDs.
+- Feed and search accept type_id alongside legacy type_code links. New categories use their UUID to populate the compatibility code column.
+- Verified the backfill, role grants, required group, and filters in an isolated PostgreSQL runtime. Production migration pending.

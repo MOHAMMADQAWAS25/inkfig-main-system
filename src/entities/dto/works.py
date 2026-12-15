@@ -13,14 +13,7 @@ from src.entities.dto.exhibition_ratings import WorkRatingSummary
 from src.entities.work_video_rules import MAX_VIDEO_POSTER_BYTES
 
 
-class WorkTypeResponse(BaseModel):
-    type_id: UUID
-    code: str
-    name_en: str
-    name_ar: str
-
-
-class UpdateWorkTypeRequest(BaseModel):
+class WorkTypeNames(BaseModel):
     name_en: str = Field(min_length=1, max_length=120)
     name_ar: str = Field(min_length=1, max_length=120)
 
@@ -36,11 +29,30 @@ class UpdateWorkTypeRequest(BaseModel):
             raise ValueError("Enter an English category name.")
         return value
 
+class SaveWorkTypeGroupRequest(WorkTypeNames):
+    position: int = Field(ge=0, le=10000)
+
+
+class WorkTypeGroupResponse(SaveWorkTypeGroupRequest):
+    group_id: UUID
+
+
+class WorkTypeResponse(BaseModel):
+    type_id: UUID
+    code: str
+    name_en: str
+    name_ar: str
+    group: WorkTypeGroupResponse
+    position: int
+    direct_selection: bool
+
+
+class UpdateWorkTypeRequest(WorkTypeNames):
+    group_id: UUID
+
+
 class CreateWorkTypeRequest(UpdateWorkTypeRequest):
-    @property
-    def code(self) -> str:
-        ascii_name = normalize("NFKD", self.name_en).encode("ascii", "ignore").decode().lower()
-        return re.sub(r"[^a-z0-9]+", "-", ascii_name).strip("-")[:64].rstrip("-")
+    pass
 
 
 class WorkLinkRequest(BaseModel):

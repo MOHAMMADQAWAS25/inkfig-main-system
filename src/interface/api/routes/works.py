@@ -22,6 +22,8 @@ from src.entities.dto.works import (
     WorkTypeResponse,
     CreateWorkTypeRequest,
     UpdateWorkTypeRequest,
+    SaveWorkTypeGroupRequest,
+    WorkTypeGroupResponse,
     WorkUploadResponse,
 )
 from src.entities.exceptions.works import (
@@ -37,9 +39,13 @@ from src.entities.exceptions.works import (
     WorkNotFoundError,
     WorkSearchUnavailableError,
     WorkTypeNotFoundError,
+    WorkTypeGroupNotFoundError,
+    WorkTypeGroupPermissionError,
 )
 from src.interface.dependencies.authentication import (
+    AuthenticatedPrincipal,
     get_current_user,
+    get_optional_principal,
     get_optional_user,
     require_permission,
 )
@@ -140,11 +146,41 @@ async def create_type(
     data: CreateWorkTypeRequest,
     service: Annotated[WorkService, Depends(get_work_service)],
     actor: Annotated[UUID, Depends(require_permission("work_types.create"))],
+    group_manager: Annotated[UUID, Depends(require_permission("work_type_groups.manage"))],
 ) -> WorkTypeResponse:
-    created = await service.create_type(data)
-    if created is None:
-        raise HTTPException(409, "This artwork category is already in use or reserved.")
-    return created
+    try:
+        return await service.create_type(data)
+    except WorkTypeGroupNotFoundError as error:
+        raise HTTPException(404, "Artwork category group not found.") from error
+
+
+@router.get("/types/groups", response_model=list[WorkTypeGroupResponse])
+async def list_type_groups(
+    service: Annotated[WorkService, Depends(get_work_service)],
+) -> list[WorkTypeGroupResponse]:
+    return await service.list_type_groups()
+
+
+@router.post("/types/groups", response_model=WorkTypeGroupResponse, status_code=201)
+async def create_type_group(
+    data: SaveWorkTypeGroupRequest,
+    service: Annotated[WorkService, Depends(get_work_service)],
+    actor: Annotated[UUID, Depends(require_permission("work_type_groups.manage"))],
+) -> WorkTypeGroupResponse:
+    return await service.save_type_group(None, data)
+
+
+@router.patch("/types/groups/{group_id}", response_model=WorkTypeGroupResponse)
+async def update_type_group(
+    group_id: UUID,
+    data: SaveWorkTypeGroupRequest,
+    service: Annotated[WorkService, Depends(get_work_service)],
+    actor: Annotated[UUID, Depends(require_permission("work_type_groups.manage"))],
+) -> WorkTypeGroupResponse:
+    try:
+        return await service.save_type_group(group_id, data)
+    except WorkTypeGroupNotFoundError as error:
+        raise HTTPException(404, "Artwork category group not found.") from error
 
 
 @router.patch("/types/{type_id}", response_model=WorkTypeResponse)
@@ -153,8 +189,15 @@ async def update_type(
     data: UpdateWorkTypeRequest,
     service: Annotated[WorkService, Depends(get_work_service)],
     actor: Annotated[UUID, Depends(require_permission("work_types.edit"))],
+    principal: Annotated[AuthenticatedPrincipal | None, Depends(get_optional_principal)],
 ) -> WorkTypeResponse:
-    updated = await service.update_type(type_id, data)
+    can_move = principal is not None and bool({"work_type_groups.manage", "system.manage"} & principal.permissions)
+    try:
+        updated = await service.update_type(type_id, data, can_move)
+    except WorkTypeGroupNotFoundError as error:
+        raise HTTPException(404, "Artwork category group not found.") from error
+    except WorkTypeGroupPermissionError as error:
+        raise HTTPException(403, "You do not have permission to change the category group.") from error
     if updated is None:
         raise HTTPException(404, "Artwork category not found.")
     return updated
@@ -177,9 +220,10 @@ async def feed(
     limit: int = Query(20, ge=1, le=50),
     before: datetime | None = None,
     type_code: str | None = Query(default=None, min_length=1, max_length=64),
+    type_id: UUID | None = None,
     owner_user_id: UUID | None = None,
 ) -> WorkFeedResponse:
-    return await service.feed(viewer, limit, before, type_code, owner_user_id)
+    return await service.feed(viewer, limit, before, f"id:{type_id}" if type_id else type_code, owner_user_id)
 
 
 @router.get("/most-liked", response_model=list[GalleryWallWork])
@@ -198,6 +242,7 @@ async def search(
     query: str = Query(min_length=3, max_length=60),
     limit: int = Query(20, ge=1, le=50),
     type_code: str | None = Query(default=None, min_length=1, max_length=64),
+    type_id: UUID | None = None,
     cursor: int = Query(0, ge=0, le=10_000),
     owner_user_id: UUID | None = None,
 ) -> WorkSearchFeedResponse:
@@ -206,7 +251,7 @@ async def search(
         raise HTTPException(422, "Search query must contain 3 to 60 characters.")
     try:
         return await service.search(
-            query, viewer, limit, type_code, cursor, owner_user_id
+            query, viewer, limit, f"id:{type_id}" if type_id else type_code, cursor, owner_user_id
         )
     except WorkSearchUnavailableError as error:
         raise HTTPException(
