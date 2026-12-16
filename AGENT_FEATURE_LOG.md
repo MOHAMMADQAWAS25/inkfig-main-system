@@ -9081,3 +9081,67 @@ Updated ExhibitionMediaWorker and the three CloudWatch alarms directly through A
 ### Notes
 
 The dashboard alarms have no email subscription. Rendering still takes time. The browser stops after 14 checks, roughly three minutes in the foreground. A later revisit can check again.
+
+
+## 2026-12-16 - Validate current permissions and account state on the main API
+
+### Request
+
+Apply account bans and permission changes to signed-in users while preserving unrelated access after action-specific restrictions.
+
+### Changes
+
+- Cookie and bearer authentication both require a valid access token and current database version. Resolve role grants from PostgreSQL. The short lookup transaction closes before the main application starts upload transactions. Public browsing without credentials skips it. Existing action restrictions remain in the write paths.
+- No changes to block scopes, durations or anonymous browsing rules.
+
+### Repositories
+
+- `inkfig-user-system` ? session validation and socket revocation
+- `inkfig-main-system` ? protected work and exhibition requests
+- `inkfig-user-FE` ? browser sign-out and refresh handling
+
+### Files
+
+- `src/interface/dependencies/authentication.py` ? resolve live permissions and reject stale access
+- `src/infrastructure/repositories/session_access.py` ? indexed account and grant lookup
+- `tests/test_cookie_authentication.py` ? regression coverage or current-version authentication fixture
+- `docs/agent/PROJECT_STATE.md` and `docs/collaboration/tasks/INKFIG-SESSION-093.md` ? handoff
+
+### API
+
+- Protected requests require an active verified account with matching access-token version. Invalid session returns 401 and missing grants return 403. No new HTTP fields.
+- `POST /api/v1/auth/refresh` clears cookies on invalid refresh. `POST /api/v1/notifications/socket-ticket` signs a versioned ticket. WebSocket adds `session.revoked`.
+
+### Database
+
+No migration required. Reuse account, role, refresh token and WebSocket connection rows and existing indexes.
+
+### Permissions and scope
+
+Existing backend role and resource permissions remain required. Account restrictions affect all sessions. Publishing, participation and reporting blocks are specific to their scopes.
+
+### Frontend
+
+Browser session removal clears cached data in open tabs. No route or form changes.
+
+### Verification
+
+- [passed] python -m pytest -q (443 passed, 5 skipped)
+- [passed] python -m mypy src tests (159 files)
+- [passed] Read-only PostgreSQL check of active and stale versions plus five synthetic SQL cases for inactivity, suspension, stale versions and verification
+- [passed] Verified Lambda and EC2 release digests, health and public catalog checks.
+- [not run] Live suspension of a real user ? exercised with controlled fixtures instead.
+
+### Deployment
+
+Direct AWS Lambda package update and EC2 restart with the tested Lambda fallback. EC2 restored as primary. No migration or new environment variable.
+
+### Git
+
+- Branch: `fix/session-enforcement-093` to `main`
+- Commit: `794ac9e`
+- Push: successful
+
+### Notes
+
+No real account was suspended to test this. WebSocket delivery is best effort. A disconnected browser can retain a stale view until its next authenticated request. Requests already authorized and previously issued signed media URLs are not retroactively canceled.
