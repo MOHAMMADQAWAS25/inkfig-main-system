@@ -10,6 +10,8 @@ from PIL import Image
 
 from src.app.services.web_checks import WebJob, check_next
 from src.infrastructure.integrations import google_vision as vision
+from src.infrastructure.integrations import serpapi_lens as lens
+from src.infrastructure.config.settings import Settings
 from src.infrastructure.repositories.exhibition_repository import SqlAlchemyExhibitionRepository
 from src.interface import publication_worker
 
@@ -82,9 +84,13 @@ def test_no_claim_no_access() -> None:
 def test_disabled_or_video_worker_does_not_start(monkeypatch: pytest.MonkeyPatch) -> None:
     factory = MagicMock()
     monkeypatch.setattr(publication_worker, "get_session_factory", factory)
-    for enabled, kind in [(False, "image"), (True, "video")]:
-        monkeypatch.setattr(publication_worker, "get_settings", MagicMock(return_value=MagicMock(
-            google_web_detection=enabled, media_storage_mode="r2", media_job_kind=kind)))
+    for settings in [
+        Settings(media_storage_mode="r2", google_web_detection=False, serpapi_web_detection=False),
+        Settings(media_storage_mode="r2", google_web_detection=True, media_job_kind="video"),
+        Settings(media_storage_mode="r2", serpapi_web_detection=True, media_job_kind="video"),
+        Settings(media_storage_mode="legacy", serpapi_web_detection=True),
+    ]:
+        monkeypatch.setattr(publication_worker, "get_settings", MagicMock(return_value=settings))
         asyncio.run(publication_worker._check_web(uuid4(), None))
     factory.assert_not_called()
 
@@ -99,3 +105,48 @@ def test_queue_opt_in_exhibition_photos_only() -> None:
     query = str(session.execute.await_args.args[0])
     assert "upload_exhibition_id is not null" in query and "mime_type like 'image/%'" in query
     assert "on conflict (work_id) do nothing" in query
+    asyncio.run(repo._queue_web_check(uuid4(), reuse_from=uuid4()))
+    query = str(session.execute.await_args.args[0])
+    assert "c.status in ('matched','clear')" in query and "s.user_id=w.owner_user_id" in query
+
+
+def test_lens_exact_only(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
+    calls = []
+    caplog.set_level("INFO")
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        assert request.url.host == "serpapi.com"
+        if request.method == "POST":
+            assert b"clean-jpeg" in request.content and b"private-source" not in request.content
+            return httpx.Response(200, json={"image_id": "example-id"})
+        assert dict(request.url.params) == dict(api_key="fixture-secret", image_id="example-id",
+                                               engine="google_lens", type="exact_matches", hl="en")
+        return httpx.Response(200, json={
+            "search_metadata": {"status": "Success"},
+            "visual_matches": [{"link": "https://unrelated.example"}],
+            "exact_matches": [{"link": url} for url in [
+                "javascript:void(0)", "https://media.inkfig-hu.com/a", "https://serpapi.com/a",
+                "https://gallery.example/a#top", "https://gallery.example/a",
+                *[f"https://museum.example/{i}" for i in range(12)],
+            ]],
+        })
+
+    monkeypatch.setattr(lens, "parameter", lambda name: "fixture-secret")
+    monkeypatch.setattr(lens, "clean_jpeg", lambda _: b"clean-jpeg")
+    monkeypatch.setattr(httpx, "AsyncHTTPTransport", lambda: httpx.MockTransport(handle))
+    results = asyncio.run(lens.detect(b"private-source"))
+    assert calls == ["/image", "/search.json"]
+    assert "fixture-secret" not in caplog.text
+    assert len(results) == 5 and all(x.image_url is None and x.kind == "full" for x in results)
+    assert results[0].url == "https://gallery.example/a"
+    assert results[1].url == "https://museum.example/0"
+
+
+def test_lens_empty_vs_failure() -> None:
+    assert not lens.sources({"search_metadata": {"status": "Success"}, "exact_matches": []})
+    assert not lens.sources({"error": "Google Lens hasn't returned any results."})
+    with pytest.raises(ValueError):
+        lens.sources({"error": "Insufficient credits"})
+    with pytest.raises(ValueError):
+        lens.sources({"search_metadata": {"status": "Success"}, "visual_matches": []})

@@ -23,7 +23,7 @@ def get_exhibition_service(
         assets = R2ImageStorage(settings, "exhibitions")
         return ExhibitionService(SqlAlchemyExhibitionRepository(
                                      session, assets, work_storage(settings),
-                                     web_detection=settings.google_web_detection),
+                                     web_detection=settings.web_detection_enabled),
                                  assets, BannerProcessor(assets))
     banners = SupabaseWorkStorage(
         settings.supabase_url, settings.supabase_secret_key, "exhibition-banners"

@@ -1,55 +1,20 @@
 """Send only cleaned image bytes. No metadata, file names or private URLs."""
 import asyncio
 import base64
-import io
 from typing import Any
-from urllib.parse import urlsplit
 
 import httpx
-from PIL import Image, ImageOps
 
 from src.entities.dto.exhibitions import WebSource
-from src.infrastructure.integrations.work_media import MAX_DECODED_PIXELS, MAX_IMAGE_PIXELS
+from src.infrastructure.integrations.web_image import clean_jpeg, external, parameter
 
 
 def _key() -> str:
-    import boto3  # type: ignore[import-untyped]
-    from botocore.config import Config  # type: ignore[import-untyped]
-
-    ssm = boto3.client("ssm", config=Config(connect_timeout=2, read_timeout=2, retries={"max_attempts": 1}))
-    return str(ssm.get_parameter(Name="/inkfig/main/google-vision-api-key",
-                                 WithDecryption=True)["Parameter"]["Value"])
+    return parameter("/inkfig/main/google-vision-api-key")
 
 
 def _payload(data: bytes) -> str:
-    with Image.open(io.BytesIO(data), formats=["JPEG", "PNG", "WEBP", "GIF"]) as photo:
-        if photo.width * photo.height > MAX_IMAGE_PIXELS:
-            raise ValueError("Image too large")
-        photo.draft("RGB", (1600, 1600))
-        if photo.width * photo.height > MAX_DECODED_PIXELS:
-            raise ValueError("Decoded image too large")
-        photo.thumbnail((1600, 1600), Image.Resampling.LANCZOS)
-        pixels = ImageOps.exif_transpose(photo).convert("RGBA")
-        plain = Image.new("RGB", pixels.size, "white")
-        plain.paste(pixels, mask=pixels.getchannel("A"))
-        output = io.BytesIO()
-        plain.save(output, "JPEG", quality=90)
-    return base64.b64encode(output.getvalue()).decode("ascii")
-
-
-def _external(value: Any) -> str | None:
-    if not isinstance(value, str) or len(value) > 2048 or "\\" in value or any(ord(c) <= 32 for c in value):
-        return None
-    try:
-        parts = urlsplit(value)
-        host = (parts.hostname or "").rstrip(".").lower()
-        if (parts.scheme not in ("http", "https") or parts.username is not None
-                or "." not in host or parts.port == 0 or host.endswith(".r2.cloudflarestorage.com")
-                or host == "inkfig-hu.com" or host.endswith(".inkfig-hu.com")):
-            return None
-        return value
-    except ValueError:
-        return None
+    return base64.b64encode(clean_jpeg(data)).decode("ascii")
 
 
 def sources(web: dict[str, Any]) -> list[WebSource]:
@@ -58,16 +23,16 @@ def sources(web: dict[str, Any]) -> list[WebSource]:
     seen_images: set[str] = set()
     for field in ("fullMatchingImages", "partialMatchingImages"):
         for page in web.get("pagesWithMatchingImages", []):
-            url = _external(page.get("url"))
+            url = external(page.get("url"))
             if not url or not page.get(field):
                 continue
-            image = next((valid for item in page[field] if (valid := _external(item.get("url")))), None)
+            image = next((valid for item in page[field] if (valid := external(item.get("url")))), None)
             if image:
                 seen_images.add(image)
             found.setdefault(url, WebSource(kind="full" if field == "fullMatchingImages" else "partial",
                                            url=url, image_url=image))
         for item in web.get(field, []):
-            url = _external(item.get("url"))
+            url = external(item.get("url"))
             if url and url not in seen_images:
                 found.setdefault(url, WebSource(kind="full" if field == "fullMatchingImages" else "partial",
                                                url=url))

@@ -3,6 +3,10 @@ Transform: AWS::Serverless-2016-10-31
 Description: InkFig Main System FastAPI Lambda
 
 Parameters:
+  SerpApiWebDetection:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
   GoogleWebDetection:
     Type: String
     Default: "false"
@@ -81,6 +85,7 @@ Parameters:
     Description: WebSocket API ID exported by inkfig-user-system.
 
 Conditions:
+  UseLens: !Equals [!Ref SerpApiWebDetection, "true"]
   UseTestedOrigin: !Not [!Equals [!Ref TestedOriginApiId, ""]]
 
 Globals:
@@ -99,6 +104,7 @@ Globals:
         CORS_ORIGINS: !Ref CorsOrigins
         MEDIA_STORAGE_MODE: !Ref MediaStorageMode
         GOOGLE_WEB_DETECTION: !Ref GoogleWebDetection
+        SERPAPI_WEB_DETECTION: !Ref SerpApiWebDetection
         SUPABASE_URL: !Ref SupabaseUrl
         SUPABASE_SECRET_KEY: !Ref SupabaseSecretKey
         DATABASE_URL: !Ref DatabaseUrl
@@ -221,7 +227,10 @@ Resources:
             Statement:
               - Effect: Allow
                 Action: ssm:GetParameter
-                Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/inkfig/main/google-vision-api-key"
+                Resource: !If
+                  - UseLens
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/inkfig/main/serpapi-api-key"
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/inkfig/main/google-vision-api-key"
               - Effect: Allow
                 Action: [sqs:ReceiveMessage, sqs:DeleteMessage, sqs:GetQueueAttributes]
                 Resource: !GetAtt ImageQueue.Arn

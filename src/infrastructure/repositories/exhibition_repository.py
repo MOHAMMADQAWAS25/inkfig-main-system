@@ -30,7 +30,8 @@ from src.infrastructure.integrations.watermark_queue import notify_media_change
 _WEB_MATCH = """
     (select jsonb_build_object('status',wc.status,'sources',wc.sources)
      from inkfig_internal.exhibition_web_checks wc
-     where wc.work_id=s.work_id and s.status='pending') as web_check,
+     where wc.work_id=s.work_id and s.status='pending'
+       and w.upload_exhibition_id=s.exhibition_id and w.mime_type like 'image/%') as web_check,
 """
 
 # Project this scalar only on the manager page. The submission order, not the
@@ -441,8 +442,21 @@ class SqlAlchemyExhibitionRepository:
             from info p, info c where p.work_id=:old and c.work_id=:new
         """), {"old": previous, "new": current}))
 
-    async def _queue_web_check(self, work_id: UUID) -> None:
+    async def _queue_web_check(self, work_id: UUID, *, reuse_from: UUID | None = None) -> None:
         if self.web_detection:
+            if reuse_from is not None:
+                # A text-only revision is not a new upload. Never scan an older file.
+                await self.session.execute(text("""
+                    insert into inkfig_internal.exhibition_web_checks(work_id, status, sources)
+                    select w.work_id, c.status, c.sources from public.works w
+                    join public.exhibition_submissions s on s.submission_id=:previous
+                        and s.exhibition_id=w.upload_exhibition_id and s.user_id=w.owner_user_id
+                    join inkfig_internal.exhibition_web_checks c on c.work_id=s.work_id
+                    where w.work_id=:id and w.mime_type like 'image/%'
+                      and c.status in ('matched','clear')
+                    on conflict (work_id) do nothing
+                """), {"id": work_id, "previous": reuse_from})
+                return
             await self.session.execute(text("""
                 insert into inkfig_internal.exhibition_web_checks(work_id)
                 select work_id from public.works where work_id=:id
@@ -468,7 +482,7 @@ class SqlAlchemyExhibitionRepository:
                    "attempt": parent["attempt_number"] + 1, "replaced": not reused})
             if new_id is None:
                 raise ExhibitionError(409, "Only the latest rejected attempt can be resubmitted.")
-            await self._queue_web_check(work_id)
+            await self._queue_web_check(work_id, reuse_from=source if reused else None)
             return new_id
         submission = await self.session.scalar(
             text("""insert into exhibition_submissions(exhibition_id, work_id, user_id)

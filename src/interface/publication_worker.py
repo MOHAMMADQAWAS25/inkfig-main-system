@@ -16,22 +16,25 @@ from src.infrastructure.repositories import rejected_media
 
 async def _check_web(work_id: UUID | None, context: Any) -> None:
     settings = get_settings()
-    if not (settings.google_web_detection and settings.media_storage_mode == "r2"
-            and settings.media_job_kind == "image"):
+    if not settings.web_detection_enabled or settings.media_job_kind != "image":
         return
     try:
         from src.app.services.web_checks import check_next
-        from src.infrastructure.integrations.google_vision import detect
+        if settings.serpapi_web_detection:
+            from src.infrastructure.integrations.serpapi_lens import detect
+        else:
+            from src.infrastructure.integrations.google_vision import detect
         from src.infrastructure.integrations.r2_images import R2ImageStorage
         from src.infrastructure.repositories.web_checks import SqlWebStore
 
-        async with asyncio.timeout(20), get_session_factory()() as db:
+        async with get_session_factory()() as db:
             for _ in range(5 if work_id is None else 1):
-                if context and context.get_remaining_time_in_millis() < 25000:
+                if context and context.get_remaining_time_in_millis() < 40000:
                     break
-                if not await check_next(SqlWebStore(db), R2ImageStorage(settings).read_private_source,
-                                        detect, work_id):
-                    break
+                async with asyncio.timeout(35):
+                    if not await check_next(SqlWebStore(db), R2ImageStorage(settings).read_private_source,
+                                            detect, work_id):
+                        break
     except Exception:
         logging.getLogger(__name__).warning("Web check deferred to scheduled recovery")
 

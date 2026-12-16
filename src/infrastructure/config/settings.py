@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     cors_origins: list[str] = ["http://localhost:5173"]
     media_storage_mode: Literal["legacy", "r2"] = "legacy"
     google_web_detection: bool = False
+    serpapi_web_detection: bool = False
     cf_media_purge_token: str = ""
     cloudflare_zone_id: str = ""
     supabase_url: str = ""
@@ -34,6 +35,10 @@ class Settings(BaseSettings):
     image_queue_url: str = ""
     video_queue_url: str = ""
     media_job_kind: Literal["image", "video"] = "image"
+
+    @property
+    def web_detection_enabled(self) -> bool:
+        return self.media_storage_mode == "r2" and (self.serpapi_web_detection or self.google_web_detection)
 
     model_config = SettingsConfigDict(
         env_file=".env",
