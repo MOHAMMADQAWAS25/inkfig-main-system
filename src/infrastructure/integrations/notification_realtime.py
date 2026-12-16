@@ -13,6 +13,15 @@ logger = logging.getLogger(__name__)
 
 async def publish_exhibitions_changed(session: AsyncSession, exhibition_id: UUID) -> None:
     """Tell eligible exhibition managers to refresh their pending badge."""
+    await _publish_permission_update(session, "exhibitions.manage",
+        {"type": "exhibitions.changed", "exhibition_id": str(exhibition_id)})
+
+
+async def publish_reports_changed(session: AsyncSession) -> None:
+    await _publish_permission_update(session, "reports.manage", {"type": "reports.changed"})
+
+
+async def _publish_permission_update(session: AsyncSession, permission: str, event: dict[str, str]) -> None:
     endpoint = get_settings().websocket_management_endpoint
     if not endpoint:
         return
@@ -22,15 +31,15 @@ async def publish_exhibitions_changed(session: AsyncSession, exhibition_id: UUID
         where a.account_status='active' and a.is_active=true and a.email_verified_at is not null
         and exists(
             select 1 from user_roles r join role_permissions p on p.role_code=r.role_code
-            where r.user_id=c.user_id and p.permission_code='exhibitions.manage')
-    """))).scalars().all()
+            where r.user_id=c.user_id and p.permission_code=:permission)
+    """), {"permission": permission})).scalars().all()
     if not connections:
         return
     import boto3  # type: ignore[import-untyped]
     from botocore.exceptions import ClientError  # type: ignore[import-untyped]
 
     client = boto3.client("apigatewaymanagementapi", endpoint_url=endpoint)
-    payload = json.dumps({"type": "exhibitions.changed", "exhibition_id": str(exhibition_id)}).encode()
+    payload = json.dumps(event).encode()
     stale = []
     for connection in connections:
         try:

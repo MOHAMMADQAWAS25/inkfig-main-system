@@ -5,6 +5,10 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.responses import JSONResponse
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+from src.infrastructure.db.postgres.session import get_database_session
+from src.infrastructure.integrations.notification_realtime import publish_reports_changed
 from src.entities.dto.content_review import ContentReviewDecision, ContentReviewPage, ContentReviewStatus
 from src.app.services.related_artworks_service import RelatedArtworksService
 from src.entities.dto.related_artworks import RelatedArtworksResponse
@@ -514,3 +518,33 @@ async def delete_work_as_moderator(
         raise HTTPException(
             503, "Artwork removal is incomplete. Private backup or cache purge could not be verified."
         ) from error
+
+
+@router.post("/reports/{report_id}/delete-artwork", status_code=204)
+async def delete_reported_work(
+    report_id: UUID,
+    request: ModerateWorkDeletionRequest,
+    service: Annotated[WorkService, Depends(get_work_service)],
+    session: Annotated[AsyncSession, Depends(get_database_session)],
+    moderator: Annotated[UUID, Depends(require_permission("works.delete_any"))],
+    reviewer: Annotated[UUID, Depends(require_permission("reports.manage"))],
+) -> None:
+    work_id = await session.scalar(text("""
+        update content_reports set status='actioned', reviewer_user_id=:moderator, reviewed_at=now()
+        where report_id=:id and target_type='work' and status <> 'dismissed'
+        returning target_work_id
+    """), {"id": report_id, "moderator": moderator})
+    if work_id is None:
+        raise HTTPException(409, "This report has changed. Refresh and try again.")
+    # The work deletion commits this report update with the deletion and notification.
+    try:
+        await delete_work_as_moderator(work_id, request, service, moderator)
+    except HTTPException as error:
+        if error.status_code == 404:
+            raise HTTPException(409, "This report has changed. Refresh and try again.") from error
+        raise
+    try:
+        await publish_reports_changed(session)
+    except Exception:
+        await session.rollback()
+        logging.getLogger(__name__).exception("Report live delivery failed after artwork deletion")

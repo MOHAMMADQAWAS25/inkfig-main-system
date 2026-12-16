@@ -3,9 +3,13 @@ from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
 import pytest
+from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.entities.dto.works import ModeratedWorkTarget
+from src.app.services.work_service import WorkService
+from src.entities.dto.works import ModerateWorkDeletionRequest, ModeratedWorkTarget
+from src.entities.exceptions.works import StorageDeleteError
+from src.interface.api.routes import works
 from src.infrastructure.integrations.supabase_storage import SupabaseWorkStorage
 from src.infrastructure.repositories import work_repository
 
@@ -52,3 +56,21 @@ async def test_moderation_notifies_only_after_successful_deletion(
         "key": f"work_deleted:{target.work_id}",
     }
     live.assert_awaited_once_with(session, target.owner_user_id)
+
+
+@pytest.mark.asyncio
+async def test_report_deletion_does_not_commit_status_on_storage_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    session = AsyncMock(spec=AsyncSession)
+    work_id, moderator_id, report_id = uuid4(), uuid4(), uuid4()
+    session.scalar.return_value = work_id
+    service = AsyncMock(spec=WorkService)
+    service.delete_as_moderator.side_effect = StorageDeleteError
+    publish = AsyncMock()
+    monkeypatch.setattr(works, "publish_reports_changed", publish)
+    request = ModerateWorkDeletionRequest(reason="Copyright violation")
+    with pytest.raises(HTTPException) as error:
+        await works.delete_reported_work(report_id, request, service, session, moderator_id, moderator_id)
+    assert error.value.status_code == 503
+    service.delete_as_moderator.assert_awaited_once_with(work_id, moderator_id, request)
+    session.commit.assert_not_awaited()
+    publish.assert_not_awaited()
