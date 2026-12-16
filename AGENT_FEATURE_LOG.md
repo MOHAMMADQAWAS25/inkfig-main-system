@@ -8885,3 +8885,67 @@ Give reviewers evidence of web matches for new exhibition photos. Keep the featu
 ### Notes
 
 A web match can be the artist's own publication. No existing media was scanned. No service setting or billing cause was confirmed for Google's refusal.
+
+## 2026-12-16 - Enable Lens exact matches for new exhibition photos
+
+### Request
+
+Show a fixed blue web-match warning alongside duplicate and sensitive content in reviewer rows. Check only new exhibition photo uploads.
+
+### Changes
+
+- Pending reviewers with exhibitions.manage can open a blue Found online pill in the reserved middle warning slot for up to five external sources. No automatic decision. Public, personal, history, video and regular upload flows are excluded. Reused photos inherit completed results without another search.
+- The image worker uses a sanitized JPEG and the exact_matches response. The legacy Google provider is disabled. Internal duplicate matching, moderation and decisions are unchanged.
+
+### Repositories
+
+- `inkfig-main-system` delivered worker and configuration changes in 91c6fb2.
+- `inkfig-user-FE` delivered reviewer layout and tests in a64a24b.
+
+### Files
+
+- `src/infrastructure/integrations/{web_image,serpapi_lens,google_vision}.py` share image preparation and validate result links.
+- `template.yaml`, `EC2_MIGRATION.md`, `src/infrastructure/config/settings.py`, `src/interface/dependencies/{works,exhibitions}.py`, `src/interface/publication_worker.py` configure the provider and worker time budget.
+- `src/infrastructure/repositories/exhibition_repository.py` limits results and reuses existing checks.
+- `src/features/exhibitions/{MyExhibitionSubmissionsPage.tsx,mySubmissionRows.css,webMatch.css}` group the warning pills.
+- `tests/test_web_checks.py`, `tests/exhibitions.test.tsx` cover provider handling and visibility. Updated agent documentation and docs/collaboration/tasks/INKFIG-EXHIBITION-LENS-087.md.
+
+### API
+
+- `GET /api/v1/exhibitions/{id}/submissions?scope=manage` keeps existing request fields, access errors and optional web_check response. Only pending exhibition photos can show results. Provider failures are distinct from a clear check.
+
+### Database
+
+No migration required. Existing migration 056 verified. No historical files were scanned.
+
+### Permissions and scope
+
+- Backend validates `exhibitions.manage` for supervisor, admin and system administrator. Only ImageWorker receives access to the designated SerpApi credential in this stack.
+
+### Frontend
+
+- Pending Review Submissions has three aligned warning slots in both languages. Selecting the blue badge opens details with source links. Existing empty, checking and unavailable states remain.
+
+### Verification
+
+- [passed] python -m pytest -q (440 passed, 5 skipped)
+- [passed] python -m mypy src tests
+- [passed] sam validate, sam build, sam package
+- [passed] npm.cmd test -- --maxWorkers=3 (126 Node and 699 Vitest) and npm.cmd run build
+- [passed] Local browser checks at 15 widths in each language, live runtime checks and frontend asset comparison
+- [not run] Separate lint task unavailable in the web scripts
+- [not run] New production image search per owner instruction to avoid more test photos
+
+### Deployment
+
+- AWS main service and worker released directly. EC2 restored as primary. SerpApiWebDetection enabled with SSM SecureString and GoogleWebDetection disabled. Cloudflare frontend version 8e3ebe57-669b-486f-814b-d6c73bc98572. No new migrations.
+
+### Git
+
+- Branch: `feat/exhibition-lens-087`
+- Commit: `91c6fb2`
+- Push: successful to feature branch. Automatic approval review declined main push.
+
+### Notes
+
+External matches are advisory. Localhost used saved sources with simulated warning combinations. Verify the first real new submission. A main-only deployment before integration could revert this release.

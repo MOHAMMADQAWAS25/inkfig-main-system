@@ -1,6 +1,6 @@
 # Project state - inkfig-main-system
 
-2026-12-16 - [INKFIG-WEB-DETECTION-086](../collaboration/tasks/INKFIG-WEB-DETECTION-086.md). Implemented optional reviewer web matches. 056 applied. API and image worker support GOOGLE_WEB_DETECTION, disabled at release after Google returned 403. Verify Vision with synthetic data before enabling GoogleWebDetection on the stack and refreshing EC2.
+2026-12-16 - [INKFIG-EXHIBITION-LENS-087](../collaboration/tasks/INKFIG-EXHIBITION-LENS-087.md). Directly released 91c6fb2 (main backend) and a64a24b (web) on feat/exhibition-lens-087. SerpApiWebDetection is enabled for new exhibition photos. GoogleWebDetection remains off. No backfill. Keep both settings consistent on EC2 and Lambda.
 
 2026-12-15 - [INKFIG-CATEGORY-079](../collaboration/tasks/INKFIG-CATEGORY-079.md). Applied main 055. Group filters cover both categories. Active and archived members prevent deletion. The main API and web client are live.
 

@@ -1,6 +1,6 @@
 # Main API overview
 
-2026-12-16 - [INKFIG-WEB-DETECTION-086](../collaboration/tasks/INKFIG-WEB-DETECTION-086.md). GET /api/v1/exhibitions/{id}/submissions?scope=manage can include web_check on pending exhibition photos under exhibitions.manage. Other scopes omit it. Status is pending, retrying, clear, matched or unavailable. Sources contain kind, url and optional image_url. No web results change review decisions.
+2026-12-16 - [INKFIG-EXHIBITION-LENS-087](../collaboration/tasks/INKFIG-EXHIBITION-LENS-087.md). GET /api/v1/exhibitions/{id}/submissions?scope=manage retains the optional web_check contract. The image worker uses SerpApi Lens exact matches for new exhibition photo uploads only.
 
 2026-12-15 - [INKFIG-GALLERY-073](../collaboration/tasks/INKFIG-GALLERY-073.md). GET /api/v1/works/most-liked returns up to six public photo previews, including signed watermarked exhibition sizes, with private, no-store headers. GET /api/v1/exhibitions?period=featured pages current and upcoming events, falling back to the latest event by end time only when the schedule is empty.
 
