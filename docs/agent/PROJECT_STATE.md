@@ -1,5 +1,7 @@
 # Project state - inkfig-main-system
 
+2026-12-16 - [INKFIG-FEED-CATEGORIES-090](../collaboration/tasks/INKFIG-FEED-CATEGORIES-090.md). The home feed shows a group when any active member category has a published, publicly visible work from an active owner. Both category slots qualify. Search terms, artists, pagination and personal ranking do not affect the list.
+
 2026-12-16 - [INKFIG-EXHIBITION-LENS-087](../collaboration/tasks/INKFIG-EXHIBITION-LENS-087.md). Directly released 91c6fb2 (main backend) and a64a24b (web) on feat/exhibition-lens-087. SerpApiWebDetection is enabled for new exhibition photos. GoogleWebDetection remains off. No backfill. Keep both settings consistent on EC2 and Lambda.
 
 2026-12-15 - [INKFIG-CATEGORY-079](../collaboration/tasks/INKFIG-CATEGORY-079.md). Applied main 055. Group filters cover both categories. Active and archived members prevent deletion. The main API and web client are live.

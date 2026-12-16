@@ -8949,3 +8949,69 @@ No migration required. Existing migration 056 verified. No historical files were
 ### Notes
 
 External matches are advisory. Localhost used saved sources with simulated warning combinations. Verify the first real new submission. A main-only deployment before integration could revert this release.
+
+
+## 2026-12-16 - Hide empty home feed filters
+
+### Request
+
+Show a category or group on home only when it contains at least one public artwork.
+
+### Changes
+
+- The home feed shows a group when any active member category has a published, publicly visible work from an active owner. Both category slots qualify. Search terms, artists, pagination and personal ranking do not affect the list.
+- Keep All works available during loading. Clear an unavailable category after a successful fetch and preserve the search and artist.
+- Keep the complete catalog for upload, editing, administration and leaderboards.
+
+### Repositories
+
+- `inkfig-main-system` filters available categories in SQL.
+- `inkfig-user-FE` requests this list on the homepage.
+
+### Files
+
+- `src/app/services/work_service.py` Pass feed selection to the repository.
+- `src/entities/repositories/works.py` Define the optional filter.
+- `src/infrastructure/repositories/work_repository.py` Check both category slots with one EXISTS query.
+- `src/interface/api/routes/works.py` Expose feed_only.
+- `tests/test_feed_types.py` Test full and feed lists.
+- `tests/test_work_service.py` Align repository fake.
+- `docs/agent/PROJECT_STATE.md` and `docs/collaboration/tasks/INKFIG-FEED-CATEGORIES-090.md` record this release.
+
+### API
+
+- `GET /api/v1/works/types?feed_only=true` returns the existing type and group fields for populated categories. The boolean defaults to false. Invalid boolean values return 422.
+
+### Database
+
+No migration required. Uses inkfig_internal.visible_works with the same publication and account filters as the feed.
+
+### Permissions and scope
+
+Public for visitors and signed-in users. The backend checks visibility. No role changes.
+
+### Frontend
+
+Home uses a separate query for both languages. Refresh on mount, exhibition visibility updates, artwork edits and completed video uploads. No added polling.
+
+### Verification
+
+- [passed] python -m pytest -q (442 passed, 5 skipped)
+- [passed] python -m mypy src tests (158 files)
+- [passed] npm.cmd test -- --maxWorkers=2 (129 Node, 705 Vitest)
+- [passed] npm.cmd run build (chunk size warning)
+- [passed] Live checks matched all 22 categories and 4 groups to individual public feed results. One category and one group populated. English 1440px and Arabic 390px Chrome navigation each used one filter request. Both live entry assets matched the build.
+
+### Deployment
+
+Verified AWS Lambda and EC2 health and code, restored EC2 as primary, then published Cloudflare version bdff0e50-8cb2-4a84-a3b6-e79c7083ce97 directly. No environment changes.
+
+### Git
+
+- Branch: `feat/feed-categories-090` to `main`
+- Commit: `fb50da5`
+- Push: successful
+
+### Notes
+
+Changes made by other visitors can appear on the next homepage load. Previously deployed Lens commits are now included in main.
