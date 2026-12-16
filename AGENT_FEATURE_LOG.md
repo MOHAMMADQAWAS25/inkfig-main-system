@@ -9404,3 +9404,55 @@ No migration required. The query uses existing tables and the regular_work_ids v
 
 ### Notes
 Retain the existing URL and pending_count for compatibility.
+
+## 2026-12-16 - Edit pending exhibition submissions
+
+### Request
+Allow participants to edit their pending works until approval.
+
+### Changes
+- Edit title, description, categories and links on the existing pending exhibition upload. Preserve files, status, history and review signals.
+- Lock the exhibition and attempt before the artwork to serialize with decisions. Check owner, matching upload, pending status and active participation permissions. Reused media must retain a change from the rejected parent.
+- Preserve regular work editing and separate staff edit grants. Exclude legacy assignments and approved withdrawals from the pending edit path.
+
+### Repositories
+- `inkfig-main-system` validates saves.
+- `inkfig-user-FE` adds the owner editor.
+
+### Files
+- `src/interface/api/routes/works.py` Accept the pending submission ID.
+- `src/app/services/work_service.py` Pass the attempt to persistence.
+- `src/entities/repositories/works.py` Declare the optional scope.
+- `src/infrastructure/repositories/exhibition_repository.py` Lock the event and the pending attempt and verify participation.
+- `src/infrastructure/repositories/work_repository.py` Require matching uploaded work and owner, preserve metadata-only resubmission changes.
+- `tests/test_work_service.py` Update the fake repository signature.
+- `tests/test_exhibition_work_edit.py` Exercise the permission and status boundaries.
+
+### API
+- `PATCH /api/v1/works/{work_id}` accepts optional UUID query pending_submission_id. Existing metadata body and 204 success. Return 404 for mismatches, 403 for denied permissions, 409 for changed or suspended requests and 422 for invalid input or unchanged retry. Existing requests without this parameter retain the previous rules.
+
+### Database
+No migration required. Existing PostgreSQL row locks and transaction boundaries protect the save.
+
+### Permissions and scope
+- Backend checks works.upload and exhibitions.participate for this owner-only path. Existing exhibition_works.edit and exhibition_works.edit_any grants remain separate for staff.
+
+### Frontend
+- My Submissions row and private details expose Edit post for eligible pending uploads. A stale editor closes with a localized message and refreshes the list after navigation. No change to history, approval or rejection controls.
+
+### Verification
+- [passed] python -m pytest -q (470 passed, 5 skipped) and python -m mypy src tests. Read-only PostgreSQL EXPLAIN for both new locking queries.
+- [passed] npm run build and npm test (130 Node, 740 Vitest). Chrome using mock API data at five viewport sizes including approval during editing.
+- [failed] Intermediate checks caught a URL assertion, ambiguous status selector and an extra preview fetch during navigation. Corrected and retested.
+- [not run] Real production submission edits to preserve user data.
+
+### Deployment
+- Released directly to AWS Lambda and EC2. EC2 digest prefix ae16179b2eef, primary routing restored. Health and live API schema verified on both. Deploy API before web. No configuration changes.
+
+### Git
+- Branch: `feat/pending-owner-edit-105` to main
+- Commit: `625983e`
+- Push: successful
+
+### Notes
+No replacement of media and no reopening of previously decided submissions.
