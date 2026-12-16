@@ -9237,3 +9237,66 @@ Release the main API before the frontend.
 
 ### Deployment and Git
 Standard workflow from main. No user-system deployment.
+
+## 2026-12-16 - INKFIG-RELEASE-098 reports deployment
+
+### Request
+
+Pull and build the current InkFig repositories and release outstanding changes directly.
+
+### Changes
+
+Released the existing pending public review count and reported artwork removal workflow. Preserved storage, queue settings and worker versions. This release added no application edits.
+
+### Repositories
+
+- `inkfig-user-system` released report review and suspension.
+- `inkfig-main-system` released content counts and reported work removal.
+- `inkfig-user-FE` rebuilt a6f37f5 and verified the existing Cloudflare deployment.
+
+### Files
+
+- `src/interface/api/routes/works.py` handles count and removal.
+- `src/app/services/work_service.py`, `src/entities/repositories/works.py` and `src/infrastructure/repositories/work_repository.py` implement the count.
+- `src/infrastructure/integrations/notification_realtime.py` signals report changes.
+- `AGENT_FEATURE_LOG.md` records the direct release.
+
+### API
+
+- `GET /api/v1/works/content-review/pending-count` returns pending_count for the public queue with private, no-store caching.
+- `POST /api/v1/works/reports/{report_id}/delete-artwork` takes a reason and records the report outcome with the deletion. A stale target returns 409.
+
+### Database
+
+No migration required
+
+### Permissions and scope
+
+The main API requires reports.manage for the count and both reports.manage and works.delete_any for reported artwork removal. Existing system.manage access applies. The removal targets published regular works.
+
+### Frontend
+
+The existing Reports page shows reporter avatars and pending counts. The English and Arabic homepages referenced assets matching the production build.
+
+### Verification
+
+- [passed] python -m pytest -q (457 passed, 5 skipped)
+- [passed] python -m mypy src tests
+- [passed] sam validate --lint and sam build
+- [passed] npm.cmd test -- --maxWorkers=2 (856 passed) and npm.cmd run build
+- [passed] Lambda, EC2 and public API health, anonymous count and upload denial, pagination, CORS, no-store and work type filters passed.
+- [not run] Live moderation actions to avoid changing accounts or artwork.
+
+### Deployment
+
+Verified only the API package changed in the CloudFormation template after the initial check paused on the dependent HTTP API reference. Verified Lambda checksum, switched traffic to Lambda, refreshed EC2 and verified digest c8d752851d38 before restoring EC2 as primary. No new configuration.
+
+### Git
+
+- Branch: `main`
+- Commit: `f91894f`
+- Push: successful (application code already on main)
+
+### Notes
+
+Codex verified the user API first, then the main API and the already matching Cloudflare build. No frontend redeploy needed.
