@@ -138,8 +138,9 @@ async def related_artworks(
 @router.get("/types", response_model=list[WorkTypeResponse])
 async def list_types(
     service: Annotated[WorkService, Depends(get_work_service)],
+    feed_only: bool = False,
 ) -> list[WorkTypeResponse]:
-    return await service.list_types()
+    return await service.list_types(feed_only=feed_only)
 
 
 @router.post("/types", response_model=WorkTypeResponse, status_code=201)

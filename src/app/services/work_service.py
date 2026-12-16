@@ -112,8 +112,8 @@ class WorkService:
         self._video_screening, self._review_videos = video_screening, review_videos
         self._thumbnail_renderer = thumbnail_renderer
 
-    async def list_types(self) -> list[WorkTypeResponse]:
-        return await self._repository.list_types()
+    async def list_types(self, *, feed_only: bool = False) -> list[WorkTypeResponse]:
+        return await self._repository.list_types(feed_only=feed_only)
 
     async def create_type(self, data: CreateWorkTypeRequest) -> WorkTypeResponse:
         return await self._repository.create_type(data)

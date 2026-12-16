@@ -221,14 +221,26 @@ class SqlAlchemyWorkRepository:
             for row in rows
         ]
 
-    async def list_types(self) -> list[WorkTypeResponse]:
-        rows = await self._session.execute(
+    async def list_types(self, *, feed_only: bool = False) -> list[WorkTypeResponse]:
+        statement = (
             select(WorkTypeModel, WorkTypeGroupModel)
             .join(WorkTypeGroupModel, WorkTypeGroupModel.group_id == WorkTypeModel.group_id)
             .where(WorkTypeModel.is_active.is_(True), WorkTypeModel.code.not_in(RETIRED_WORK_TYPE_CODES))
             .order_by(WorkTypeGroupModel.position, WorkTypeGroupModel.group_id,
                       WorkTypeModel.position, WorkTypeModel.name_en, WorkTypeModel.type_id)
         )
+        if feed_only:
+            # Check the whole public feed, independent of pagination, search and personalization.
+            statement = statement.where(text("""
+                exists (
+                    select 1
+                    from inkfig_internal.visible_works w
+                    join user_accounts a on a.user_id = w.owner_user_id
+                    where w.status = 'published' and a.account_status = 'active'
+                      and (w.type_id = work_types.type_id or w.secondary_type_id = work_types.type_id)
+                )
+            """))
+        rows = await self._session.execute(statement)
         return [self._type_response(category, group) for category, group in rows]
 
     async def create_type(self, data: CreateWorkTypeRequest) -> WorkTypeResponse:

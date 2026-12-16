@@ -135,7 +135,7 @@ class FakeWorkRepository:
     async def delete_type(self, type_id: UUID) -> bool:
         raise AssertionError("Unexpected category deletion")
 
-    async def list_types(self) -> list[WorkTypeResponse]:
+    async def list_types(self, *, feed_only: bool = False) -> list[WorkTypeResponse]:
         return []
 
     async def create_draft(
