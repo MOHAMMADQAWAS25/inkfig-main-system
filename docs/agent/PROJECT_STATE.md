@@ -1,5 +1,7 @@
 # Project state - inkfig-main-system
 
+2026-12-16 - [INKFIG-WATERMARK-092](../collaboration/tasks/INKFIG-WATERMARK-092.md). Use the input time base on the video encoder and reuse static watermark layers. Monitor SQS age, dead letters and worker errors in CloudWatch.
+
 2026-12-16 - [INKFIG-FEED-CATEGORIES-090](../collaboration/tasks/INKFIG-FEED-CATEGORIES-090.md). The home feed shows a group when any active member category has a published, publicly visible work from an active owner. Both category slots qualify. Search terms, artists, pagination and personal ranking do not affect the list.
 
 2026-12-16 - [INKFIG-EXHIBITION-LENS-087](../collaboration/tasks/INKFIG-EXHIBITION-LENS-087.md). Directly released 91c6fb2 (main backend) and a64a24b (web) on feat/exhibition-lens-087. SerpApiWebDetection is enabled for new exhibition photos. GoogleWebDetection remains off. No backfill. Keep both settings consistent on EC2 and Lambda.

@@ -9015,3 +9015,69 @@ Verified AWS Lambda and EC2 health and code, restored EC2 as primary, then publi
 ### Notes
 
 Changes made by other visitors can appear on the next homepage load. Previously deployed Lens commits are now included in main.
+
+
+## 2026-12-16 - Repair variable-rate exhibition watermark videos and monitor retries
+
+### Request
+
+Resolve long exhibition media preparation and verify the SQS worker.
+
+### Changes
+
+- Use the input time base on the video encoder and reuse static watermark layers. Monitor SQS age, dead letters and worker errors in CloudWatch.
+- Preserve approval checks, signed links and existing retry rules.
+
+### Repositories
+
+- `inkfig-main-system` ? watermark worker and alarms
+- `inkfig-user-FE` ? visible pending media refresh
+
+### Files
+
+- `src/infrastructure/integrations/exhibition_watermark.py` ? preserve encoder timing and reuse watermark layers
+- `src/infrastructure/integrations/exhibition_media_worker.py` ? record sanitized failure context and propagate retries
+- `tests/test_watermark_queue.py` ? cover failure logging
+- `tests/test_exhibition_watermark.py` ? regression for variable-rate encoding and caching
+- `template.yaml` ? monitor failures, old messages and visible dead letters
+- `EC2_MIGRATION.md` ? document worker monitoring
+- `docs/agent/PROJECT_STATE.md` and `docs/collaboration/tasks/INKFIG-WATERMARK-092.md` ? verification and handoff
+
+### API
+
+No API changes. The existing public GET /api/v1/works/{work_id} preserves exhibition_id when present.
+
+### Database
+
+No migration required. The worker completed an existing approved job.
+
+### Permissions and scope
+
+No new permissions. The backend enforces public visibility, approval and exhibition start. Private originals remain protected.
+
+### Frontend
+
+No frontend changes in this repository. See the paired web release.
+
+### Verification
+
+- [passed] pytest (443 passed, 5 skipped)
+- [passed] mypy (158 files)
+- [passed] sam validate --region eu-west-1
+- [passed] sam build ExhibitionMediaWorker --build-dir ../wm092-final
+- [passed] Reproduced the variable-rate timestamp collision and verified a marked output of 494 frames with increasing timestamps and audio.
+- [passed] Requeued one approved submission. Production render completed in 8.525 s plus 2.149 s initialization. All 17 approved images and 4 approved videos had ready media for their current logos. Old retries returned in under 100 ms each. Both queues drained.
+
+### Deployment
+
+Updated ExhibitionMediaWorker and the three CloudWatch alarms directly through AWS. No EC2, concurrency or storage configuration change. No migration or new environment variable.
+
+### Git
+
+- Branch: `fix/watermark-video-092` to `main`
+- Commit: `82660d4`
+- Push: successful
+
+### Notes
+
+The dashboard alarms have no email subscription. Rendering still takes time. The browser stops after 14 checks, roughly three minutes in the foreground. A later revisit can check again.
