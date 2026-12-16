@@ -74,3 +74,31 @@ async def test_report_deletion_does_not_commit_status_on_storage_failure(monkeyp
     service.delete_as_moderator.assert_awaited_once_with(work_id, moderator_id, request)
     session.commit.assert_not_awaited()
     publish.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("valid", [True, False])
+async def test_exhibition_report_removal_uses_existing_workflow(
+    monkeypatch: pytest.MonkeyPatch, valid: bool
+) -> None:
+    session = AsyncMock(spec=AsyncSession)
+    work_id, actor, report_id, exhibition_id = uuid4(), uuid4(), uuid4(), uuid4()
+    session.scalar.side_effect = [work_id, work_id if valid else None]
+    service = AsyncMock(spec=works.ExhibitionService)
+    publish = AsyncMock()
+    monkeypatch.setattr(works, "publish_reports_changed", publish)
+    request = ModerateWorkDeletionRequest(reason="Copyright violation")
+    operation = works.remove_reported_exhibition_work(
+        report_id, exhibition_id, request, service, session, actor, actor
+    )
+    if valid:
+        await operation
+        service.remove_work.assert_awaited_once_with(actor, exhibition_id, work_id, request.reason)
+        publish.assert_awaited_once()
+    else:
+        with pytest.raises(HTTPException) as error:
+            await operation
+        assert error.value.status_code == 409
+        service.remove_work.assert_not_awaited()
+        publish.assert_not_awaited()
+    session.commit.assert_not_awaited()

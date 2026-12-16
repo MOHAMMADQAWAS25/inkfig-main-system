@@ -14,6 +14,8 @@ from src.app.services.related_artworks_service import RelatedArtworksService
 from src.entities.dto.related_artworks import RelatedArtworksResponse
 from src.interface.dependencies.works import get_related_artworks_service
 
+from src.app.services.exhibition_service import ExhibitionService
+from src.interface.dependencies.exhibitions import get_exhibition_service
 from src.app.services.work_service import WorkService
 from src.entities.dto.works import (
     CreateWorkUploadRequest,
@@ -539,11 +541,14 @@ async def delete_reported_work(
     moderator: Annotated[UUID, Depends(require_permission("works.delete_any"))],
     reviewer: Annotated[UUID, Depends(require_permission("reports.manage"))],
 ) -> None:
+    # Lock the work before the report. Two reports for one work can be handled concurrently.
+    await session.execute(text("""
+        select w.work_id from works w join content_reports r on w.work_id=r.target_work_id
+        where r.report_id=:id and w.owner_user_id=r.target_user_id for update of w
+    """), {"id": report_id})
     work_id = await session.scalar(text("""
-        update content_reports set status='actioned', reviewer_user_id=:moderator, reviewed_at=now()
-        where report_id=:id and target_type='work' and status <> 'dismissed'
-        returning target_work_id
-    """), {"id": report_id, "moderator": moderator})
+        select inkfig_internal.take_report_action(:id,:moderator,'post_deleted',:reason)
+    """), {"id": report_id, "moderator": moderator, "reason": request.reason})
     if work_id is None:
         raise HTTPException(409, "This report has changed. Refresh and try again.")
     # The work deletion commits this report update with the deletion and notification.
@@ -553,8 +558,37 @@ async def delete_reported_work(
         if error.status_code == 404:
             raise HTTPException(409, "This report has changed. Refresh and try again.") from error
         raise
+    await notify_report_reviewers(session)
+
+
+@router.post("/reports/{report_id}/remove-exhibition-work", status_code=204)
+async def remove_reported_exhibition_work(
+    report_id: UUID,
+    exhibition_id: UUID,
+    request: ModerateWorkDeletionRequest,
+    service: Annotated[ExhibitionService, Depends(get_exhibition_service)],
+    session: Annotated[AsyncSession, Depends(get_database_session)],
+    moderator: Annotated[UUID, Depends(require_permission("exhibitions.remove_work"))],
+    reviewer: Annotated[UUID, Depends(require_permission("reports.manage"))],
+) -> None:
+    work_id = await session.scalar(text("""
+        select s.work_id from exhibitions e join exhibition_submissions s using(exhibition_id)
+        join content_reports r on r.target_work_id=s.work_id and r.target_user_id=s.user_id
+        where r.report_id=:id and e.exhibition_id=:exhibition and s.status='approved'
+            and e.event_at<=statement_timestamp()
+        for update of e,s
+    """), {"id": report_id, "exhibition": exhibition_id})
+    if work_id is None or work_id != await session.scalar(text("""
+        select inkfig_internal.take_report_action(:id,:actor,'exhibition_removed',:reason,null,:exhibition)
+    """), {"id": report_id, "actor": moderator, "reason": request.reason, "exhibition": exhibition_id}):
+        raise HTTPException(409, "This report has changed. Refresh and try again.")
+    await service.remove_work(moderator, exhibition_id, work_id, request.reason)
+    await notify_report_reviewers(session)
+
+
+async def notify_report_reviewers(session: AsyncSession) -> None:
     try:
         await publish_reports_changed(session)
     except Exception:
         await session.rollback()
-        logging.getLogger(__name__).exception("Report live delivery failed after artwork deletion")
+        logging.getLogger(__name__).exception("Report live delivery failed after content removal")
