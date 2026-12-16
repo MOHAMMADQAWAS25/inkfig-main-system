@@ -5,6 +5,8 @@ from uuid import UUID
 import jwt
 from fastapi import Depends, Header, HTTPException, Request
 
+from src.infrastructure.db.postgres.session import get_session_factory
+from src.infrastructure.repositories.session_access import current_access
 from src.infrastructure.config.settings import Settings, get_settings
 
 
@@ -34,26 +36,27 @@ async def get_optional_principal(
         return None
     try:
         claims = jwt.decode(
-            token, settings.jwt_secret, algorithms=["HS256"], issuer=settings.jwt_issuer
+            token, settings.jwt_secret, algorithms=["HS256"], issuer=settings.jwt_issuer,
+            options={"require": ["exp", "sub", "type", "ver"]},
         )
-        if claims.get("type") != "access":
+        if claims["type"] != "access" or type(claims["ver"]) is not int:
             raise ValueError
-        permissions = claims.get("permissions", [])
-        if not isinstance(permissions, list) or not all(isinstance(item, str) for item in permissions):
-            raise ValueError
-        return AuthenticatedPrincipal(UUID(claims["sub"]), str(claims.get("role", "viewer")), frozenset(permissions))
-    except Exception as error:
-        raise HTTPException(
-            status_code=401, detail="Invalid or expired access token."
-        ) from error
+        user_id = UUID(claims["sub"])
+    except (jwt.InvalidTokenError, ValueError, TypeError, AttributeError) as error:
+        raise HTTPException(401, "Invalid or expired access token.") from error
+
+    # Close the read transaction before upload services open their own transactions.
+    async with get_session_factory()() as session:
+        access = await current_access(session, user_id, claims["ver"])
+    if access is None:
+        raise HTTPException(401, "This session has ended.")
+    role, permissions = access
+    return AuthenticatedPrincipal(user_id, role, permissions)
 
 
 async def get_optional_user(
-    settings: Annotated[Settings, Depends(get_settings)],
-    request: Request,
-    authorization: Annotated[str | None, Header()] = None,
+    principal: Annotated[AuthenticatedPrincipal | None, Depends(get_optional_principal)],
 ) -> UUID | None:
-    principal = await get_optional_principal(settings, request, authorization)
     return None if principal is None else principal.user_id
 
 
