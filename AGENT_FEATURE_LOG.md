@@ -9351,3 +9351,56 @@ Separate pending account and post reports, retire Mark reviewed, show the total 
 
 ### Notes
 Old actions are identified as deletions only when an audit matches. Unknown historical decisions remain labelled as earlier actions.
+
+## 2026-12-16 - Review Content counters
+
+### Request
+Show a total on Pending, Approved and Rejected before opening the lists.
+
+### Changes
+- Use one aggregate of public review records with the same approved-work restriction as the list. Keep rejected decisions after post removal and exclude exhibition submissions.
+- Reuse the existing count request and invalidate the summary after successful decisions. Preserve pending-only navigation totals and independent pagination.
+
+### Repositories
+- `inkfig-main-system` returns all three totals.
+- `inkfig-user-FE` displays them.
+
+### Files
+- `src/entities/dto/content_review.py` Defines all three counts.
+- `src/entities/repositories/works.py` Types the count query.
+- `src/app/services/work_service.py` Returns the summary.
+- `src/infrastructure/repositories/work_repository.py` Counts public reviews, restricting approvals to regular works.
+- `src/interface/api/routes/works.py` Returns the protected summary.
+- `tests/test_work_service.py` Checks response fields and cache policy.
+- `tests/test_content_review_counts.py` Checks public scope, removal and empty totals.
+
+### API
+- `GET /api/v1/works/content-review/pending-count` adds approved_count and rejected_count alongside pending_count. No request changes. Existing private no-store caching, authorization and errors remain in effect.
+
+### Database
+No migration required. The query uses existing tables and the regular_work_ids view.
+
+### Permissions and scope
+- The backend requires reports.manage for administrators and system administrators. Only public submission reviews are counted.
+
+### Frontend
+- /:language/admin/reports displays Pending, Approved and Rejected totals, including zero, in English and Arabic. Mobile tabs stack the number under its label. Existing loading, empty, error and dialog behavior stays unchanged.
+
+### Verification
+- [passed] python -m pytest -q (460 passed, 5 skipped) and python -m mypy src tests.
+- [passed] Read-only production comparison against each list query.
+- [passed] npm run build and npm test (130 Node, 738 Vitest).
+- [failed] An intermediate rerun after integrating Arabic toolbar CSS had one first-login route timing failure. Full suite passed on rerun.
+- [passed] Chrome with mocked data in nine layouts including both decision types and four-digit counts.
+- [not run] Live review decisions to preserve existing records.
+
+### Deployment
+- Main API deployed directly to AWS Lambda and EC2, release digest prefix 49fd00038b1f. EC2 primary restored. Health checks and anonymous 401 checks passed. Deploy API before frontend. No new settings.
+
+### Git
+- Branch: `feat/review-counts-104` to main
+- Commit: `eb64ecf`
+- Push: successful
+
+### Notes
+Retain the existing URL and pending_count for compatibility.
