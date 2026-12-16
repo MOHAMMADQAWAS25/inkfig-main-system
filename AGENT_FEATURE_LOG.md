@@ -9145,3 +9145,66 @@ Direct AWS Lambda package update and EC2 restart with the tested Lambda fallback
 ### Notes
 
 No real account was suspended to test this. WebSocket delivery is best effort. A disconnected browser can retain a stale view until its next authenticated request. Requests already authorized and previously issued signed media URLs are not retroactively canceled.
+
+## 2026-12-16 - Concurrent media processing for uploads
+
+### Request
+
+Reduce photo and video preparation time within current worker limits and make the optimized flow live.
+
+### Changes
+
+- Overlap photo moderation, embedding and in-memory resizing. Serialize large PIL operations per upload. Store exhibition originals and variants in parallel after the checks.
+- Prepare a video poster alongside analysis. Preserve the screening checkpoint for retries, first-hit moderation and all embedding samples. Send the pair concurrently to the selected destination. On public pair failure attempt output cleanup and cache purge while retaining staged inputs.
+- Record stage durations and outcomes. Keep database writes sequential, release checks, tagging rules, post-publication online matching and watermark processing unchanged.
+
+### Repositories
+
+- `inkfig-main-system` covers the upload workers, main API and tests.
+
+### Files
+
+- `src/app/services/media_processing.py`, `photo_content_screening.py`, `video_content_screening.py` and `work_service.py` coordinate timing, screening and publication.
+- `src/entities/dto/media.py` and `src/entities/repositories/works.py` describe prepared media and storage contracts.
+- `src/infrastructure/integrations/work_media.py`, `rekognition.py`, `voyage_embeddings.py` and `r2_video_storage.py` handle decoding, network calls and storage.
+- `src/infrastructure/repositories/work_repository.py`, `src/interface/dependencies/works.py` and `src/interface/publication_worker.py` wire in the decoder and record transaction and worker timings.
+- `tests/test_media_concurrency.py`, `tests/test_r2_video_storage.py` and `tests/test_work_service.py` cover overlap, privacy, failures, claims and retries.
+- `EC2_MIGRATION.md`, `docs/agent/PROJECT_STATE.md`, `docs/agent/DECISIONS.md` and `docs/collaboration/tasks/INKFIG-MEDIA-096.md` document rollout and measurements.
+
+### API
+
+No API changes. Both background and synchronous publication retain the same request and response formats.
+
+### Database
+
+No migration required
+
+### Permissions and scope
+
+Backend ownership, active account, works.upload and applicable exhibitions.participate checks remain. Private exhibition and review files stay private. No new role or permission.
+
+### Frontend
+
+No frontend changes
+
+### Verification
+
+- [passed] Python mypy src tests checked 161 files.
+- [passed] Python pytest -q -rs passed 455 tests with five opt-in or isolated database skips. An initial run was stopped when the old test mock waited on the former combined render method. Updated the mock and reran.
+- [passed] Synthetic five-run exhibition medians with simulated service times were 1108 to 520 ms for photos and 981 to 504 ms for videos.
+- [passed] Verified Lambda code hashes and settings, two no-op job invocations and timing logs, protected status responses, health and type catalog checks, EC2 digest and restored routing. All three queues and dead-letter queues empty at final check.
+- [not run] Real production media upload. Live latency gains require normal upload samples.
+
+### Deployment
+
+Direct CloudFormation release of ImageWorker, VideoWorker and ApiFunction followed by EC2 refresh behind the Lambda fallback. Release digest begins fa07de64724c. UPDATE_COMPLETE. No migration, settings, capacity or watermark worker changes.
+
+### Git
+
+- Branch: `perf/media-concurrency-096` to `main`
+- Commit: `ef543a8`
+- Push: successful
+
+### Notes
+
+Do not sum timings of overlapping stages. Observe separate initialization, publication and advisory web checks. Five database tests need explicit integration settings or isolated PostgreSQL.
