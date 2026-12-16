@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from io import BytesIO
 from math import ceil
 from pathlib import Path
@@ -74,14 +75,13 @@ def exhibition_watermark(
     return overlay, (margin, height - margin - overlay.height)
 
 
-def _apply_logo_plate(
-    source: Image.Image, inkfig_logo: Image.Image, exhibition_logo: Image.Image, name: str
-) -> Image.Image:
-    """Return a new image with only the bottom-left watermark region composited."""
-    artwork = source
-    unit = min(artwork.size)
+def _prepare_logo_plate(
+    size: tuple[int, int], inkfig_logo: Image.Image, exhibition_logo: Image.Image, name: str
+) -> Callable[[Image.Image], Image.Image]:
+    """Prepare fixed assets once per render. Only the blurred background changes per frame."""
+    unit = min(size)
     if unit < 24:
-        return artwork
+        return lambda artwork: artwork
     height = max(1, round(unit * 0.048 * PLATE_SCALE))
     margin = max(1, round(unit * 0.022))
     gap = max(1, round(height * 0.20))
@@ -106,30 +106,35 @@ def _apply_logo_plate(
     elements = (brand, divider, exhibition, label)
     width = sum(item.width for item in elements) + 3 * gap + 2 * padding
     plate_height = height + 2 * padding
-    if width + 2 * margin > artwork.width or plate_height + 2 * margin > artwork.height:
-        return artwork
-    x, y = margin, artwork.height - margin - plate_height
+    if width + 2 * margin > size[0] or plate_height + 2 * margin > size[1]:
+        return lambda artwork: artwork
+    x, y = margin, size[1] - margin - plate_height
 
     # Blur the actual artwork under the plate with an overscan margin.
     radius = max(1, round(height * 0.14))
     overscan = 3 * radius
     bounds = (max(0, x - overscan), max(0, y - overscan),
-              min(artwork.width, x + width + overscan),
-              min(artwork.height, y + plate_height + overscan))
-    blur = artwork.crop(bounds).filter(ImageFilter.GaussianBlur(radius))
-    inner_x, inner_y = x - bounds[0], y - bounds[1]
-    plate = blur.crop((inner_x, inner_y, inner_x + width, inner_y + plate_height))
-    plate.alpha_composite(Image.new("RGBA", plate.size, (16, 17, 20, 153)))
-    mask = Image.new("L", plate.size)
+              min(size[0], x + width + overscan),
+              min(size[1], y + plate_height + overscan))
+    shade = Image.new("RGBA", (width, plate_height), (16, 17, 20, 153))
+    mask = Image.new("L", shade.size)
     ImageDraw.Draw(mask).rounded_rectangle(
         (0, 0, width - 1, plate_height - 1), radius=max(1, round(height * 0.24)), fill=255
     )
-    offset = padding
-    for element in elements:
-        plate.alpha_composite(element, (offset, (plate_height - element.height) // 2))
-        offset += element.width + gap
-    artwork.paste(plate, (x, y), mask)
-    return artwork
+    inner_x, inner_y = x - bounds[0], y - bounds[1]
+
+    def apply(artwork: Image.Image) -> Image.Image:
+        blur = artwork.crop(bounds).filter(ImageFilter.GaussianBlur(radius))
+        plate = blur.crop((inner_x, inner_y, inner_x + width, inner_y + plate_height))
+        plate.alpha_composite(shade)
+        offset = padding
+        for element in elements:
+            plate.alpha_composite(element, (offset, (plate_height - element.height) // 2))
+            offset += element.width + gap
+        artwork.paste(plate, (x, y), mask)
+        return artwork
+
+    return apply
 
 
 def render_exhibition_image(
@@ -150,7 +155,7 @@ def render_exhibition_image(
                 Image.Resampling.LANCZOS,
             )
         if exhibition_logo is not None:
-            return _apply_logo_plate(artwork, logo, exhibition_logo, exhibition_name)
+            return _prepare_logo_plate(artwork.size, logo, exhibition_logo, exhibition_name)(artwork)
         overlay, position = exhibition_watermark(artwork.size, logo, exhibition_name)
         artwork.alpha_composite(overlay, position)
         return artwork
@@ -221,7 +226,10 @@ def render_exhibition_video(
             assert isinstance(encoder, av.VideoStream)
             encoder.width, encoder.height = video.width + video.width % 2, video.height + video.height % 2
             encoder.pix_fmt = "yuv420p"
+            # Average frame rate can round adjacent variable-rate frames to the same DTS.
+            # Set the codec clock as well as the output stream clock before encoding.
             encoder.time_base = video.time_base
+            encoder.codec_context.time_base = video.time_base
             encoder.options = (
                 {"preset": "veryfast", "crf": "21", "tune": "zerolatency"} if mp4
                 else {"deadline": "realtime", "cpu-used": "6", "crf": "29", "b": "0"}
@@ -230,7 +238,15 @@ def render_exhibition_video(
                 stream.index: target.add_stream_from_template(stream)
                 for stream in source.streams.audio
             }
-            overlay, position = exhibition_watermark((video.width, video.height), logo, exhibition_name)
+            size = (video.width, video.height)
+            if exhibition_logo is None:
+                overlay, position = exhibition_watermark(size, logo, exhibition_name)
+
+                def apply_mark(pixels: Image.Image, /) -> Image.Image:
+                    pixels.alpha_composite(overlay, position)
+                    return pixels
+            else:
+                apply_mark = _prepare_logo_plate(size, logo, exhibition_logo, exhibition_name)
             frames = 0
             for packet in source.demux(video, *source.streams.audio):
                 if packet.stream.index in audio:
@@ -245,10 +261,9 @@ def render_exhibition_video(
                     if frames > 1200 or frame.pts is None or frame.time_base is None:
                         raise InvalidWorkVideoError
                     pixels = frame.to_image().convert("RGBA")
-                    if exhibition_logo is None:
-                        pixels.alpha_composite(overlay, position)
-                    else:
-                        _apply_logo_plate(pixels, logo, exhibition_logo, exhibition_name)
+                    if pixels.size != size:
+                        raise InvalidWorkVideoError
+                    apply_mark(pixels)
                     encoded = av.VideoFrame.from_image(pixels.convert("RGB")).reformat(
                         width=encoder.width, height=encoder.height, format=encoder.pix_fmt
                     )

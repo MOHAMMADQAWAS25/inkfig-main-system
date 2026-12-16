@@ -12,13 +12,15 @@ from src.infrastructure.integrations import exhibition_media_worker as worker
 from src.infrastructure.integrations import watermark_queue as queue
 
 
-def test_sqs_delivery_targets_one_submission_and_propagates_failure() -> None:
+def test_sqs_delivery_targets_one_submission_and_propagates_failure(caplog: pytest.LogCaptureFixture) -> None:
     key = uuid4()
     event = {"Records": [{"eventSource": "aws:sqs", "body": str(key)}]}
     with patch.object(worker, "run_worker", side_effect=RuntimeError("retry")) as run:
         with pytest.raises(RuntimeError, match="retry"):
             worker.handler(event, None)
         run.assert_awaited_once_with(key)
+        assert f"Watermark failed submission={key}" in caplog.text
+        assert "error=RuntimeError" in caplog.text
     with patch.object(worker, "run_worker") as run:
         worker.handler({"source": "aws.events"}, None)
         run.assert_awaited_once_with()

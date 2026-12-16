@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from contextlib import nullcontext
 from io import BytesIO
 from pathlib import Path
@@ -209,4 +210,14 @@ def handler(event: dict[str, Any], context: Any) -> None:
     record, = event["Records"]
     if record["eventSource"] != "aws:sqs":
         raise ValueError("Expected an SQS watermark job")
-    asyncio.run(run_worker(UUID(record["body"])))
+    submission = UUID(record["body"])
+    try:
+        asyncio.run(run_worker(submission))
+    except Exception as error:
+        # Keep the SQS retry and dead-letter contract. Do not log media URLs or payloads.
+        logging.getLogger(__name__).error(
+            "Watermark failed submission=%s attempt=%s error=%s cause=%s",
+            submission, record.get("attributes", {}).get("ApproximateReceiveCount", "unknown"),
+            type(error).__name__, type(error.__cause__ or error).__name__,
+        )
+        raise

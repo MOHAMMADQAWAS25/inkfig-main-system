@@ -168,6 +168,54 @@ Resources:
                   - sqs:GetQueueAttributes
                 Resource: !GetAtt WatermarkQueue.Arn
 
+  WatermarkWorkerErrors:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Inspect watermark worker errors and the failed submission before redriving.
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref ExhibitionMediaWorker
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+  WatermarkQueueAge:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Watermark delivery is delayed. Check worker errors and throttles.
+      Namespace: AWS/SQS
+      MetricName: ApproximateAgeOfOldestMessage
+      Dimensions:
+        - Name: QueueName
+          Value: !GetAtt WatermarkQueue.QueueName
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 180
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+  WatermarkDeadLettersVisible:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Inspect the failed render before redriving watermark dead letters.
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions:
+        - Name: QueueName
+          Value: !GetAtt WatermarkDeadLetters.QueueName
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
   ExhibitionMediaWorker:
     Type: AWS::Serverless::Function
     Properties:

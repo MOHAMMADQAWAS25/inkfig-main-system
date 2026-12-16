@@ -1,4 +1,6 @@
+from fractions import Fraction
 from io import BytesIO
+from unittest.mock import patch
 
 import av
 import pytest
@@ -117,6 +119,35 @@ def test_video_watermark_keeps_frames_and_audio(
             assert red > 210 and green < 155 and blue < 155
     with av.open(BytesIO(marked), mode="r") as result:
         assert sum(frame.samples for frame in result.decode(audio=0)) >= 47000
+
+
+def test_variable_rate_mp4_keeps_close_frames_and_prepares_logos_once() -> None:
+    from src.infrastructure.integrations import exhibition_watermark as wm
+
+    original = BytesIO()
+    with av.open(original, mode="w", format="mp4") as output:
+        video = output.add_stream("libx264", rate=24)
+        assert isinstance(video, av.VideoStream)
+        video.width, video.height, video.pix_fmt = 320, 240, "yuv420p"
+        video.time_base = video.codec_context.time_base = Fraction(1, 600)
+        for pts in (0, 27, 70, 80, 90, 120, 200, 300, 600):
+            frame = av.VideoFrame.from_image(Image.new("RGB", (320, 240), "white"))
+            frame.pts, frame.time_base = pts, Fraction(1, 600)
+            output.mux(video.encode(frame))
+        output.mux(video.encode())
+
+    with av.open(BytesIO(original.getvalue()), mode="r") as src:
+        expected = [frame.time for frame in src.decode(video=0)]
+    logo = Image.new("RGBA", (16, 12), "red")
+    with patch.object(wm, "_prepare_logo_plate", wraps=wm._prepare_logo_plate) as prepare:
+        result = render_exhibition_video(original.getvalue(), "video/mp4", logo, "Exhibition", logo)
+        prepare.assert_called_once()
+    with av.open(BytesIO(result), mode="r") as marked:
+        frames = list(marked.decode(video=0))
+        assert len(frames) == len(expected) == 9
+        assert [frame.time for frame in frames] == pytest.approx(expected, abs=0.001)
+        for frame in frames:
+            assert frame.to_image().getpixel((20, 220))[1] < 180
 
 
 def test_animated_artwork_keeps_all_frames() -> None:
