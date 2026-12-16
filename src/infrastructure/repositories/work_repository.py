@@ -16,7 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.entities.dto.content_review import (
-    CONTENT_REJECTION_REASON, CONTENT_REVIEW_BUCKET, ContentReviewItem, ContentReviewStatus,
+    CONTENT_REJECTION_REASON, CONTENT_REVIEW_BUCKET, ContentReviewCounts, ContentReviewItem, ContentReviewStatus,
 )
 from src.entities.dto.exhibitions import ExhibitionError
 from src.entities.dto.feed import FeedCardResponse, FeedPosition
@@ -783,13 +783,18 @@ class SqlAlchemyWorkRepository:
         expected = R2_STAGING_BUCKET if path.startswith(R2_VIDEO_PREFIX) else CONTENT_REVIEW_BUCKET
         return path if row.storage_bucket == expected else None
 
-    async def count_pending_content_reviews(self) -> int:
+    async def count_content_reviews(self) -> ContentReviewCounts:
         async with self._session.begin():
             result = await self._session.execute(text("""
-                SELECT count(*) FROM public.work_content_reviews
-                WHERE scope='public' AND status='pending'
+                SELECT count(*) FILTER (WHERE r.status='pending') AS pending_count,
+                       count(*) FILTER (WHERE r.status='approved' AND EXISTS (
+                           SELECT 1 FROM inkfig_internal.regular_work_ids ids WHERE ids.work_id=r.work_id
+                       )) AS approved_count,
+                       count(*) FILTER (WHERE r.status='rejected') AS rejected_count
+                FROM public.work_content_reviews r
+                WHERE r.scope='public'
             """))
-            return int(result.scalar_one())
+            return ContentReviewCounts.model_validate(result.mappings().one())
 
     async def list_content_review(
         self, status: ContentReviewStatus, limit: int, cursor: int,

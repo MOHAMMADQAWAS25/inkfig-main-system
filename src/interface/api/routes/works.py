@@ -9,7 +9,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 from src.infrastructure.db.postgres.session import get_database_session
 from src.infrastructure.integrations.notification_realtime import publish_reports_changed
-from src.entities.dto.content_review import ContentReviewDecision, ContentReviewPage, ContentReviewStatus
+from src.entities.dto.content_review import ContentReviewCounts, ContentReviewDecision, ContentReviewPage, ContentReviewStatus
 from src.app.services.related_artworks_service import RelatedArtworksService
 from src.entities.dto.related_artworks import RelatedArtworksResponse
 from src.interface.dependencies.works import get_related_artworks_service
@@ -67,9 +67,9 @@ async def pending_content_review_count(
     response: Response,
     service: Annotated[WorkService, Depends(get_work_service)],
     moderator: Annotated[UUID, Depends(require_permission("reports.manage"))],
-) -> dict[str, int]:
+) -> ContentReviewCounts:
     response.headers["Cache-Control"] = "private, no-store"
-    return {"pending_count": await service.count_pending_content_reviews()}
+    return await service.count_content_reviews()
 
 
 @router.get("/content-review", response_model=ContentReviewPage)

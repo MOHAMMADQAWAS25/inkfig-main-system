@@ -1,6 +1,6 @@
 import asyncio
 from collections.abc import Awaitable, Callable
-from src.entities.dto.content_review import ContentReviewItem, ContentReviewStatus
+from src.entities.dto.content_review import ContentReviewCounts, ContentReviewItem, ContentReviewStatus
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock
 from typing import Literal
@@ -61,8 +61,8 @@ class FakeWorkRepository:
     async def pending_review_path(self, work_id: UUID) -> str | None:
         return None
 
-    async def count_pending_content_reviews(self) -> int:
-        return 0
+    async def count_content_reviews(self) -> ContentReviewCounts:
+        return ContentReviewCounts(pending_count=0, approved_count=0, rejected_count=0)
 
     async def list_content_review(
         self, status: ContentReviewStatus, limit: int, cursor: int,
@@ -1216,8 +1216,10 @@ async def test_pending_content_review_count_returns_private_summary() -> None:
     from src.interface.api.routes.works import pending_content_review_count
 
     service = AsyncMock(spec=WorkService)
-    service.count_pending_content_reviews.return_value = 31
+    counts = ContentReviewCounts(pending_count=31, approved_count=15, rejected_count=0)
+    service.count_content_reviews.return_value = counts
     response = Response()
-    assert await pending_content_review_count(response, service, uuid4()) == {"pending_count": 31}
+    summary = await pending_content_review_count(response, service, uuid4())
+    assert summary.model_dump() == {"pending_count": 31, "approved_count": 15, "rejected_count": 0}
     assert response.headers["Cache-Control"] == "private, no-store"
-    service.count_pending_content_reviews.assert_awaited_once_with()
+    service.count_content_reviews.assert_awaited_once_with()

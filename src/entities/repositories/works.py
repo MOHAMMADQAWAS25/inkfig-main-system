@@ -3,7 +3,7 @@ from collections.abc import Awaitable, Callable
 from typing import Literal, Protocol
 from uuid import UUID
 
-from src.entities.dto.content_review import ContentReviewItem, ContentReviewStatus
+from src.entities.dto.content_review import ContentReviewCounts, ContentReviewItem, ContentReviewStatus
 from src.entities.dto.feed import FeedCardResponse, FeedPosition
 from src.entities.dto.media import ImageMedia, RenderedImage, VideoPoster
 from src.entities.dto.video_screening import VideoFrameEmbedding, VideoReviewMatch, VideoScreeningCheckpoint
@@ -62,7 +62,7 @@ class WorkRepository(Protocol):
     ) -> Literal["published", "pending_review"] | None: ...
     async def pending_review_path(self, work_id: UUID) -> str | None: ...
 
-    async def count_pending_content_reviews(self) -> int: ...
+    async def count_content_reviews(self) -> ContentReviewCounts: ...
 
     async def list_content_review(
         self, status: ContentReviewStatus, limit: int, cursor: int,

@@ -18,7 +18,7 @@ from src.app.services.photo_content_screening import PhotoContentScreening
 from src.app.services.video_content_screening import VideoContentScreening
 from src.entities.dto.video_screening import VideoReviewMatch, VideoScreeningCheckpoint
 from src.app.services.work_tag_service import WorkTagService
-from src.entities.dto.content_review import CONTENT_REVIEW_BUCKET, ContentReviewItem, ContentReviewPage, ContentReviewStatus
+from src.entities.dto.content_review import CONTENT_REVIEW_BUCKET, ContentReviewCounts, ContentReviewItem, ContentReviewPage, ContentReviewStatus
 from src.entities.dto.media import ImageMedia, VideoPoster
 from src.entities.dto.feed import FeedPosition, InfiniteFeedResponse
 from src.entities.dto.works import (
@@ -482,8 +482,8 @@ class WorkService:
             data = await self._review_storage.download_image(poster_path(path) if is_video_path(path) else path)
         return await asyncio.to_thread(self._thumbnail_renderer, data)
 
-    async def count_pending_content_reviews(self) -> int:
-        return await self._repository.count_pending_content_reviews()
+    async def count_content_reviews(self) -> ContentReviewCounts:
+        return await self._repository.count_content_reviews()
 
     async def content_review_queue(
         self, status: ContentReviewStatus, limit: int, cursor: int,

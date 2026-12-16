@@ -28,6 +28,12 @@ class ContentReviewItem(BaseModel):
     created_at: datetime
 
 
+class ContentReviewCounts(BaseModel):
+    pending_count: int
+    approved_count: int
+    rejected_count: int
+
+
 class ContentReviewPage(BaseModel):
     items: list[ContentReviewItem]
     next_cursor: int | None
