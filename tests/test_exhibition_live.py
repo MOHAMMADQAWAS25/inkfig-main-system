@@ -161,7 +161,8 @@ async def test_exhibition_signal_targets_only_verified_managers() -> None:
     with patch("src.infrastructure.integrations.notification_realtime.get_settings", return_value=MagicMock(websocket_management_endpoint="https://example.test")):
         await publish_exhibitions_changed(session, uuid4())
     sql = str(session.execute.call_args.args[0])
-    assert "exhibitions.manage" in sql
+    assert "p.permission_code=:permission" in sql
+    assert session.execute.call_args.args[1] == {"permission": "exhibitions.manage"}
     assert "email_verified_at is not null" in sql and "c.user_id=cast(:user as uuid)" not in sql
 
 

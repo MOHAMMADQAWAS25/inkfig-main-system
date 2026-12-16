@@ -482,6 +482,9 @@ class WorkService:
             data = await self._review_storage.download_image(poster_path(path) if is_video_path(path) else path)
         return await asyncio.to_thread(self._thumbnail_renderer, data)
 
+    async def count_pending_content_reviews(self) -> int:
+        return await self._repository.count_pending_content_reviews()
+
     async def content_review_queue(
         self, status: ContentReviewStatus, limit: int, cursor: int,
     ) -> ContentReviewPage:

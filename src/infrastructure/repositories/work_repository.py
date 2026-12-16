@@ -783,6 +783,14 @@ class SqlAlchemyWorkRepository:
         expected = R2_STAGING_BUCKET if path.startswith(R2_VIDEO_PREFIX) else CONTENT_REVIEW_BUCKET
         return path if row.storage_bucket == expected else None
 
+    async def count_pending_content_reviews(self) -> int:
+        async with self._session.begin():
+            result = await self._session.execute(text("""
+                SELECT count(*) FROM public.work_content_reviews
+                WHERE scope='public' AND status='pending'
+            """))
+            return int(result.scalar_one())
+
     async def list_content_review(
         self, status: ContentReviewStatus, limit: int, cursor: int,
     ) -> list[tuple[ContentReviewItem, str | None]]:

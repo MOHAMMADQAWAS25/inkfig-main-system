@@ -60,6 +60,16 @@ from src.interface.dependencies.works import get_publication_jobs, get_work_serv
 router = APIRouter(prefix="/works", tags=["works"])
 
 
+@router.get("/content-review/pending-count")
+async def pending_content_review_count(
+    response: Response,
+    service: Annotated[WorkService, Depends(get_work_service)],
+    moderator: Annotated[UUID, Depends(require_permission("reports.manage"))],
+) -> dict[str, int]:
+    response.headers["Cache-Control"] = "private, no-store"
+    return {"pending_count": await service.count_pending_content_reviews()}
+
+
 @router.get("/content-review", response_model=ContentReviewPage)
 async def content_review_queue(
     response: Response,

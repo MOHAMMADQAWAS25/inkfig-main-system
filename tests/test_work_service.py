@@ -61,6 +61,9 @@ class FakeWorkRepository:
     async def pending_review_path(self, work_id: UUID) -> str | None:
         return None
 
+    async def count_pending_content_reviews(self) -> int:
+        return 0
+
     async def list_content_review(
         self, status: ContentReviewStatus, limit: int, cursor: int,
     ) -> list[tuple[ContentReviewItem, str | None]]:
@@ -1206,3 +1209,15 @@ async def test_video_publication_claim_and_checkpoint_survive_storage_failure(
     embed_call.assert_awaited_once()
     assert staged.publish_video_media.await_count == 2
     assert repository.saved_duration == 4321
+
+@pytest.mark.asyncio
+async def test_pending_content_review_count_returns_private_summary() -> None:
+    from fastapi import Response
+    from src.interface.api.routes.works import pending_content_review_count
+
+    service = AsyncMock(spec=WorkService)
+    service.count_pending_content_reviews.return_value = 31
+    response = Response()
+    assert await pending_content_review_count(response, service, uuid4()) == {"pending_count": 31}
+    assert response.headers["Cache-Control"] == "private, no-store"
+    service.count_pending_content_reviews.assert_awaited_once_with()

@@ -9208,3 +9208,32 @@ Direct CloudFormation release of ImageWorker, VideoWorker and ApiFunction follow
 ### Notes
 
 Do not sum timings of overlapping stages. Observe separate initialization, publication and advisory web checks. Five database tests need explicit integration settings or isolated PostgreSQL.
+
+## 2026-12-16 - Count pending public content reviews
+
+### Request
+Show the exact pending Review Content total and include it in the Reports navigation badge.
+
+### Changes and files
+Added a count query to the work repository and service and exposed it through the works router. Updated the work service test double and corrected an existing exhibition notification test to verify the bound permission parameter.
+
+### Repositories
+inkfig-main-system and inkfig-user-FE.
+
+### API
+GET /works/content-review/pending-count returns pending_count with private, no-store caching.
+
+### Database
+No migration required.
+
+### Permissions and scope
+The endpoint requires reports.manage and counts only pending entries in the public review queue.
+
+### Frontend
+Release the main API before the frontend.
+
+### Verification
+457 pytest tests passed and five skipped. Two pre-existing mypy errors in watermark_queue.py and storage_mode.py were reproduced on unchanged main.
+
+### Deployment and Git
+Standard workflow from main. No user-system deployment.
