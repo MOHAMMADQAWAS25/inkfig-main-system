@@ -742,6 +742,34 @@ class SqlAlchemyExhibitionRepository:
             )
         return result
 
+    async def lock_pending_edit(self, submission: UUID, work: UUID, owner: UUID) -> tuple[UUID, UUID | None]:
+        """Lock in the same order as review and withdrawal, before the work row."""
+        params = {"submission": submission, "work": work, "owner": owner}
+        exhibition = await self.session.scalar(text("""
+            select e.exhibition_id from exhibitions e
+            join exhibition_submissions s on s.exhibition_id=e.exhibition_id
+            join works w on w.work_id=s.work_id and w.upload_exhibition_id=e.exhibition_id
+            where s.submission_id=:submission and s.work_id=:work
+              and s.user_id=:owner and w.owner_user_id=:owner
+            for update of e
+        """), params)
+        if exhibition is None:
+            raise ExhibitionError(404, "Submission not found.")
+        row = (await self.session.execute(text("""
+            select s.status, case when not s.media_replaced then parent.work_id end as previous_work
+            from exhibition_submissions s
+            left join exhibition_submissions parent on parent.submission_id=s.resubmitted_from_id
+            where s.submission_id=:submission and s.exhibition_id=:id
+              and s.work_id=:work and s.user_id=:owner
+            for update of s
+        """), {**params, "id": exhibition})).mappings().first()
+        if row is None or row["status"] != "pending":
+            raise ExhibitionError(409, "This submission has already been reviewed.")
+        await self._assert_request_active(exhibition, owner, submission)
+        if not await self.allowed(owner, "exhibitions.participate"):
+            raise ExhibitionError(403, "You do not have permission to perform this action.")
+        return exhibition, row["previous_work"]
+
     async def _assert_request_active(self, exhibition: UUID, participant: UUID, submission: UUID) -> None:
         params = {"id": exhibition, "user": participant, "submission": submission}
         # The event lock serializes local changes. Hold a shared account lock against global changes.

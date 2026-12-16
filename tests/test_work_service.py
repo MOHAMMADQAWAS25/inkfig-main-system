@@ -292,7 +292,7 @@ class FakeWorkRepository:
         return True
 
     async def update_metadata(
-        self, work_id: UUID, actor_id: UUID, data: UpdateWorkRequest
+        self, work_id: UUID, actor_id: UUID, data: UpdateWorkRequest, *, pending_submission_id: UUID | None = None
     ) -> bool:
         del work_id, actor_id
         self.updated = data

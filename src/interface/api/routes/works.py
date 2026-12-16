@@ -490,9 +490,10 @@ async def update_work(
     request: UpdateWorkRequest,
     service: Annotated[WorkService, Depends(get_work_service)],
     user: Annotated[UUID, Depends(require_permission("works.upload"))],
+    pending_submission_id: UUID | None = None,
 ) -> None:
     try:
-        await service.update(work_id, user, request)
+        await service.update(work_id, user, request, pending_submission_id=pending_submission_id)
     except WorkTypeNotFoundError as error:
         raise HTTPException(422, "The selected work type is unavailable.") from error
     except WorkNotFoundError as error:

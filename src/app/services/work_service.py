@@ -904,9 +904,11 @@ class WorkService:
             raise WorkNotFoundError
 
     async def update(
-        self, work_id: UUID, user_id: UUID, data: UpdateWorkRequest
+        self, work_id: UUID, user_id: UUID, data: UpdateWorkRequest, *, pending_submission_id: UUID | None = None
     ) -> None:
-        if not await self._repository.update_metadata(work_id, user_id, data):
+        if not await self._repository.update_metadata(
+            work_id, user_id, data, pending_submission_id=pending_submission_id
+        ):
             raise WorkNotFoundError
 
     async def delete(self, work_id: UUID, user_id: UUID) -> None:

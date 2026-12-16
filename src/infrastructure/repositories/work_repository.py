@@ -1203,8 +1203,13 @@ class SqlAlchemyWorkRepository:
         await publish_notifications_changed(self._session, recipient_id)
 
     async def update_metadata(
-        self, work_id: UUID, actor_id: UUID, data: UpdateWorkRequest
+        self, work_id: UUID, actor_id: UUID, data: UpdateWorkRequest, *, pending_submission_id: UUID | None = None
     ) -> bool:
+        pending_exhibition = previous_work = None
+        if pending_submission_id is not None:
+            pending_exhibition, previous_work = await self._exhibitions.lock_pending_edit(
+                pending_submission_id, work_id, actor_id
+            )
         model = await self._session.scalar(
             select(WorkModel).where(
                 WorkModel.work_id == work_id,
@@ -1221,7 +1226,10 @@ class SqlAlchemyWorkRepository:
             """),
             {"work": work_id},
         )
-        if model.owner_user_id == actor_id:
+        if pending_submission_id is not None:
+            if model.owner_user_id != actor_id or model.upload_exhibition_id != pending_exhibition:
+                return False
+        elif model.owner_user_id == actor_id:
             if exhibition_work and not await self._exhibitions.allowed(actor_id, "exhibition_works.edit"):
                 raise ExhibitionError(403, "You do not have permission to edit exhibition works.")
         else:
@@ -1263,6 +1271,11 @@ class SqlAlchemyWorkRepository:
             )
             for position, link in enumerate(data.links)
         )
+        if previous_work is not None:
+            # A metadata-only resubmission must remain different from its rejected parent.
+            await self._session.flush()
+            if not await self._exhibitions.metadata_changed(previous_work, work_id):
+                raise ExhibitionError(422, "Change the artwork or at least one field before resubmitting.")
         await self._session.commit()
         return True
 

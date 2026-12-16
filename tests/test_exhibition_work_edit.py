@@ -137,3 +137,52 @@ def test_staff_metadata_scope(origin: str, grant: str, eligible: bool, expected:
         assert work.title == "Original"
         session.execute.assert_not_awaited()
         session.commit.assert_not_awaited()
+
+
+@pytest.mark.parametrize(("state", "expected"), [
+    ("pending", 204), ("approved", 409), ("rejected", 409), ("removed", 404),
+    ("not_owner", 404), ("suspended", 409), ("no_participation", 403),
+    ("unchanged_retry", 422), ("wrong_work_owner", 404), ("wrong_exhibition", 404),
+])
+def test_participant_edit_is_bound_to_current_pending_upload(state: str, expected: int) -> None:
+    owner, work_id, exhibition, submission = uuid4(), uuid4(), uuid4(), uuid4()
+    work = WorkModel(work_id=work_id, owner_user_id=uuid4() if state == "wrong_work_owner" else owner,
+                     upload_exhibition_id=uuid4() if state == "wrong_exhibition" else exhibition,
+                     title="Original", status="published", storage_path="unchanged")
+    session = AsyncMock(spec=AsyncSession)
+    previous = uuid4() if state == "unchanged_retry" else None
+    result = Mock()
+    result.mappings.return_value.first.return_value = {
+        "status": state if state in ("approved", "rejected") else "pending",
+        "previous_work": previous,
+    }
+    session.execute.return_value = result
+    session.scalar.side_effect = [
+        None if state in ("not_owner", "removed") else exhibition,
+        owner, state == "suspended", state != "no_participation", work, 1, False,
+    ]
+    storage = Mock()
+    service = WorkService(SqlAlchemyWorkRepository(session, storage), storage, "works")
+    app = create_app()
+    app.dependency_overrides[get_work_service] = lambda: service
+    app.dependency_overrides[get_optional_principal] = lambda: AuthenticatedPrincipal(
+        owner, "user", frozenset({"works.upload", "exhibitions.participate"})
+    )
+    with TestClient(app) as client:
+        response = client.patch(f"/api/v1/works/{work_id}?pending_submission_id={submission}",
+                                json={"title": "Updated", "type_id": str(uuid4())})
+    assert response.status_code == expected
+    lookup, params = session.scalar.await_args_list[0].args
+    assert params == {"work": work_id, "owner": owner, "submission": submission}
+    assert "s.user_id=:owner and w.owner_user_id=:owner" in str(lookup)
+    assert "for update of e" in str(lookup)
+    if expected != 404 or state.startswith("wrong_"):
+        assert "for update of s" in str(session.execute.await_args_list[0].args[0])
+    if expected == 204:
+        session.commit.assert_awaited_once()
+        assert work.title == "Updated"
+    else:
+        session.commit.assert_not_awaited()
+        if state != "unchanged_retry":
+            assert work.title == "Original"
+    assert work.storage_path == "unchanged"
