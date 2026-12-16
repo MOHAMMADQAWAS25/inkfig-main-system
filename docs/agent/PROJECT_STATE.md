@@ -1,5 +1,7 @@
 # Project state - inkfig-main-system
 
+2026-12-16 - [INKFIG-REPORTS-100](../collaboration/tasks/INKFIG-REPORTS-100.md). User migration 034 replaces Reviewed with pending queues and action history. Reports share live totals. Exhibition removal uses its own permission and workflow. No reporter outcome notices.
+
 2026-12-16 - [INKFIG-MEDIA-096](../collaboration/tasks/INKFIG-MEDIA-096.md). Overlap independent photo and video stages within each upload. Use media_stage timings in worker logs. No new queues, settings or migrations.
 
 2026-12-16 - [INKFIG-SESSION-093](../collaboration/tasks/INKFIG-SESSION-093.md). Validate current permissions and account state on the main API.

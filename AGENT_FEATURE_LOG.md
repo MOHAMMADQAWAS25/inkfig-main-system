@@ -9300,3 +9300,54 @@ Verified only the API package changed in the CloudFormation template after the i
 ### Notes
 
 Codex verified the user API first, then the main API and the already matching Cloudflare build. No frontend redeploy needed.
+
+## 2026-12-16 - Report queues and decision history
+
+### Request
+Separate pending account and post reports, retire Mark reviewed, show the total and retain past decisions without sending outcomes to reporters.
+
+### Changes
+- A reviewer dismisses a pending report or takes action. Suspension and content removal can each happen once. Later complementary actions appear on the same timeline. Reporter restrictions remain independent.
+- Use exhibition removal for exhibition entries and the existing moderated deletion for regular posts. Close related pending reports on removal. Preserve normal owner notices, Review Content and the mobile app.
+
+### Repositories
+- `inkfig-user-system` owns report state, audit data, counters and account decisions.
+- `inkfig-main-system` handles content actions.
+- `inkfig-user-FE` presents both pending lists and History.
+
+### Files
+- `src/interface/api/routes/works.py` — route removal through the correct work service.
+- `tests/test_work_moderation_notifications.py` — verify removal and stale decision behavior.
+
+### API
+- GET /api/v1/reports supports status=history, action, target_type, reason_code, sort and pagination. Returns queue counts, decision events, regular work eligibility and started approved exhibition entries. GET /api/v1/reports/pending-count adds user and work counts.
+- POST /api/v1/reports rejects duplicate pending targets (409) and repeats within 24 hours after a decision (429). PATCH /api/v1/reports/{id} only accepts dismissed. POST /api/v1/reports/{id}/suspend-user records reason and optional duration_hours.
+- POST /api/v1/works/reports/{id}/delete-artwork and /remove-exhibition-work use a reason. The latter requires exhibition_id. Missing or conflicting decisions return 404 or 409. All routes enforce backend permissions.
+
+### Database
+- Migration: `20261216_034_report_action_history.sql` in inkfig-user-system. Shared dependency for both APIs.
+- Adds a title snapshot, three allowed report states and an internal RLS-protected event table with report and source foreign keys, generated IDs, timestamp default and unique action per report. Partial unique indexes for open cases, cooldown indexes and event filters. Locks decisions and closes missing work cases via triggers.
+- Retained all 18 reports and four earlier review events. Reopened three reviewed cases. Closed three missing targets and one removed exhibition entry. Keep audit rows on rollback. Restoring the earlier uniqueness constraints would require reconciling repeated closed cases first.
+
+### Permissions and scope
+- reports.create for eligible users and supervisors. reports.manage for admins and system administrators. Additional live grants users.status.manage, works.delete_any or exhibitions.remove_work as applicable. Existing hierarchy and exhibition checks apply. No tenant scope.
+
+### Frontend
+- /:language/admin/reports shows User Reports, Post Reports and History next to the independent content review queue. English and Arabic filters, responsive action timeline, loading, empty states, retry and 25-row pagination. WebSocket events refresh summaries only.
+
+### Verification
+- [passed] python -m pytest -q in user (221 passed, 1 skipped) and main (459 passed, 5 skipped). python -m mypy src tests in both.
+- [passed] npm test (130 Node, 733 Vitest) and npm run build. Chrome with simulated reports at six viewport sizes from 320 to 1366 px.
+- [passed] Disposable PostgreSQL migration, competing submissions and decisions, transaction rollback, cooldown and both removal triggers. Read-only production queries matched both queue counts and History.
+- [not run] Destructive production moderation actions against real accounts or artworks.
+
+### Deployment
+- Applied user migration 034, deployed the user Lambda and main Lambda package, verified EC2 digest c1df5dc8f5f1 and restored EC2 routing. Cloudflare version 49631c7b-5919-4572-bcfd-9d68c10fb5ac. Both health checks returned 200 and anonymous report probes returned 401. English and Arabic routes returned 200 and the web entry bundle matched SHA-256. No new settings.
+
+### Git
+- Branch: `feat/report-history-100` to main
+- Commit: `18996bb`
+- Push: successful
+
+### Notes
+Old actions are identified as deletions only when an audit matches. Unknown historical decisions remain labelled as earlier actions.
