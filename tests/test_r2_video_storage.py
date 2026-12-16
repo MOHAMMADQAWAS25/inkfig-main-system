@@ -47,10 +47,10 @@ async def test_r2_routes_staged_uploads_and_published_media_without_changing_leg
     )
     assert storage.work_image_url("artist/image.jpg").endswith("/works/artist/image.jpg")
     puts = [call.kwargs for call in client.put_object.call_args_list]
-    assert [(put["Bucket"], put["Key"]) for put in puts] == [
+    assert sorted((put["Bucket"], put["Key"]) for put in puts) == sorted([
         (R2_PUBLISHED_BUCKET, thumbnail), (R2_PUBLISHED_BUCKET, path),
-    ]
-    assert puts[1]["Body"] == video
+    ])
+    assert next(put["Body"] for put in puts if put["Key"] == path) == video
     assert client.delete_object.call_count == 4
 
 
@@ -75,8 +75,11 @@ async def test_moderator_previews_and_publishes_only_the_frozen_r2_copy() -> Non
     with patch.object(storage, "_client", return_value=client):
         await storage.stage_review_video(path, video, "video/mp4")
         assert client.copy_object.call_count == 0
-        assert client.put_object.call_args.kwargs["Bucket"] == STAGING_BUCKET
-        assert client.put_object.call_args.kwargs["Key"] == f"content-review/{path}"
+        assert client.put_object.call_count == 2
+        assert {call.kwargs["Bucket"] for call in client.put_object.call_args_list} == {STAGING_BUCKET}
+        assert {call.kwargs["Key"] for call in client.put_object.call_args_list} == {
+            f"content-review/{path}", f"content-review/{thumbnail}",
+        }
         assert await storage.review_preview(path) == "https://private.example.test/reviewed"
         assert client.generate_presigned_url.call_args.kwargs["Params"] == {
             "Bucket": STAGING_BUCKET, "Key": f"content-review/{path}",

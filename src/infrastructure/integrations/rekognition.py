@@ -6,7 +6,7 @@ from typing import Any
 from PIL import Image, ImageOps
 
 from src.entities.moderation import MIN_CONFIDENCE, REVIEW_LABELS
-from src.infrastructure.integrations.work_media import MAX_DECODED_PIXELS, MAX_IMAGE_PIXELS
+from src.infrastructure.integrations.work_media import ImageDecoder, MAX_DECODED_PIXELS, MAX_IMAGE_PIXELS
 
 
 @lru_cache(maxsize=1)
@@ -72,10 +72,13 @@ def review_flags(response: dict[str, Any]) -> dict[str, float]:
 
 
 class RekognitionModerator:
+    def __init__(self, decoder: ImageDecoder | None = None) -> None:
+        self._decoder = decoder or ImageDecoder()
+
     async def review_flags(self, data: bytes) -> dict[str, float]:
         return await asyncio.to_thread(self._detect, data)
 
     def _detect(self, data: bytes) -> dict[str, float]:
-        image = _image_bytes(data)
+        image = self._decoder.run(_image_bytes, data)
         response = _client().detect_moderation_labels(Image={"Bytes": image}, MinConfidence=MIN_CONFIDENCE)
         return review_flags(response)

@@ -4,10 +4,13 @@ from io import BytesIO
 import json
 import math
 from functools import lru_cache
+from threading import Lock
 from typing import Any
 
 import httpx
 from PIL import Image, ImageOps
+
+from src.infrastructure.integrations.work_media import ImageDecoder
 
 
 @lru_cache(maxsize=4)
@@ -39,17 +42,22 @@ class VoyageMultimodalEmbeddingClient:
         secret_id: str,
         model_name: str,
         dimension: int,
+        decoder: ImageDecoder | None = None,
     ) -> None:
         self._api_key = api_key
         self._secret_id = secret_id
         self.model_name = model_name
         self._dimension = dimension
+        self._decoder = decoder or ImageDecoder()
+        self._key_lock = Lock()
 
     def _key(self) -> str:
         if self._api_key:
             return self._api_key
         if self._secret_id:
-            return _secret_value(self._secret_id)
+            # A clip and its frame batch can reach the cold secret cache together.
+            with self._key_lock:
+                return _secret_value(self._secret_id)
         raise RuntimeError("Voyage is not configured.")
 
     async def embed_query(self, query: str) -> list[float]:
@@ -67,7 +75,8 @@ class VoyageMultimodalEmbeddingClient:
         return await self._embed_image_url(await self._prepare_image(image_url))
 
     async def embed_image_bytes(self, data: bytes) -> list[float]:
-        return await self._embed_image_url(await asyncio.to_thread(self._encode_image, data))
+        encoded = await asyncio.to_thread(self._decoder.run, self._encode_image, data)
+        return await self._embed_image_url(encoded)
 
     async def _prepare_image(self, image_url: str) -> str:
         async with httpx.AsyncClient(timeout=30, follow_redirects=True) as client:
@@ -146,7 +155,7 @@ class VoyageMultimodalEmbeddingClient:
             response = await client.post(
                 self.endpoint,
                 headers={
-                    "Authorization": f"Bearer {self._key()}",
+                    "Authorization": f"Bearer {self._api_key or await asyncio.to_thread(self._key)}",
                     "Content-Type": "application/json",
                 },
                 json=payload,

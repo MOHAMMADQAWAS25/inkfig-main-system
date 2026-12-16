@@ -5,6 +5,7 @@ from typing import Any
 from uuid import UUID
 
 from src.app.services.media_jobs import PublicationJobs
+from src.app.services.media_processing import stage
 from src.infrastructure.config.settings import get_settings
 from src.infrastructure.db.postgres.session import get_session_factory
 from src.infrastructure.integrations.publication_queue import dispatch
@@ -53,13 +54,15 @@ async def run(event: dict[str, Any], context: Any = None) -> None:
         record, = event["Records"]
         if record["eventSource"] != "aws:sqs":
             raise ValueError("Expected a publication job")
-        published = await PublicationJobs(store, dispatch).process(
-            UUID(record["body"]), settings.media_job_kind,
-            int(record["attributes"]["ApproximateReceiveCount"]),
-            get_work_service(db, settings).publish,
-        )
-    if published:
-        await _check_web(published, context)
+        with stage("publication.total"):
+            published = await PublicationJobs(store, dispatch).process(
+                UUID(record["body"]), settings.media_job_kind,
+                int(record["attributes"]["ApproximateReceiveCount"]),
+                get_work_service(db, settings).publish,
+            )
+    if published and settings.media_job_kind == "image" and settings.web_detection_enabled:
+        with stage("photo.web_check"):
+            await _check_web(published, context)
 
 
 def handler(event: dict[str, Any], context: Any) -> None:

@@ -2,17 +2,32 @@ import asyncio
 import warnings
 from collections.abc import Callable
 from io import BytesIO
+from threading import Lock
+from typing import ParamSpec, TypeVar
 
 import httpx
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-from src.entities.dto.media import ImageMedia, ImageSize
+from src.entities.dto.media import ImageMedia, ImageSize, RenderedImage
 from src.entities.exceptions.works import StorageUploadError, UnsupportedWorkFileError
 from src.entities.repositories.works import WorkStorage
 
 VARIANT_WIDTHS = (236, 474, 736, 1080)
 MAX_IMAGE_PIXELS = 80_000_000
 MAX_DECODED_PIXELS = 25_000_000
+
+P = ParamSpec("P")
+T = TypeVar("T")
+
+
+class ImageDecoder:
+    """One large PIL canvas operation at a time per upload, even on cancellation."""
+    def __init__(self) -> None:
+        self._lock = Lock()
+
+    def run(self, decode: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
+        with self._lock:
+            return decode(*args, **kwargs)
 
 
 def review_thumbnail(data: bytes) -> bytes:
@@ -94,9 +109,11 @@ class ArtworkMediaProcessor:
     def __init__(
         self, storage: WorkStorage,
         validate_dimensions: Callable[[int, int], None] | None = None,
+        decoder: ImageDecoder | None = None,
     ) -> None:
         self._storage = storage
         self._validate_dimensions = validate_dimensions
+        self._decoder = decoder or ImageDecoder()
 
     async def validate_exhibition_logo(self, path: str) -> None:
         await self.validate_logo_bytes(path, await self._storage.download_image(path))
@@ -128,16 +145,25 @@ class ArtworkMediaProcessor:
         return await self.prepare_bytes(path, data)
 
     async def prepare_bytes(self, path: str, data: bytes) -> ImageMedia:
+        return await self.store_rendered(path, await self.render(data))
+
+    async def render(self, data: bytes) -> RenderedImage:
+        return RenderedImage(*await asyncio.to_thread(
+            self._decoder.run, render_image, data, self._validate_dimensions
+        ))
+
+    async def store_rendered(self, path: str, image: RenderedImage) -> ImageMedia:
+        width, height, color, variants = image
         try:
-            width, height, color, variants = await asyncio.to_thread(
-                render_image, data, self._validate_dimensions
-            )
-            await asyncio.gather(
+            results = await asyncio.gather(
                 *(
                     self._storage.upload_variant(f"{path}.feed-{w}.webp", content)
                     for w, content in variants
-                )
+                ), return_exceptions=True,
             )
+            for result in results:
+                if isinstance(result, BaseException):
+                    raise result
         except httpx.HTTPError as error:
             raise StorageUploadError from error
         sizes = [

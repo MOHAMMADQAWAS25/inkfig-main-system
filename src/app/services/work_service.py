@@ -13,12 +13,13 @@ from src.app.services.feed_cursor import (
     feed_scope,
 )
 from src.app.services.personalized_feed import CURSOR_PREFIX, PersonalizedHomeFeed
+from src.app.services.media_processing import parallel, timed
 from src.app.services.photo_content_screening import PhotoContentScreening
 from src.app.services.video_content_screening import VideoContentScreening
-from src.entities.dto.video_screening import VideoReviewMatch
+from src.entities.dto.video_screening import VideoReviewMatch, VideoScreeningCheckpoint
 from src.app.services.work_tag_service import WorkTagService
 from src.entities.dto.content_review import CONTENT_REVIEW_BUCKET, ContentReviewItem, ContentReviewPage, ContentReviewStatus
-from src.entities.dto.media import ImageMedia
+from src.entities.dto.media import ImageMedia, VideoPoster
 from src.entities.dto.feed import FeedPosition, InfiniteFeedResponse
 from src.entities.dto.works import (
     CreateWorkUploadRequest,
@@ -43,6 +44,7 @@ from src.entities.exceptions.works import (
     StorageDeleteError,
     UnsupportedWorkFileError,
     WorkNotFoundError,
+    WorkImageTooSmallError,
     WorkSearchUnavailableError,
     WorkVideoIndexUnavailableError,
     WorkVideoPosterRequiredError,
@@ -406,17 +408,24 @@ class WorkService:
                 if temporary or self._review_storage is None or not await self._review_storage.photo_object_exists(path):
                     raise WorkNotFoundError
                 original_storage, temporary = self._review_storage, True
-            data = await original_storage.download_image(path)
+            data = await timed("photo.download", original_storage.download_image(path))
             await self._check_replacement(upload.compare_source_path, data)
-            try:
-                vector, flags = await screening.scan(data)
-            except Exception as error:
-                logging.getLogger(__name__).exception("Photo content check failed", extra={"work_id": str(work_id)})
-                raise StorageUploadError from error
-            hold = bool(flags and upload.exhibition_id is None)
             mime = upload.mime_type
             if mime is None or self._review_storage is None:
                 raise StorageUploadError
+            private = upload.exhibition_id is not None and self._private_exhibitions
+            processor = self._private_processor if private else self._media_processor
+
+            try:
+                vector, flags, rendered = await screening.scan(data, processor)
+            except (UnsupportedWorkFileError, WorkImageTooSmallError):
+                raise
+            except Exception as error:
+                logging.getLogger(__name__).exception("Photo content check failed", extra={"work_id": str(work_id)})
+                raise StorageUploadError from error
+            if processor is not None and rendered is None:
+                raise StorageUploadError
+            hold = bool(flags and upload.exhibition_id is None)
             media = None
             if hold and not temporary:
                 # Old clients may be finishing a draft created before private staging.
@@ -425,19 +434,23 @@ class WorkService:
             if hold and temporary and self._private_exhibitions:
                 # Snapshot the exact screened bytes outside the expiring upload prefix.
                 await self._review_storage.upload_original(path, data, mime)
-            if upload.exhibition_id is not None and self._private_exhibitions:
-                await self._review_storage.upload_original(path, data, mime)
-                if self._private_processor is not None:
-                    media = await self._private_processor.prepare_bytes(path, data)
+            if private:
+                original = timed("photo.original", self._review_storage.upload_original(path, data, mime))
+                if processor is not None and rendered is not None:
+                    _, media = await parallel(
+                        original, timed("photo.variants", processor.store_rendered(path, rendered)), writing=True,
+                    )
+                else:
+                    await original
             elif not hold:
-                if self._media_processor is not None:
-                    media = await self._media_processor.prepare_bytes(path, data)
+                if processor is not None and rendered is not None:
+                    media = await timed("photo.variants", processor.store_rendered(path, rendered))
                 if temporary:
-                    await self._storage.upload_original(path, data, mime)
-            state = await self._repository.finish_screened_photo(
-                work_id, user_id, token, media, CONTENT_REVIEW_BUCKET if hold or (upload.exhibition_id and self._private_exhibitions) else self._bucket,
+                    await timed("photo.original", self._storage.upload_original(path, data, mime))
+            state = await timed("photo.finish", self._repository.finish_screened_photo(
+                work_id, user_id, token, media, CONTENT_REVIEW_BUCKET if hold or private else self._bucket,
                 vector, screening.model_name, flags,
-            )
+            ))
             if state is None:
                 raise PhotoPublicationInProgressError
         finally:
@@ -606,11 +619,12 @@ class WorkService:
 
     async def _stage_flagged_video(
         self, path: str, data: bytes, mime: str, original_storage: WorkStorage,
+        poster: VideoPoster | None = None,
     ) -> str:
         if path.startswith(R2_VIDEO_PREFIX):
             if self._review_videos is None:
                 raise WorkVideoIndexUnavailableError
-            await self._review_videos.stage_review_video(path, data, mime)
+            await self._review_videos.stage_review_video(path, data, mime, poster)
             return R2_STAGING_BUCKET
         storage = self._review_storage
         if storage is None:
@@ -657,22 +671,36 @@ class WorkService:
                         original_storage = self._review_storage
                     if not await original_storage.photo_object_exists(poster_path(path)):
                         raise WorkNotFoundError
-                data = await original_storage.download_image(path)
+                data = await timed("video.download", original_storage.download_image(path))
                 await self._check_replacement(compare_source_path, data)
                 digest = sha256(data).hexdigest()
                 review_match: VideoReviewMatch | None = None
+                prepared_poster = None
                 if self._video_screening is not None:
-                    checkpoint = await self._repository.video_screening_checkpoint(work_id, token, digest, provider.model_name)
-                    if checkpoint is None:
-                        checkpoint, frames = await self._video_screening.scan(data, mime)
-                        if not await self._repository.save_video_screening(
-                            work_id, token, digest, provider.model_name, checkpoint, frames,
-                        ):
+                    screening = self._video_screening
+                    model = provider.model_name
+
+                    async def screen_and_checkpoint() -> VideoScreeningCheckpoint:
+                        saved = await self._repository.video_screening_checkpoint(work_id, token, digest, model)
+                        if saved is not None:
+                            return saved
+                        scanned, frames = await screening.scan(data, mime)
+                        if not await timed("video.checkpoint", self._repository.save_video_screening(
+                            work_id, token, digest, model, scanned, frames,
+                        )):
                             raise VideoPublicationInProgressError
+                        return scanned
+
+                    if path.startswith(R2_VIDEO_PREFIX) and self._staged_videos is not None:
+                        checkpoint, prepared_poster = await parallel(
+                            screen_and_checkpoint(), timed("video.poster", self._staged_videos.prepare_poster(path))
+                        )
+                    else:
+                        checkpoint = await screen_and_checkpoint()
                     embedding, review_match = checkpoint.clip_embedding, checkpoint.match
                     duration_ms = checkpoint.duration_ms or await self._probe_duration(data, mime)
                     if review_match is not None and exhibition_id is None:
-                        bucket = await self._stage_flagged_video(path, data, mime, original_storage)
+                        bucket = await self._stage_flagged_video(path, data, mime, original_storage, prepared_poster)
                         if not await self._repository.hold_screened_video(
                             work_id, user_id, token, provider.model_name, checkpoint, bucket, duration_ms,
                         ):
@@ -692,9 +720,9 @@ class WorkService:
                     if self._staged_videos is None:
                         raise WorkVideoIndexUnavailableError
                     if exhibition_id is not None and self._private_exhibitions:
-                        thumbnail = await self._staged_videos.store_exhibition_video(path, data, mime)
+                        thumbnail = await self._staged_videos.store_exhibition_video(path, data, mime, prepared_poster)
                     else:
-                        thumbnail = await self._staged_videos.publish_video_media(path, data, mime)
+                        thumbnail = await self._staged_videos.publish_video_media(path, data, mime, prepared_poster)
                 elif original_storage is not self._storage:
                     thumbnail_path = poster_path(path)
                     image = await original_storage.download_image(thumbnail_path)
@@ -703,9 +731,9 @@ class WorkService:
                     await self._storage.upload_original(thumbnail_path, image, "image/jpeg")
                 else:
                     thumbnail = await poster.prepare(poster_path(path))
-            if not await self._repository.publish_video(
+            if not await timed("video.finish", self._repository.publish_video(
                 work_id, user_id, thumbnail, embedding, provider.model_name, token, duration_ms, review_match,
-            ):
+            )):
                 raise VideoPublicationInProgressError
             release = False  # Successful publication removes the claim in its transaction.
             return None

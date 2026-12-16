@@ -20,6 +20,7 @@ from src.entities.dto.content_review import (
 )
 from src.entities.dto.exhibitions import ExhibitionError
 from src.entities.dto.feed import FeedCardResponse, FeedPosition
+from src.app.services.media_processing import timed
 from src.entities.dto.media import ImageMedia
 from src.entities.dto.video_screening import (
     VIDEO_SCREENING_POLICY, VideoFrameEmbedding, VideoReviewMatch, VideoScreeningCheckpoint,
@@ -612,7 +613,7 @@ class SqlAlchemyWorkRepository:
             await self._session.flush()
             await self._write_embedding(work_id, embedding, model_name)
             tags = SqlAlchemyWorkTagRepository(self._session)
-            if not await tags.classify_in_transaction(work_id, model_name):
+            if not await timed("video.tags", tags.classify_in_transaction(work_id, model_name)):
                 raise WorkVideoIndexUnavailableError
             await self._session.execute(text(
                 "DELETE FROM public.video_publication_claims WHERE work_id = :id AND token = :token"
@@ -760,7 +761,7 @@ class SqlAlchemyWorkRepository:
                 work.media = media.model_dump(mode="json")
             work.status, work.published_at = "published", datetime.now(UTC)
             await self._session.flush()
-            await SqlAlchemyWorkTagRepository(self._session).classify_in_transaction(work_id, model_name)
+            await timed("photo.tags", SqlAlchemyWorkTagRepository(self._session).classify_in_transaction(work_id, model_name))
         if exhibition_id is not None:
             await publish_exhibition_updates(self._session, exhibition_id, owner_id)
             await self._session.rollback()

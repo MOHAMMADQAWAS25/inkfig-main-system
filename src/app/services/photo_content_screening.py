@@ -1,6 +1,10 @@
+import asyncio
 from typing import Protocol
 
+from src.app.services.media_processing import timed
+from src.entities.dto.media import RenderedImage
 from src.entities.moderation import ImageModerator
+from src.entities.repositories.works import WorkMediaProcessor
 
 
 class PhotoContentProvider(Protocol):
@@ -19,10 +23,20 @@ class PhotoContentScreening:
         assert self._provider is not None
         return self._provider.model_name
 
-    async def scan(self, data: bytes) -> tuple[list[float], dict[str, float]]:
+    async def scan(
+        self, data: bytes, processor: WorkMediaProcessor | None = None,
+    ) -> tuple[list[float], dict[str, float], RenderedImage | None]:
         provider = self._provider
         if provider is None:
             raise RuntimeError("Photo indexing requires a Voyage provider")
-        # Avoid decoding high-resolution originals twice concurrently in Lambda.
-        flags = await self._moderator.review_flags(data)
-        return await provider.embed_image_bytes(data), flags
+        # Queue the two network inputs before the more expensive WebP render.
+        # All three share a decode lock. Rendering creates no storage objects.
+        flags = asyncio.create_task(timed("photo.moderation", self._moderator.review_flags(data)))
+        vector = asyncio.create_task(timed("photo.embedding", provider.embed_image_bytes(data)))
+        if processor is None:
+            await asyncio.gather(flags, vector, return_exceptions=True)
+            return vector.result(), flags.result(), None
+        image = asyncio.create_task(timed("photo.resize", processor.render(data)))
+        await asyncio.gather(flags, vector, image, return_exceptions=True)
+        rendered = image.result()  # Preserve the validation error on an invalid file.
+        return vector.result(), flags.result(), rendered

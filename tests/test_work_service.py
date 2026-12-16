@@ -12,7 +12,7 @@ from pydantic import HttpUrl, ValidationError
 
 from src.app.services.work_service import WorkService
 from src.entities.dto.feed import FeedCardResponse, FeedPosition
-from src.entities.dto.media import ImageMedia
+from src.entities.dto.media import ImageMedia, RenderedImage
 from src.entities.dto.video_screening import VideoFrameEmbedding, VideoReviewMatch, VideoScreeningCheckpoint
 from src.entities.dto.works import (
     CreateWorkUploadRequest,
@@ -987,7 +987,7 @@ async def test_photo_retry_reuses_owner_draft_and_reconciles_storage(for_exhibit
     repository = FakeWorkRepository()
     storage = FakeWorkStorage(exists=False)
     screening = AsyncMock()
-    screening.scan.return_value = ([0.2], {})
+    screening.scan.return_value = ([0.2], {}, None)
     service = WorkService(repository, FakeWorkStorage() if for_exhibition else storage, "works",
                           review_storage=storage if for_exhibition else None,
                           photo_screening=screening if for_exhibition else None)
@@ -1042,10 +1042,11 @@ async def test_keyed_photo_claim_prevents_overlapping_processing(exhibition: boo
     embed = AsyncMock(return_value=[0.2])
     monkeypatch.setattr(provider, "embed_image", embed)
     screening = AsyncMock()
-    screening.scan.return_value = ([0.2], {})
-    async def prepare_private(path: str, data: bytes) -> ImageMedia:
+    rendered = RenderedImage(400, 500, "#ffffff", [])
+    screening.scan.return_value = ([0.2], {}, rendered)
+    async def prepare_private(path: str, image: RenderedImage) -> ImageMedia:
         return await prepare(path)
-    media.prepare_bytes.side_effect = prepare_private
+    media.store_rendered.side_effect = prepare_private
     service = WorkService(repository, FakeWorkStorage() if exhibition else storage, "works",
                           embedding_provider=provider, media_processor=media, private_processor=media,
                           review_storage=storage if exhibition else None,
@@ -1055,7 +1056,7 @@ async def test_keyed_photo_claim_prevents_overlapping_processing(exhibition: boo
         "photo_upload_key": uuid4(), "exhibition_id": uuid4() if exhibition else None,
     }))
     first = asyncio.create_task(service.publish(draft.work_id, owner))
-    await entered.wait()
+    await asyncio.wait_for(entered.wait(), timeout=5)
     try:
         with pytest.raises(PhotoPublicationInProgressError):
             await service.publish(draft.work_id, owner)
@@ -1066,7 +1067,8 @@ async def test_keyed_photo_claim_prevents_overlapping_processing(exhibition: boo
         await first
     await service.publish(draft.work_id, owner)
     if exhibition:
-        media.prepare_bytes.assert_awaited_once()
+        media.store_rendered.assert_awaited_once_with(draft.object_path, rendered)
+        assert screening.scan.await_args.args[1] is media
         screening.scan.assert_awaited_once()
         embed.assert_not_awaited()
     else:

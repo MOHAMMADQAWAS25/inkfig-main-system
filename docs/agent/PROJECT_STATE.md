@@ -1,5 +1,7 @@
 # Project state - inkfig-main-system
 
+2026-12-16 - [INKFIG-MEDIA-096](../collaboration/tasks/INKFIG-MEDIA-096.md). Overlap independent photo and video stages within each upload. Use media_stage timings in worker logs. No new queues, settings or migrations.
+
 2026-12-16 - [INKFIG-SESSION-093](../collaboration/tasks/INKFIG-SESSION-093.md). Validate current permissions and account state on the main API.
 
 2026-12-16 - [INKFIG-WATERMARK-092](../collaboration/tasks/INKFIG-WATERMARK-092.md). Use the input time base on the video encoder and reuse static watermark layers. Monitor SQS age, dead letters and worker errors in CloudWatch.

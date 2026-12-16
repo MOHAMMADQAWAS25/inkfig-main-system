@@ -2,6 +2,7 @@ import asyncio
 from collections.abc import Callable
 from typing import Protocol
 
+from src.app.services.media_processing import timed
 from src.entities.moderation import ImageModerator
 from src.entities.dto.video_screening import VideoFrame, VideoFrameEmbedding, VideoReviewMatch, VideoScreeningCheckpoint
 
@@ -35,13 +36,13 @@ class VideoContentScreening:
         provider = self.provider
         if provider is None:
             raise RuntimeError("Video indexing requires Voyage.")
-        clip, frames, duration_ms = await asyncio.to_thread(self.prepare, data, mime)
+        clip, frames, duration_ms = await timed("video.extract", asyncio.to_thread(self.prepare, data, mime))
         if not frames:
             raise ValueError("No video frames available for moderation.")
         async with asyncio.TaskGroup() as tasks:
-            clip_task = tasks.create_task(provider.embed_video(clip))
-            vectors = tasks.create_task(provider.embed_frame_images([frame.jpeg for frame in frames]))
-            review = tasks.create_task(self._first_match(frames))
+            clip_task = tasks.create_task(timed("video.embedding", provider.embed_video(clip)))
+            vectors = tasks.create_task(timed("video.frames", provider.embed_frame_images([frame.jpeg for frame in frames])))
+            review = tasks.create_task(timed("video.moderation", self._first_match(frames)))
         embeddings = [
             VideoFrameEmbedding(frame.timestamp_ms, vector)
             for frame, vector in zip(frames, vectors.result(), strict=True)

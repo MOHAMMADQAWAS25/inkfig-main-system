@@ -1,4 +1,20 @@
+from typing import NamedTuple
+
 from pydantic import BaseModel, Field
+
+
+class RenderedImage(NamedTuple):
+    width: int
+    height: int
+    color: str
+    variants: list[tuple[int, bytes]]
+
+
+class VideoPoster(NamedTuple):
+    jpeg: bytes
+    width: int
+    height: int
+    color: str
 
 
 class ImageSize(BaseModel):

@@ -19,6 +19,8 @@ The separate ec2-origin.yaml stack uses an Amazon Linux 2023 x86_64 AMI, a publi
 
 Exhibition retries (046) require the existing private R2 read, write, list and cleanup access, including server-side copies for originals, posters and sizes. Keep the existing queue consumer. Verify retries retain content warnings and private media. No new environment variables or worker triggers.
 
+Upload concurrency (096) runs inside each publication job and the synchronous API path. Release ImageWorker, VideoWorker and ApiFunction from the tested source and refresh EC2 using the verified fallback procedure. Check CloudWatch for `media_stage`, `elapsed_ms` and `outcome` per invocation. Overlapping stages must not be added together. Compare `publication.total` separately from the subsequent web check and cold initialization. Keep SQS limits, memory and timeouts unchanged. If needed restore the previous artifact for each function and refresh EC2. No schema change.
+
 **Baseline · 2026-12-14.** The gated release procedure above supersedes the earlier planning status. This checklist covers the main API only. The user API, its authentication and avatar jobs, and its WebSocket gateway remain on AWS Lambda/API Gateway. Maintain this file whenever a dependency, route, worker, setting, limit or release step changes.
 
 ## EC2 release retention

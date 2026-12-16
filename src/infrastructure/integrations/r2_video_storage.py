@@ -1,4 +1,5 @@
 import asyncio
+import logging
 
 import httpx
 from datetime import UTC, datetime
@@ -10,7 +11,8 @@ from urllib.parse import quote
 from botocore.exceptions import BotoCoreError, ClientError  # type: ignore[import-not-found,import-untyped]
 from PIL import Image
 
-from src.entities.dto.media import ImageMedia
+from src.app.services.media_processing import parallel, timed
+from src.entities.dto.media import ImageMedia, VideoPoster
 from src.entities.exceptions.works import StorageDeleteError, StorageUploadError, UnsupportedWorkFileError, WorkNotFoundError
 from src.entities.work_video_rules import (
     MAX_VIDEO_BYTES, MAX_VIDEO_POSTER_BYTES, R2_PUBLISHED_BUCKET, R2_VIDEO_PREFIX, poster_path,
@@ -254,61 +256,69 @@ class R2VideoWorkStorage(SupabaseWorkStorage):
             return await asyncio.to_thread(self._read_private, f"exhibition-originals/{path}", MAX_VIDEO_BYTES)
         return await self.private_photos().download_image(path)
 
-    async def store_exhibition_video(self, path: str, video: bytes, mime: str) -> ImageMedia:
-        # Copy the validated bytes away from the still-writable signed upload key.
+    async def prepare_poster(self, path: str) -> VideoPoster:
+        raw = await asyncio.to_thread(self._read, poster_path(path), MAX_VIDEO_POSTER_BYTES)
+        return VideoPoster(*await asyncio.to_thread(_encode_poster, raw))
+
+    async def _store_pair(
+        self, path: str, video: bytes, mime: str, poster: VideoPoster | None,
+        *, bucket: str, prefix: str,
+    ) -> ImageMedia:
+        # Copy exactly the bytes we prepared, never a second read of a mutable upload.
+        jpeg, width, height, color = poster or await self.prepare_poster(path)
         thumbnail = poster_path(path)
-        raw = await asyncio.to_thread(self._read, thumbnail, MAX_VIDEO_POSTER_BYTES)
-        jpeg, width, height, color = await asyncio.to_thread(_encode_poster, raw)
-
-        def store() -> None:
-            client = self._client()
-            for key, content, kind in [(thumbnail, jpeg, "image/jpeg"), (path, video, mime)]:
-                client.put_object(Bucket=STAGING_BUCKET, Key=f"exhibition-originals/{key}",
-                                  Body=content, ContentType=kind, CacheControl="private, no-store")
-
+        public = bucket == R2_PUBLISHED_BUCKET
+        cache = "public, max-age=60, s-maxage=2592000" if public else "private, no-store"
         try:
-            await asyncio.to_thread(store)
+            client = await asyncio.to_thread(self._client)
+
+            async def put(key: str, content: bytes, kind: str) -> None:
+                await asyncio.to_thread(client.put_object, Bucket=bucket, Key=prefix + key,
+                                        Body=content, ContentType=kind, CacheControl=cache)
+
+            try:
+                await parallel(
+                    timed("video.store_poster", put(thumbnail, jpeg, "image/jpeg")),
+                    timed("video.store_original", put(path, video, mime)),
+                    writing=True,
+                )
+            except (Exception, asyncio.CancelledError):
+                if public:
+                    # These are the claimed draft's output keys. Keep both private
+                    # upload sources intact for a retry, even on an ambiguous PUT.
+                    for key in (thumbnail, path):
+                        try:
+                            await asyncio.to_thread(client.delete_object, Bucket=bucket, Key=key)
+                        except Exception:
+                            logging.getLogger(__name__).error("Incomplete video output cleanup failed")
+                    try:
+                        await self.purge_video_paths([thumbnail, path])
+                    except Exception:
+                        logging.getLogger(__name__).error("Incomplete video cache purge failed")
+                raise
         except (BotoCoreError, ClientError) as error:
             raise StorageUploadError from error
-        return ImageMedia(url=thumbnail, width=width, height=height, dominantColor=color, sizes=[])
+        return ImageMedia(url=self.public_url(thumbnail) if public else thumbnail,
+                          width=width, height=height, dominantColor=color, sizes=[])
 
-    async def publish_video_media(self, path: str, video: bytes, mime: str) -> ImageMedia:
-        thumbnail = poster_path(path)
-        data = await asyncio.to_thread(self._read, thumbnail, MAX_VIDEO_POSTER_BYTES)
-        jpeg, width, height, color = await asyncio.to_thread(_encode_poster, data)
+    async def store_exhibition_video(
+        self, path: str, video: bytes, mime: str, poster: VideoPoster | None = None,
+    ) -> ImageMedia:
+        return await self._store_pair(path, video, mime, poster, bucket=STAGING_BUCKET, prefix="exhibition-originals/")
 
-        def upload() -> None:
-            client = self._client()
-            for key, content, content_type in [(thumbnail, jpeg, "image/jpeg"), (path, video, mime)]:
-                client.put_object(Bucket=R2_PUBLISHED_BUCKET, Key=key, Body=content,
-                                  ContentType=content_type, CacheControl="public, max-age=60, s-maxage=2592000")
-
-        try:
-            await asyncio.to_thread(upload)
-        except (BotoCoreError, ClientError) as error:
-            raise StorageUploadError from error
-        return ImageMedia(url=self.public_url(thumbnail), width=width, height=height,
-                          dominantColor=color, sizes=[])
+    async def publish_video_media(
+        self, path: str, video: bytes, mime: str, poster: VideoPoster | None = None,
+    ) -> ImageMedia:
+        return await self._store_pair(path, video, mime, poster, bucket=R2_PUBLISHED_BUCKET, prefix="")
 
     @staticmethod
     def _review_key(path: str) -> str:
         return f"content-review/{path}"
 
-    async def stage_review_video(self, path: str, data: bytes, mime: str) -> None:
-        thumbnail = poster_path(path)
-        raw = await asyncio.to_thread(self._read, thumbnail, MAX_VIDEO_POSTER_BYTES)
-        jpeg, _, _, _ = await asyncio.to_thread(_encode_poster, raw)
-
-        def stage() -> None:
-            client = self._client()
-            for key, content, kind in [(thumbnail, jpeg, "image/jpeg"), (path, data, mime)]:
-                client.put_object(Bucket=STAGING_BUCKET, Key=self._review_key(key),
-                                  Body=content, ContentType=kind, CacheControl="private, no-store")
-
-        try:
-            await asyncio.to_thread(stage)
-        except (BotoCoreError, ClientError) as error:
-            raise StorageUploadError from error
+    async def stage_review_video(
+        self, path: str, data: bytes, mime: str, poster: VideoPoster | None = None,
+    ) -> None:
+        await self._store_pair(path, data, mime, poster, bucket=STAGING_BUCKET, prefix=self._review_key(""))
 
     async def review_preview(self, path: str) -> str:
         try:

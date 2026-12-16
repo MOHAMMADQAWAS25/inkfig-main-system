@@ -21,7 +21,7 @@ from src.infrastructure.integrations.r2_video_storage import R2VideoWorkStorage,
 from src.infrastructure.integrations.voyage_embeddings import (
     VoyageMultimodalEmbeddingClient,
 )
-from src.infrastructure.integrations.work_media import ArtworkMediaProcessor, review_thumbnail
+from src.infrastructure.integrations.work_media import ArtworkMediaProcessor, ImageDecoder, review_thumbnail
 from src.infrastructure.integrations.work_video import prepare_video_embedding_clip, prepare_video_for_screening, read_video_duration_ms
 from src.infrastructure.repositories.personalized_feed_repository import SqlAlchemyPersonalizedFeedRepository
 from src.infrastructure.repositories.work_repository import SqlAlchemyWorkRepository
@@ -51,16 +51,18 @@ def get_work_service(
 ) -> WorkService:
     storage = work_storage(settings)
     embeddings = None
+    decoder = ImageDecoder()
     if settings.voyage_api_key or settings.voyage_secret_id:
         embeddings = VoyageMultimodalEmbeddingClient(
             api_key=settings.voyage_api_key,
             secret_id=settings.voyage_secret_id,
             model_name=settings.voyage_model,
             dimension=settings.voyage_embedding_dimension,
+            decoder=decoder,
         )
     works = SqlAlchemyWorkRepository(session, storage, web_detection=settings.web_detection_enabled)
     private = storage.private_photos()
-    moderator = RekognitionModerator()
+    moderator = RekognitionModerator(decoder)
     screening = PhotoContentScreening(embeddings, moderator)
     return WorkService(
         works,
@@ -68,7 +70,7 @@ def get_work_service(
         settings.works_bucket,
         embeddings,
         settings.voyage_min_similarity,
-        ArtworkMediaProcessor(storage, validate_work_image_dimensions),
+        ArtworkMediaProcessor(storage, validate_work_image_dimensions, decoder),
         WorkTagService(SqlAlchemyWorkTagRepository(session), embeddings),
         PersonalizedHomeFeed(SqlAlchemyPersonalizedFeedRepository(session, works)),
         prepare_video_embedding_clip,
@@ -83,5 +85,5 @@ def get_work_service(
         background_index_repair=bool(settings.image_queue_url and settings.video_queue_url),
         video_processing_seconds=70 if settings.media_job_kind == "video" else 24,
         private_exhibitions=settings.media_storage_mode == "r2",
-        private_processor=ArtworkMediaProcessor(private, validate_work_image_dimensions),
+        private_processor=ArtworkMediaProcessor(private, validate_work_image_dimensions, decoder),
     )
