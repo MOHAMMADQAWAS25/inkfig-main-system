@@ -1,5 +1,7 @@
 # Main API overview
 
+2026-12-17 - [INKFIG-SEARCH-111](../collaboration/tasks/INKFIG-SEARCH-111.md). GET /api/v1/works/suggestions?query=mo returns up to eight visible matches scoped by type_id, type_code, group_id or owner_user_id. GET /api/v1/works/search may supply search_receipt for POST /api/v1/works/suggestions/engagement?receipt=UUID once per search. Errors must leave ordinary search usable.
+
 2026-12-16 - [INKFIG-EXHIBITION-LENS-087](../collaboration/tasks/INKFIG-EXHIBITION-LENS-087.md). GET /api/v1/exhibitions/{id}/submissions?scope=manage retains the optional web_check contract. The image worker uses SerpApi Lens exact matches for new exhibition photo uploads only.
 
 2026-12-15 - [INKFIG-GALLERY-073](../collaboration/tasks/INKFIG-GALLERY-073.md). GET /api/v1/works/most-liked returns up to six public photo previews, including signed watermarked exhibition sizes, with private, no-store headers. GET /api/v1/exhibitions?period=featured pages current and upcoming events, falling back to the latest event by end time only when the schedule is empty.

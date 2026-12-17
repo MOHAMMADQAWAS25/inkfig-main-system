@@ -1,5 +1,7 @@
 # Project state - inkfig-main-system
 
+2026-12-17 - [INKFIG-SEARCH-111](../collaboration/tasks/INKFIG-SEARCH-111.md). The main API supports bilingual prefix and typo suggestions. Migration 057 adds internal catalog triggers and anonymous short-lived interaction receipts. Do not import free text from private search history.
+
 2026-12-16 - [INKFIG-OWNER-105](../collaboration/tasks/INKFIG-OWNER-105.md). My Submissions now permits owner metadata edits on pending exhibition uploads only using pending_submission_id. Decision locking is server-side. Existing staff privileges are unchanged.
 
 2026-12-16 - [INKFIG-REPORTS-104](../collaboration/tasks/INKFIG-REPORTS-104.md). The protected Review Content counter response includes all three status totals. The sidebar uses pending only.

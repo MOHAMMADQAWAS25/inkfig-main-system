@@ -9456,3 +9456,72 @@ No migration required. Existing PostgreSQL row locks and transaction boundaries 
 
 ### Notes
 No replacement of media and no reopening of previously decided submissions.
+
+## 2026-12-17 - Bilingual search suggestions
+
+### Request
+
+Add fast autocomplete for artwork searches and check the associated database indexes.
+
+### Changes
+
+- Offer up to eight scoped suggestions using visible, searchable titles and attached tag labels, with Arabic normalization and a typo fallback after four characters.
+- Blend match quality, the current browser or account's history, popularity, tag preferences, engagement and recency. Keep user-entered text out of the shared catalog.
+- Preserve the existing semantic results, feed order, @ artist selection, filters, account service and media handling. Voyage runs only on submitted semantic searches.
+
+### Repositories
+
+- `inkfig-main-system` adds suggestion lookup, statistics and migration 057.
+- `inkfig-user-FE` renders and interacts with suggestions.
+
+### Files
+
+- `src/interface/api/routes/works.py`, `src/entities/dto/works.py` and `suggestions.py` under app/services, entities/repositories, infrastructure/repositories and interface/dependencies implement the API.
+- `migrations/20261217_057_search_suggestions.sql` creates the derived catalog. `tests/test_suggestions.py` covers validation, scope, route behavior and statistics.
+- Web changes under `src/features/home/` include GallerySearch, HomePage, SearchSuggestions, useSuggestions and useSearchHistory. `src/features/feed/useInfiniteFeed.ts` and `src/features/works/worksApi.ts` carry the receipt. `src/styles.css` and `src/i18n/resources.ts` handle presentation. Tests in `tests/search-suggestions.test.tsx` and `tests/gallery-interactions.test.tsx`.
+
+### API
+
+- `GET /api/v1/works/suggestions` takes query (2–60), optional type_id, type_code, group_id and owner_user_id. Returns phrase, trending and score. Private no-store, 422 invalid parameters, 429 burst limit, 503 timeout.
+- `GET /api/v1/works/search` may include search_receipt on unfiltered first pages with results. Background stats only match existing normalized phrases.
+- `POST /api/v1/works/suggestions/engagement` takes a UUID receipt, counts at most one interaction within 15 minutes and ignores expired or repeated receipts. Invalid format returns 422 and burst limits return 429.
+
+### Database
+
+- Migration: `20261217_057_search_suggestions.sql`
+- Internal RLS tables search_suggestions and search_receipts. Generated normalized phrase with partial B-tree and GIN pg_trgm indexes. Zero-initialized counters. One source per row with unique work or tag/phrase and cascading foreign keys. Trigger sync and initial seed. Indexed receipt UUID, expiry and suggestion reference. Expired receipts are pruned in batches on unfiltered searches.
+- Revert web then API before removing sync triggers, derived tables and helper functions in dependency order. Keep shared pg_trgm and existing history intact. Removing the tables discards aggregate statistics.
+
+### Permissions and scope
+
+- No new permission. Guests and signed-in users can search. Server checks visible_works, active owners, embedding availability and optional filters. Signed-in preferences use only the authenticated viewer. Private history stays within the existing history flow. No organization scopes apply.
+
+### Frontend
+
+- Shared home and detail search. Immediate matching history, 200 ms remote debounce, abort stale requests, 30 s freshness and bounded inactive cache. Keyboard arrows, Enter, Tab, Escape, touch fill and select, highlighted matches, English and Arabic RTL. Empty or unavailable results leave typed search usable.
+
+### Verification
+
+- [passed] python -m pytest -q (473 passed, 5 skipped) and python -m mypy src tests (167 files).
+- [passed] Database rollback rehearsal, 057 application, ledger, EXPLAIN ANALYZE and transactional single-use receipt verification. All eight new indexes valid and ready.
+- [passed] npm run build and node --test tests/*.test.mjs (130).
+- [failed] Initial Vitest run exposed missing artist context in a history label. Restored it. A subsequent parallel run failed four exhibition menu checks.
+- [passed] Vitest sequential rerun and final integrated suite (761 tests). Checked the pulled desktop image sizing change 303672f before web release.
+- [passed] Chrome simulated 503 fallback in English and Arabic.
+- [passed] Direct AWS release with package checksum, Lambda and EC2 smoke checks, restored EC2 primary. Cloudflare asset hashes and production Chrome checks in desktop English and mobile Arabic. Mobile detail checks target the foreground header because the feed remains mounted and inert behind it.
+- [passed] Final sample SQL plans used B-tree for mo and قم, GIN for flowr. Six sample executions took 0.286–1.068 ms. Earlier post-migration samples reached 26.417 ms. These timings cover database execution only on the current catalog.
+- [passed] Live homepage lookup requests took 181, 203 and 204 ms in these Chrome checks, excluding the debounce. Exactly one semantic request per submission.
+
+### Deployment
+
+- Apply 057 before deploying the main API to AWS Lambda and EC2, then publish the web build to Cloudflare. No new environment settings or user service deployment.
+
+### Git
+
+- Branch: `feat/search-suggestions-111` to `main`
+- Commit: `c7e03d7`
+- Push: successful
+
+### Notes
+
+Ranking weights are initial heuristics. Rate limits are process-local. Only existing catalog phrases collect shared stats. A suggestion cannot guarantee semantic results. Browser trials use guest sessions, simulated mobile viewports and real public data.
