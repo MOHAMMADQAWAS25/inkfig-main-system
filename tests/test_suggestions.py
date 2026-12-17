@@ -1,0 +1,68 @@
+from unittest.mock import AsyncMock
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+
+from src.app.services.suggestions import Suggestions, normalize_phrase
+from src.entities.repositories.suggestions import Suggestion
+from src.entities.dto.works import WorkSearchFeedResponse
+from src.interface.dependencies.authentication import get_optional_user
+from src.interface.dependencies.suggestions import get_suggestions
+from src.interface.dependencies.works import get_work_service
+from src.main import create_app
+
+
+@pytest.mark.asyncio
+async def test_lookup_normalization_scope_limit_and_typo_fallback() -> None:
+    assert normalize_phrase("  أَزْهَــار  ") == "ازهار"
+    store = AsyncMock()
+    service = Suggestions(store)
+    for bad in ("A", "@name", "foo%", "test_email", "X"*61):
+        assert not await service.lookup(bad, None, None, None)
+    store.find.assert_not_called()
+    viewer, owner = uuid4(), uuid4()
+    store.find.return_value = []
+    await service.lookup("  FL  ", viewer, "oil", owner)
+    store.find.assert_awaited_once_with("fl", viewer, "oil", owner, False)
+    store.find.side_effect = [[], [Suggestion(phrase="Flower", trending=False, score=.3)]*10]
+    assert len(await service.lookup("flowr", viewer, "oil", owner)) == 8
+    store.find.assert_awaited_with("flowr", viewer, "oil", owner, True)
+
+
+def test_suggestions_private_scoped_and_independent_of_voyage() -> None:
+    app = create_app()
+    service = AsyncMock()
+    viewer, owner, group = uuid4(), uuid4(), uuid4()
+    app.dependency_overrides[get_optional_user] = lambda: viewer
+    app.dependency_overrides[get_suggestions] = lambda: service
+    service.lookup.return_value = [Suggestion(phrase="Moon", trending=False, score=.4)]
+    client = TestClient(app)
+    path = "/api/v1/works/suggestions"
+    assert client.get(path+"?query=x").status_code == 422
+    result = client.get(path+f"?query=mo&owner_user_id={owner}&group_id={group}")
+    assert result.json() == [{"phrase":"Moon", "score":.4, "trending":False}]
+    assert result.headers["cache-control"] == "private, no-store"
+    service.lookup.assert_awaited_once_with("mo", viewer, f"group:{group}", owner)
+    service.lookup.side_effect = TimeoutError()
+    assert client.get(path+"?query=moon").status_code == 503
+    receipt = uuid4()
+    assert client.post(path+f"/engagement?receipt={receipt}").status_code == 200
+    service.engage.assert_awaited_once_with(receipt)
+
+
+def test_semantic_search_excludes_pagination_and_private_scopes_from_stats() -> None:
+    app = create_app()
+    service, works = AsyncMock(), AsyncMock()
+    works.search.return_value = WorkSearchFeedResponse(items=[])
+    app.dependency_overrides[get_optional_user] = lambda: None
+    app.dependency_overrides[get_suggestions] = lambda: service
+    app.dependency_overrides[get_work_service] = lambda: works
+    client = TestClient(app)
+    path = "/api/v1/works/search?query=moon"
+    for suffix in ("&cursor=20","&type_code=oil",f"&owner_user_id={uuid4()}"):
+        assert client.get(path+suffix).status_code == 200
+    service.record.assert_not_called()
+    assert client.get(path).status_code == 200
+    service.record.assert_awaited_once()
+    assert service.record.await_args.args[2] is False

@@ -236,4 +236,5 @@ class WorkSearchResponse(WorkResponse):
 
 class WorkSearchFeedResponse(BaseModel):
     items: list[WorkSearchResponse]
+    search_receipt: UUID | None = None
     next_cursor: int | None = Field(default=None, ge=0)

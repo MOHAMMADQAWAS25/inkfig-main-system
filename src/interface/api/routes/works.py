@@ -1,7 +1,12 @@
 import logging
 from datetime import datetime
 from typing import Annotated
-from uuid import UUID
+from uuid import UUID, uuid4
+
+from fastapi import BackgroundTasks
+from src.app.services.suggestions import Suggestions
+from src.entities.repositories.suggestions import Suggestion
+from src.interface.dependencies.suggestions import get_suggestions, limit_suggestions
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.responses import JSONResponse
@@ -268,8 +273,38 @@ async def most_liked(
     return await service.gallery_wall()
 
 
+@router.get("/suggestions", dependencies=[Depends(limit_suggestions)])
+async def autocomplete(
+    response: Response,
+    suggestions: Annotated[Suggestions, Depends(get_suggestions)],
+    viewer: Annotated[UUID | None, Depends(get_optional_user)],
+    query: str = Query(min_length=2, max_length=60),
+    type_code: str | None = Query(default=None, min_length=1, max_length=64),
+    type_id: UUID | None = None,
+    group_id: UUID | None = None,
+    owner_user_id: UUID | None = None,
+) -> list[Suggestion]:
+    response.headers["Cache-Control"] = "private, no-store"
+    category = f"id:{type_id}" if type_id else f"group:{group_id}" if group_id else type_code
+    try:
+        return await suggestions.lookup(query, viewer, category, owner_user_id)
+    except TimeoutError as error:
+        raise HTTPException(503, "Suggestions are temporarily unavailable.") from error
+
+
+@router.post("/suggestions/engagement", dependencies=[Depends(limit_suggestions)])
+async def suggestion_engagement(
+    receipt: UUID,
+    suggestions: Annotated[Suggestions, Depends(get_suggestions)],
+) -> dict[str, bool]:
+    await suggestions.engage(receipt)
+    return {"ok": True}
+
+
 @router.get("/search", response_model=WorkSearchFeedResponse)
 async def search(
+    background: BackgroundTasks,
+    suggestions: Annotated[Suggestions, Depends(get_suggestions)],
     service: Annotated[WorkService, Depends(get_work_service)],
     viewer: Annotated[UUID | None, Depends(get_optional_user)],
     query: str = Query(min_length=3, max_length=60),
@@ -284,9 +319,15 @@ async def search(
     if len(query) < 3:
         raise HTTPException(422, "Search query must contain 3 to 60 characters.")
     try:
-        return await service.search(
+        result = await service.search(
             query, viewer, limit, f"id:{type_id}" if type_id else f"group:{group_id}" if group_id else type_code, cursor, owner_user_id
         )
+        if cursor == 0 and not (type_id or type_code or group_id or owner_user_id):
+            receipt = uuid4()
+            if result.items:
+                result.search_receipt = receipt
+            background.add_task(suggestions.record, query, receipt, bool(result.items))
+        return result
     except WorkSearchUnavailableError as error:
         raise HTTPException(
             503, "Semantic artwork search is temporarily unavailable."
