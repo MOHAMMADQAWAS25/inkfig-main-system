@@ -1308,7 +1308,7 @@ class SqlAlchemyWorkRepository:
             if protected:
                 raise ExhibitionError(
                     409,
-                    "Use the exhibition submission controls to remove this artwork.",
+                    "This artwork is part of an exhibition. Open the exhibition and request deletion from your submission.",
                 )
         return path
 
