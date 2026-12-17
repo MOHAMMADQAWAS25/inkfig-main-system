@@ -84,3 +84,13 @@ Preserve MEDIA_STORAGE_MODE on both APIs, watermark worker and avatar cleanup. K
 ## Timed restrictions, 2026-12-15
 
 The user SAM stack runs the restriction expiry Lambda every minute using EventBridge Scheduler. Each pass handles up to 100 due events and 10 account email retries. Database deadlines govern restricted actions. Sign-in can restore a due admin suspension. Delivery can follow the deadline. Keep a single schedule and no timer in the main API or browser. Apply user 032 and main 052 and 053 before switching traffic. Both the EC2 service and Lambda fallback require the same visibility views and frozen boards. Check a past leaderboard after each switch. Keep the user schedule and the database records through any main host rollback. No new EC2 permissions or environment variables are needed.
+
+## Shared search maintenance (061)
+
+Keep ASGI lifespan enabled on the main EC2 service. Every 15 minutes the process removes expired
+receipts, pending candidates, votes and replay limits. Failures log "Search retention cleanup deferred".
+A permanent Lambda-only switch needs an independent schedule for expire_search_data because Mangum
+disables lifespan. Expired votes and rate limits are ignored even before cleanup runs. No new IAM
+grants. The existing JWT secret is used for purpose-separated HMACs. Rotation resets deduplication.
+For a fast rollback set inkfig_internal.search_policy.enabled to false. To restore titles as well,
+restore the prior API and frontend bundles. Leave the additive tables and migration ledger intact.

@@ -1,5 +1,7 @@
 # Screens supported by the main backend
 
+2026-12-18 - [INKFIG-SHARED-1218](../collaboration/tasks/INKFIG-SHARED-1218.md). System administration → Search suggestions, in English and Arabic. Filter, load more, review counts, approve, hide, block or link an alias to a tag. Existing autocomplete keeps a 200 ms debounce, 5 second cache and 8 results including private history.
+
 2026-12-17 - [INKFIG-ACCESS-1217](../collaboration/tasks/INKFIG-ACCESS-1217.md). Mobile and desktop hide upload for admins. Artwork management respects owner and staff grants. Staff removal of exhibition work remains in the exhibition flow. Rejection notifications show the retry decision.
 
 2026-12-17 - [INKFIG-REJECTION-1217](../collaboration/tasks/INKFIG-REJECTION-1217.md). Review submissions resets the required choice on each rejection. Personal History, details and notifications explain the decision. A locked entry has no retry link.

@@ -1,5 +1,7 @@
 # Main-system end-to-end flows
 
+2026-12-18 - [INKFIG-SHARED-1218](../collaboration/tasks/INKFIG-SHARED-1218.md). After a first-page general search, post-response processing checks account age, privacy, limits and matching public work IDs. Other users can receive qualified phrases on matching prefixes. Three consecutive eligible empty searches retire a phrase. Successful matching searches restore it unless manually hidden or blocked.
+
 2026-12-17 - [INKFIG-ACCESS-1217](../collaboration/tasks/INKFIG-ACCESS-1217.md). Reviewers choose Yes or No when rejecting. Artists may resubmit only eligible attempts. Admins can edit other users’ eligible work without an upload button. Mention and sidebar searches cancel stale requests.
 
 2026-12-17 - [INKFIG-REJECTION-1217](../collaboration/tasks/INKFIG-REJECTION-1217.md). A reviewer must choose Yes or No. An eligible artist can retry the latest allowed rejection. Deleted files require a replacement. Withdrawal decisions do not ask this question.

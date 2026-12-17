@@ -64,5 +64,55 @@ def test_semantic_search_excludes_pagination_and_private_scopes_from_stats() -> 
         assert client.get(path+suffix).status_code == 200
     service.record.assert_not_called()
     assert client.get(path).status_code == 200
+    service.record.assert_not_called()  # guests never affect the catalog
+    viewer = uuid4()
+    app.dependency_overrides[get_optional_user] = lambda: viewer
+    assert client.get(path).status_code == 200
     service.record.assert_awaited_once()
+    assert service.record.await_args.args[3] == viewer
     assert service.record.await_args.args[2] is False
+
+
+@pytest.mark.parametrize("phrase", [
+    "name@example.com", "0591234567", "www.example.com", "https://inkfig-hu.com",
+    "phone 12345", "رقم ٠٥٩١٢٣٤٥٦٧", "a b c d e f g", "x"*41,
+    "sex", "ســـكْس", "إباحية", "foo\u200bbar", "FUCK", "moon\ncat",
+])
+def test_reject_private_and_offensive_queries(phrase: str) -> None:
+    from src.app.services.search_safety import safe_phrase
+    assert not safe_phrase(phrase)
+
+
+@pytest.mark.asyncio
+async def test_discovery_signals_and_failure_isolation() -> None:
+    store, actor, work = AsyncMock(), uuid4(), uuid4()
+    service = Suggestions(store, "unit-test")
+    for phrase in (" Moon   With A BLACK Cat ", "moon with a black cat"):
+        await service.record(phrase, uuid4(), True, actor, [work])
+    first, second = (call.args[0] for call in store.record.await_args_list)
+    assert first.key == second.key == "moon with a black cat"
+    assert first.voter == second.voter != first.replay
+    assert not first.vocabulary
+    await service.record("moon", uuid4(), True, None, [work])
+    await service.record("test@example.com", uuid4(), True, actor, [work])
+    assert store.record.await_count == 2
+    store.record.side_effect = TimeoutError
+    await service.record("القمر مع قطة", uuid4(), True, actor, [work])
+    assert store.record.await_count == 3
+
+
+def test_suggestion_management_requires_an_admin() -> None:
+    from src.interface.dependencies.authentication import AuthenticatedPrincipal, get_optional_principal
+    app = create_app()
+    service = AsyncMock()
+    service.catalog.return_value = []
+    service.manage.return_value = True
+    app.dependency_overrides[get_suggestions] = lambda: service
+    client = TestClient(app)
+    path = "/api/v1/works/suggestions/manage"
+    for role, expected in (("",401),("user",403),("supervisor",403),("admin",200),("system_administrator",200)):
+        principal = AuthenticatedPrincipal(uuid4(), role, frozenset()) if role else None
+        app.dependency_overrides[get_optional_principal] = lambda: principal
+        assert client.get(path).status_code == expected
+        assert client.post(path,json={"phrase":"blue sky","action":"hide"}).status_code == expected
+    assert service.manage.await_count == 2

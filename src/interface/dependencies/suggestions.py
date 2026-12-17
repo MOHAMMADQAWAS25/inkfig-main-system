@@ -2,13 +2,14 @@ from collections import OrderedDict
 from time import monotonic
 
 from fastapi import HTTPException, Request
+from src.infrastructure.config.settings import get_settings
 
 from src.app.services.suggestions import Suggestions
 from src.infrastructure.repositories.suggestions import SqlSuggestions
 
 
 async def get_suggestions() -> Suggestions:
-    return Suggestions(SqlSuggestions())
+    return Suggestions(SqlSuggestions(), get_settings().jwt_secret)
 
 
 # Process-local burst protection, bounded across warm Lambda and EC2 workers.

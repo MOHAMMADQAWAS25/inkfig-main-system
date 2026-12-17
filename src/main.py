@@ -1,4 +1,11 @@
+import asyncio
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager, suppress
+
 from fastapi import FastAPI, Request
+
+from src.infrastructure.repositories.suggestions import expire_search_data
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -15,9 +22,29 @@ from src.interface.api.routes.health import router as health_router
 from src.interface.api.routes.works import router as works_router
 
 
+async def _search_housekeeping() -> None:
+    while True:
+        try:
+            await expire_search_data()
+        except Exception:
+            logging.getLogger(__name__).warning("Search retention cleanup deferred")
+        await asyncio.sleep(900)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    task = asyncio.create_task(_search_housekeeping())
+    try:
+        yield
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+
+
 def create_app() -> FastAPI:
     settings = get_settings()
-    app = FastAPI(title=settings.app_name)
+    app = FastAPI(title=settings.app_name, lifespan=lifespan)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,

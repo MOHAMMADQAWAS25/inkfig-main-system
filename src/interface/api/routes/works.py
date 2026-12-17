@@ -5,7 +5,7 @@ from uuid import UUID, uuid4
 
 from fastapi import BackgroundTasks
 from src.app.services.suggestions import Suggestions
-from src.entities.repositories.suggestions import Suggestion
+from src.entities.repositories.suggestions import ManagedSuggestion, Suggestion, SuggestionAction
 from src.interface.dependencies.suggestions import get_suggestions, limit_suggestions
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -274,6 +274,33 @@ async def most_liked(
     return await service.gallery_wall()
 
 
+async def suggestion_admin(
+    principal: Annotated[AuthenticatedPrincipal | None, Depends(get_optional_principal)],
+) -> UUID:
+    if not principal:
+        raise HTTPException(401, "Authentication is required.")
+    if principal.role not in ("admin", "system_administrator"):
+        raise HTTPException(403, "Only administrators can manage shared suggestions.")
+    return principal.user_id
+
+
+@router.get("/suggestions/manage", dependencies=[Depends(suggestion_admin)])
+async def suggestion_catalog(
+    response: Response, suggestions: Annotated[Suggestions, Depends(get_suggestions)],
+) -> list[ManagedSuggestion]:
+    response.headers["Cache-Control"] = "private, no-store"
+    return await suggestions.catalog()
+
+
+@router.post("/suggestions/manage", dependencies=[Depends(suggestion_admin)])
+async def manage_suggestion(
+    action: SuggestionAction, suggestions: Annotated[Suggestions, Depends(get_suggestions)],
+) -> dict[str, bool]:
+    if not await suggestions.manage(action):
+        raise HTTPException(422, "Check the phrase and its source tag.")
+    return {"ok": True}
+
+
 @router.get("/suggestions", dependencies=[Depends(limit_suggestions)])
 async def autocomplete(
     response: Response,
@@ -323,11 +350,12 @@ async def search(
         result = await service.search(
             query, viewer, limit, f"id:{type_id}" if type_id else f"group:{group_id}" if group_id else type_code, cursor, owner_user_id
         )
-        if cursor == 0 and not (type_id or type_code or group_id or owner_user_id):
+        if viewer and cursor == 0 and not (type_id or type_code or group_id or owner_user_id):
             receipt = uuid4()
             if result.items:
                 result.search_receipt = receipt
-            background.add_task(suggestions.record, query, receipt, bool(result.items))
+            background.add_task(suggestions.record, query, receipt, bool(result.items), viewer,
+                                [item.work_id for item in result.items])
         return result
     except WorkSearchUnavailableError as error:
         raise HTTPException(
