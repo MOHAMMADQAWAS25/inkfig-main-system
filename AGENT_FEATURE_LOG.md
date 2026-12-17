@@ -9576,3 +9576,54 @@ feat/rejection-choice-1217
 ### Notes
 
 The live preflight found nine rejected submissions. Migration 058 is independent. See the task handoff for release order and rollback.
+
+
+## 2026-12-17 - INKFIG-ACCESS-1217
+
+### Request
+
+Release the approved rejection choice with partner updates and fix access regressions.
+
+### Changes
+
+Integrate rejection choice with migrations 058–060. Admin upload removed. Ownership and staff edit rights remain separate. Account and mention search now start at one character.
+
+### Repositories
+
+inkfig-main-system, inkfig-user-system, inkfig-user-FE
+
+### Files
+
+migrations 058–060, authentication, works routes and repository, exhibition rejection, tests and docs
+
+### API
+
+Uploads, publication and status require works.upload explicitly. PATCH uses edit grants and checks the target. Owner DELETE requires works.delete_own. Profile search accepts 1–60 nonblank characters and treats wildcards literally. PATCH /api/v1/exhibitions/{id}/submissions/{sid} requires boolean allow_resubmission for rejection, alongside the reason. Private history, attempts and rejection notifications carry the decision.
+
+### Database
+
+Migration 060 assigns works.edit_own and works.delete_own to user, supervisor, admin and system_administrator. 058 removes works.upload for the last two. 059 preserves resubmission for previous rejections.
+
+### Permissions and scope
+
+Never infer owner edit or delete from works.upload on the API. Require an explicit upload grant even for system.manage. Keep the existing distinction between regular and exhibition staff grants.
+
+### Frontend
+
+Mobile and desktop hide upload for admins. Artwork management respects owner and staff grants. Staff removal of exhibition work remains in the exhibition flow. Rejection notifications show the retry decision.
+
+### Verification
+
+479 passed, 5 skipped. mypy passed on 167 files.
+
+### Deployment
+
+Owner approved direct release. Applied 058–060 in one transaction with all nine prior rejections eligible. No pending migrations at verification. Both AWS APIs updated and healthy, EC2 primary restored. Cloudflare version 2580dbe8-d0cd-4a52-b5a8-f0980c42181b verified against built JS and CSS. Public reads and signed-out access guards passed. Authenticated mutations tested in isolation only.
+
+### Git
+
+feat/rejection-choice-1217 integrated with origin/main for direct release.
+
+### Notes
+
+Existing rejected entries keep retry eligibility. No live moderation decision or file deletion was performed.

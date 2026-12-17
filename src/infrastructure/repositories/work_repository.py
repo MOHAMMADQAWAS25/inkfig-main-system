@@ -1231,9 +1231,12 @@ class SqlAlchemyWorkRepository:
         if pending_submission_id is not None:
             if model.owner_user_id != actor_id or model.upload_exhibition_id != pending_exhibition:
                 return False
-        elif model.owner_user_id == actor_id:
-            if exhibition_work and not await self._exhibitions.allowed(actor_id, "exhibition_works.edit"):
-                raise ExhibitionError(403, "You do not have permission to edit exhibition works.")
+        if model.owner_user_id == actor_id:
+            if exhibition_work and pending_submission_id is None:
+                if not await self._exhibitions.allowed(actor_id, "exhibition_works.edit"):
+                    raise ExhibitionError(403, "You do not have permission to edit exhibition works.")
+            elif not await self._exhibitions.allowed(actor_id, "works.edit_own"):
+                raise ExhibitionError(403, "You do not have permission to edit this artwork.")
         else:
             # Resolve staff permissions against current account and role data, even for
             # previously issued tokens. Do not disclose inaccessible work IDs.

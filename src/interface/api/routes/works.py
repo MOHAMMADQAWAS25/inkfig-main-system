@@ -60,6 +60,7 @@ from src.interface.dependencies.authentication import (
     get_optional_principal,
     get_optional_user,
     require_permission,
+    require_explicit_permission,
 )
 from src.app.services.media_jobs import PublicationJobs
 from src.interface.dependencies.works import get_publication_jobs, get_work_service
@@ -397,7 +398,7 @@ async def get_work(
 async def prepare_upload(
     request: CreateWorkUploadRequest,
     service: Annotated[WorkService, Depends(get_work_service)],
-    user: Annotated[UUID, Depends(require_permission("works.upload"))],
+    user: Annotated[UUID, Depends(require_explicit_permission("works.upload"))],
 ) -> WorkUploadResponse:
     try:
         return await service.prepare_upload(user, request)
@@ -421,7 +422,7 @@ async def prepare_upload(
 @router.get("/{work_id}/publication")
 async def publication_status(
     work_id: UUID,
-    user: Annotated[UUID, Depends(require_permission("works.upload"))],
+    user: Annotated[UUID, Depends(require_explicit_permission("works.upload"))],
     jobs: Annotated[PublicationJobs | None, Depends(get_publication_jobs)],
 ) -> JSONResponse:
     job = await jobs.store.status(work_id, user) if jobs else None
@@ -437,7 +438,7 @@ async def publication_status(
 async def publish(
     work_id: UUID,
     service: Annotated[WorkService, Depends(get_work_service)],
-    user: Annotated[UUID, Depends(require_permission("works.upload"))],
+    user: Annotated[UUID, Depends(require_explicit_permission("works.upload"))],
     jobs: Annotated[PublicationJobs | None, Depends(get_publication_jobs)],
     background: bool = False,
 ) -> Response | None:
@@ -530,7 +531,9 @@ async def update_work(
     work_id: UUID,
     request: UpdateWorkRequest,
     service: Annotated[WorkService, Depends(get_work_service)],
-    user: Annotated[UUID, Depends(require_permission("works.upload"))],
+    user: Annotated[UUID, Depends(require_explicit_permission(
+        "works.edit_own", "works.edit_any", "exhibition_works.edit", "exhibition_works.edit_any",
+    ))],
     pending_submission_id: UUID | None = None,
 ) -> None:
     try:
@@ -545,7 +548,7 @@ async def update_work(
 async def delete_work(
     work_id: UUID,
     service: Annotated[WorkService, Depends(get_work_service)],
-    user: Annotated[UUID, Depends(require_permission("works.upload"))],
+    user: Annotated[UUID, Depends(require_explicit_permission("works.delete_own"))],
 ) -> None:
     try:
         await service.delete(work_id, user)

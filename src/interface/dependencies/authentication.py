@@ -61,10 +61,16 @@ async def get_optional_user(
 
 
 def require_permission(permission: str) -> Callable[..., Awaitable[UUID]]:
+    return require_explicit_permission(permission, "system.manage")
+
+
+def require_explicit_permission(*permissions: str) -> Callable[..., Awaitable[UUID]]:
+    """Require at least one current grant. An administration role alone does not qualify."""
+
     async def dependency(principal: Annotated[AuthenticatedPrincipal | None, Depends(get_optional_principal)]) -> UUID:
         if principal is None:
             raise HTTPException(status_code=401, detail="Authentication is required.")
-        if permission not in principal.permissions and "system.manage" not in principal.permissions:
+        if principal.permissions.isdisjoint(permissions):
             raise HTTPException(status_code=403, detail="You do not have permission to perform this action.")
         return principal.user_id
     return dependency

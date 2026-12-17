@@ -36,6 +36,17 @@ def test_edit_grants_are_owner_role_defaults_and_idempotent() -> None:
         ("admin", "exhibition_works.edit_any"), ("system_administrator", "exhibition_works.edit_any"),
         ("supervisor", "exhibition_works.edit_any"),
     }
+    db.executemany("insert into role_permissions values (?, 'works.upload')",
+                   [(role,) for role in ("admin", "system_administrator", "supervisor", "user")])
+    for file in ("20261217_058_restrict_staff_artwork_upload.sql", "20261217_060_owned_artwork_permissions.sql"):
+        sql = (Path("migrations") / file).read_text().replace("public.", "")
+        db.executescript(sql)
+        db.executescript(sql)
+    for role in ("admin", "system_administrator", "supervisor", "user"):
+        codes = {row[0] for row in db.execute("select permission_code from role_permissions where role_code=?", (role,))}
+        assert {"works.edit_own", "works.delete_own"} <= codes
+        assert ("works.upload" in codes) == (role in {"supervisor", "user"})
+    assert not db.execute("select 1 from role_permissions where role_code='viewer'").fetchone()
     db.close()
 
 
@@ -55,6 +66,8 @@ def test_owner_edit_route(origin: str, granted: bool, expected: int) -> None:
     results: list[object] = [None if origin == "other_owner" else work]
     if origin in ("legacy", "regular"):
         results.append(origin == "legacy")
+    if origin == "regular":
+        results.append(True)
     if origin in ("upload", "legacy"):
         results.append(granted)
     if expected == 204:
@@ -65,7 +78,7 @@ def test_owner_edit_route(origin: str, granted: bool, expected: int) -> None:
     app = create_app()
     app.dependency_overrides[get_work_service] = lambda: service
     app.dependency_overrides[get_optional_principal] = lambda: AuthenticatedPrincipal(
-        owner, "supervisor" if granted else "user", frozenset({"works.upload"})
+        owner, "supervisor" if granted else "user", frozenset({"works.edit_own"})
     )
     with TestClient(app) as client:
         response = client.patch(f"/api/v1/works/{work_id}", json={"title": "Updated", "type_id": str(category)})
@@ -124,7 +137,7 @@ def test_staff_metadata_scope(origin: str, grant: str, eligible: bool, expected:
     app = create_app()
     app.dependency_overrides[get_work_service] = lambda: service
     app.dependency_overrides[get_optional_principal] = lambda: AuthenticatedPrincipal(
-        actor, "admin", frozenset({"works.upload", "works.edit_any", "exhibition_works.edit_any"})
+        actor, "admin", frozenset({grant})
     )
     with TestClient(app) as client:
         response = client.patch(f"/api/v1/works/{work_id}", json={"title": "Updated", "type_id": str(category)})
@@ -159,14 +172,14 @@ def test_participant_edit_is_bound_to_current_pending_upload(state: str, expecte
     session.execute.return_value = result
     session.scalar.side_effect = [
         None if state in ("not_owner", "removed") else exhibition,
-        owner, state == "suspended", state != "no_participation", work, 1, False,
+        owner, state == "suspended", state != "no_participation", work, True, 1, False,
     ]
     storage = Mock()
     service = WorkService(SqlAlchemyWorkRepository(session, storage), storage, "works")
     app = create_app()
     app.dependency_overrides[get_work_service] = lambda: service
     app.dependency_overrides[get_optional_principal] = lambda: AuthenticatedPrincipal(
-        owner, "user", frozenset({"works.upload", "exhibitions.participate"})
+        owner, "user", frozenset({"works.edit_own", "exhibitions.participate"})
     )
     with TestClient(app) as client:
         response = client.patch(f"/api/v1/works/{work_id}?pending_submission_id={submission}",
@@ -186,3 +199,35 @@ def test_participant_edit_is_bound_to_current_pending_upload(state: str, expecte
         if state != "unchanged_retry":
             assert work.title == "Original"
     assert work.storage_path == "unchanged"
+
+
+@pytest.mark.parametrize("role", ["admin", "system_administrator"])
+def test_admin_can_delete_owned_but_cannot_upload(role: str) -> None:
+    actor, work_id = uuid4(), uuid4()
+    permissions = {"works.delete_own", "works.edit_own", "works.edit_any"}
+    if role == "system_administrator":
+        permissions.add("system.manage")
+    app = create_app()
+    service = AsyncMock(spec=WorkService)
+    app.dependency_overrides[get_work_service] = lambda: service
+    app.dependency_overrides[get_optional_principal] = lambda: AuthenticatedPrincipal(actor, role, frozenset(permissions))
+    with TestClient(app) as client:
+        assert client.post("/api/v1/works/uploads", json={}).status_code == 403
+        assert client.post(f"/api/v1/works/{work_id}/publish").status_code == 403
+        assert client.get(f"/api/v1/works/{work_id}/publication").status_code == 403
+        assert client.delete(f"/api/v1/works/{work_id}").status_code == 204
+    service.delete.assert_awaited_once_with(work_id, actor)
+    service.prepare_upload.assert_not_awaited()
+
+
+def test_upload_permission_alone_does_not_authorize_edit_or_delete() -> None:
+    actor, work_id = uuid4(), uuid4()
+    app = create_app()
+    service = AsyncMock(spec=WorkService)
+    app.dependency_overrides[get_work_service] = lambda: service
+    app.dependency_overrides[get_optional_principal] = lambda: AuthenticatedPrincipal(actor, "user", frozenset({"works.upload"}))
+    with TestClient(app) as client:
+        assert client.patch(f"/api/v1/works/{work_id}", json={"title": "Edit", "type_id": str(uuid4())}).status_code == 403
+        assert client.delete(f"/api/v1/works/{work_id}").status_code == 403
+    service.update.assert_not_awaited()
+    service.delete.assert_not_awaited()
