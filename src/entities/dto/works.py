@@ -187,6 +187,7 @@ class WorkUploadResponse(BaseModel):
 
 
 class WorkResponse(BaseModel):
+    regular_work: bool | None = None
     exhibition_rating: WorkRatingSummary | None = None
     has_exhibition: bool = False
     exhibitions: list[WorkExhibition] = Field(default_factory=list)

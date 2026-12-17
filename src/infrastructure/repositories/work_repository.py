@@ -1051,6 +1051,7 @@ class SqlAlchemyWorkRepository:
             select
                 w.work_id,
                 {work_rating_sql("w.work_id")} as exhibition_rating,
+                {"exists(select 1 from inkfig_internal.regular_work_ids ids where ids.work_id=w.work_id)" if work_id is not None else "null"} as regular_work,
                 {work_exhibitions_sql("w.work_id") if work_id is not None or submission_id is not None else "'[]'::jsonb"} as exhibitions,
                 {has_work_exhibition_sql("w.work_id")} as has_exhibition,
                 {watermark} as watermark_prefix, w.storage_bucket,
@@ -1102,6 +1103,7 @@ class SqlAlchemyWorkRepository:
         private = await private_submission_media(self._storage, rows) if submission_id is not None else {}
         return [
             WorkResponse(
+                regular_work=r.get("regular_work"),
                 exhibition_rating=r.get("exhibition_rating"),
                 has_exhibition=r.get("has_exhibition", False),
                 exhibitions=r.get("exhibitions", []),
