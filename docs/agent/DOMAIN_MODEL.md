@@ -1,5 +1,7 @@
 # Main domain model
 
+2026-12-17 - [INKFIG-REJECTION-1217](../collaboration/tasks/INKFIG-REJECTION-1217.md). Main migration 059 adds exhibition_submissions.allow_resubmission, default false. Previously rejected entries retain permission. Only a rejected attempt can be retried.
+
 2026-12-15 - [INKFIG-RESTRICTIONS-070](../collaboration/tasks/INKFIG-RESTRICTIONS-070.md). Current timers are keyed by account, scope and optional exhibition. A newer decision retires the previous timer. Closed boards retain scores independently of live artwork records.
 
 2026-12-15 - [INKFIG-ASYNC-MEDIA-SES-061](../collaboration/tasks/INKFIG-ASYNC-MEDIA-SES-061.md). inkfig_internal.media_jobs has one row per work. A new job UUID fences failed retries. Authorization and work restrictions are rechecked on consumption. Queue messages contain UUIDs only.

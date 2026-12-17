@@ -88,20 +88,30 @@ class WithdrawalInput(BaseModel):
         return value.strip() or None if value else None
 
 
-class ReviewInput(BaseModel):
-    delete_media: bool = Field(default=False, strict=True)
+class WithdrawalReviewInput(BaseModel):
     status: Literal["approved", "rejected"]
     reason: str | None = Field(default=None, max_length=2000)
 
     @model_validator(mode="after")
-    def rejection_reason(self) -> "ReviewInput":
-        if self.delete_media and self.status != "rejected":
-            raise ValueError("Files can only be deleted when rejecting a submission.")
+    def rejection_reason(self) -> "WithdrawalReviewInput":
         self.reason = self.reason.strip() if self.reason else None
         if self.status == "rejected" and not self.reason:
             raise ValueError("A rejection reason is required.")
         if self.status == "rejected" and self.reason and not 3 <= len(self.reason) <= 255:
             raise ValueError("A rejection reason must contain 3 to 255 characters.")
+        return self
+
+
+class ReviewInput(WithdrawalReviewInput):
+    delete_media: bool = Field(default=False, strict=True)
+    allow_resubmission: bool | None = Field(default=None, strict=True)
+
+    @model_validator(mode="after")
+    def validate_decision(self) -> "ReviewInput":
+        if self.status == "rejected" and self.allow_resubmission is None:
+            raise ValueError("Choose whether to allow resubmission.")
+        if self.status != "rejected" and (self.delete_media or self.allow_resubmission is not None):
+            raise ValueError("Resubmission and file deletion apply only to rejection.")
         return self
 
 
@@ -138,6 +148,7 @@ class DuplicateMatch(BaseModel):
 
 
 class SubmissionAttempt(BaseModel):
+    allow_resubmission: bool
     media_removed: bool = False
     submission_id: UUID
     attempt_number: int
@@ -172,6 +183,7 @@ class WebCheck(BaseModel):
 
 
 class Submission(BaseModel):
+    allow_resubmission: bool | None = Field(default=None, exclude_if=lambda value: value is None)
     web_check: WebCheck | None = Field(default=None, exclude_if=lambda value: value is None)
     restrictions: list[ParticipantRestriction] | None = Field(default=None, exclude_if=lambda value: value is None)
     suspended: bool = Field(default=False, exclude_if=lambda value: not value)

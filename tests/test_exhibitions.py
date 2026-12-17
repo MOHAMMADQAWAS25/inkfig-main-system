@@ -13,6 +13,7 @@ from src.entities.dto.exhibitions import (
     ExhibitionError,
     ExhibitionInput,
     ReviewInput,
+    WithdrawalReviewInput,
 )
 from src.entities.repositories.exhibitions import ExhibitionRepository
 from src.entities.repositories.works import WorkMediaProcessor, WorkStorage
@@ -54,9 +55,9 @@ def test_exhibition_dates_and_blank_fields_are_rejected() -> None:
 def test_rejection_requires_a_real_reason() -> None:
     for reason in (None, "", "    "):
         with pytest.raises(ValidationError):
-            ReviewInput(status="rejected", reason=reason)
+            ReviewInput(status="rejected", allow_resubmission=False, reason=reason)
     assert (
-        ReviewInput(status="rejected", reason="  Does not fit the theme  ").reason
+        ReviewInput(status="rejected", allow_resubmission=False, reason="  Does not fit the theme  ").reason
         == "Does not fit the theme"
     )
     assert ReviewInput(status="approved").reason is None
@@ -81,7 +82,7 @@ async def test_withdrawal_requires_owner_permission_and_review_requires_manager(
     await app.withdraw(actor, exhibition, submission, "My reason")
     repo.withdraw.assert_awaited_once_with(exhibition, submission, actor, "My reason")
     await app.review_withdrawal(
-        actor, exhibition, submission, ReviewInput(status="rejected", reason="Keep it")
+        actor, exhibition, submission, WithdrawalReviewInput(status="rejected", reason="Keep it")
     )
     repo.review_withdrawal.assert_awaited_once_with(
         exhibition, submission, actor, "rejected", "Keep it"
@@ -277,7 +278,7 @@ async def test_supervisor_can_review_but_cannot_modify_exhibitions() -> None:
     repo.banner.assert_not_awaited()
 
     await app.review(actor, exhibition, submission, ReviewInput(status="approved"))
-    repo.review.assert_awaited_once_with(exhibition, submission, actor, "approved", None, delete_media=False)
+    repo.review.assert_awaited_once_with(exhibition, submission, actor, "approved", None, delete_media=False, allow_resubmission=None)
 
 def test_exhibition_limits_preserve_reading_existing_long_content() -> None:
     values = data().model_dump()
@@ -294,6 +295,6 @@ def test_exhibition_limits_preserve_reading_existing_long_content() -> None:
     }).description == legacy["description"]
     for reason in ("ab", " a ", "x" * 256):
         with pytest.raises(ValidationError):
-            ReviewInput(status="rejected", reason=reason)
-    assert ReviewInput(status="rejected", reason="abc").reason == "abc"
+            ReviewInput(status="rejected", allow_resubmission=False, reason=reason)
+    assert ReviewInput(status="rejected", allow_resubmission=False, reason="abc").reason == "abc"
     assert ReviewInput(status="approved", reason="a").reason == "a"

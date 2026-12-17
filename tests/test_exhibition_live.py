@@ -56,7 +56,7 @@ async def test_decision_notification_is_inserted_before_commit_and_delivery_afte
         events.append("websocket")
     session.commit.side_effect = committed
     with patch.object(repo, "decision_notification", side_effect=inserted) as notification, patch("src.infrastructure.repositories.exhibition_repository.publish_exhibition_updates", side_effect=published):
-        await repo.review(uuid4(), uuid4(), uuid4(), "rejected", "Wrong theme")
+        await repo.review(uuid4(), uuid4(), uuid4(), "rejected", "Wrong theme", allow_resubmission=False)
     assert events == ["notification", "commit", "websocket"]
     assert notification.call_args.args[3] == "submission_rejected"
     assert notification.call_args.args[4] == "Wrong theme"
@@ -72,11 +72,11 @@ async def test_deletion_only_runs_after_rejection_commits() -> None:
           patch.object(repo, "decision_notification"), patch("src.infrastructure.repositories.exhibition_repository.publish_exhibition_updates")):
         session.commit.side_effect = RuntimeError
         with pytest.raises(RuntimeError):
-            await repo.review(uuid4(), uuid4(), uuid4(), "rejected", "Reason", delete_media=True)
+            await repo.review(uuid4(), uuid4(), uuid4(), "rejected", "Reason", delete_media=True, allow_resubmission=True)
         enqueue.assert_awaited_once()
         cleanup.assert_not_awaited()
         session.commit.side_effect = None
-        await repo.review(uuid4(), uuid4(), uuid4(), "rejected", "Reason", delete_media=True)
+        await repo.review(uuid4(), uuid4(), uuid4(), "rejected", "Reason", delete_media=True, allow_resubmission=True)
         cleanup.assert_awaited_once_with(session, repo.works, work)
 
 
@@ -112,7 +112,7 @@ async def test_repeated_approval_does_not_create_duplicate_notifications() -> No
 async def test_notification_failure_prevents_decision_commit() -> None:
     repo, session, _ = fixture()
     with patch.object(repo, "decision_notification", side_effect=RuntimeError("write failure")), pytest.raises(RuntimeError):
-        await repo.review(uuid4(), uuid4(), uuid4(), "rejected", "Wrong theme")
+        await repo.review(uuid4(), uuid4(), uuid4(), "rejected", "Wrong theme", allow_resubmission=False)
     session.commit.assert_not_awaited()
 
 
@@ -174,3 +174,22 @@ async def test_saved_decision_can_notify_without_refreshing_review_badge() -> No
         await publish_exhibition_updates(session, uuid4(), owner, notification=True, counts_changed=False)
     counts.assert_not_awaited()
     notifications.assert_awaited_once_with(session, owner)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("allow", [True, False])
+async def test_rejection_replay_cannot_change_retry_choice(allow: bool) -> None:
+    repo, session, _ = fixture("rejected")
+    row = session.execute.return_value.mappings.return_value.first.return_value
+    row.update(allow_resubmission=allow, rejection_reason="Theme", superseded=False)
+    event, source, actor = uuid4(), uuid4(), uuid4()
+    await repo.review(event, source, actor, "rejected", "Theme", allow_resubmission=allow)
+    with pytest.raises(ExhibitionError, match="already been reviewed"):
+        await repo.review(event, source, actor, "rejected", "Theme", allow_resubmission=not allow)
+    session.commit.assert_not_awaited()
+    with patch.object(repo, "allowed", return_value=True):
+        if allow:
+            assert await repo.require_rejected(event, actor, source) == row
+        else:
+            with pytest.raises(ExhibitionError, match="Resubmission is not allowed"):
+                await repo.require_rejected(event, actor, source)

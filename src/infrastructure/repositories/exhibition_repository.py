@@ -415,7 +415,7 @@ class SqlAlchemyExhibitionRepository:
         if not await self.allowed(user, "works.upload"):
             raise ExhibitionError(403, "You do not have permission to perform this action.")
         row = (await self.session.execute(text("""
-            select s.status,s.attempt_number,w.work_id,w.storage_path,w.storage_bucket,w.media,
+            select s.status,s.allow_resubmission,s.attempt_number,w.work_id,w.storage_path,w.storage_bucket,w.media,
                    exists(select 1 from inkfig_internal.exhibition_media_deletions d where d.work_id=w.work_id) media_removed,
                    exists(select 1 from exhibition_submissions c where c.resubmitted_from_id=s.submission_id) superseded
             from exhibition_submissions s join works w on w.work_id=s.work_id and w.owner_user_id=s.user_id
@@ -426,6 +426,8 @@ class SqlAlchemyExhibitionRepository:
             raise ExhibitionError(404, "Submission not found.")
         if row["status"] != "rejected" or row["superseded"]:
             raise ExhibitionError(409, "Only the latest rejected attempt can be resubmitted.")
+        if not row["allow_resubmission"]:
+            raise ExhibitionError(409, "Resubmission is not allowed for this entry.")
         return row
 
     async def metadata_changed(self, previous: UUID, current: UUID) -> bool:
@@ -596,13 +598,13 @@ class SqlAlchemyExhibitionRepository:
                 select s.submission_id, s.exhibition_id, s.work_id, s.user_id, s.status,
                        s.rejection_reason, s.created_at, s.withdrawal_status,
                        s.withdrawal_reason, s.withdrawal_requested_at, s.withdrawal_review_reason,
-                       h.reason removal_reason
+                       h.reason removal_reason, s.allow_resubmission
                 from exhibition_submissions s
                 left join exhibition_submission_history h on h.submission_id=s.submission_id and h.action='work_removed'
                 where s.exhibition_id=:id and s.user_id=cast(:viewer as uuid)
                 union all
                 select h.submission_id,h.exhibition_id,h.work_id,h.participant_id,'removed',
-                       null,h.created_at,null,h.request_reason,null,h.reason,null
+                       null,h.created_at,null,h.request_reason,null,h.reason,null,null
                 from exhibition_submission_history h
                 where h.exhibition_id=:id and h.participant_id=cast(:viewer as uuid)
                   and h.action='withdrawal_approved'
@@ -616,6 +618,7 @@ class SqlAlchemyExhibitionRepository:
                        h.participant_id user_id,{"actor.full_name" if scope == "history" else "null::text"} actor_name,h.work_title,
                        case when h.action='expired' then 'removed' else coalesce(current_entry.status,'removed') end status,
                        case when h.action='submission_rejected' then h.reason end rejection_reason,
+                       case when h.action='submission_rejected' then current_entry.allow_resubmission end allow_resubmission,
                        case when h.action='work_removed' then h.reason end removal_reason,
                        h.request_reason withdrawal_reason,
                        case when h.action='withdrawal_rejected' then 'rejected' end withdrawal_status,
@@ -694,6 +697,8 @@ class SqlAlchemyExhibitionRepository:
         for row in rows:
             data = dict(row)
             avatar_path = data.pop("artist_avatar_path", None)
+            if not history and (scope != "mine" or row["status"] != "rejected"):
+                data.pop("allow_resubmission", None)
             if scope == "public":
                 data.pop("resubmitted_from_id", None)
                 data.pop("attempt_number", None)
@@ -793,20 +798,24 @@ class SqlAlchemyExhibitionRepository:
         status: str,
         reason: str | None,
         delete_media: bool = False,
+        allow_resubmission: bool | None = None,
     ) -> None:
         await self.lock(exhibition_id)
         previous = (await self.session.execute(text(
-            """select s.work_id,user_id,status,rejection_reason,withdrawal_status,
+            """select s.work_id,user_id,status,rejection_reason,withdrawal_status,allow_resubmission,
                       exists(select 1 from inkfig_internal.exhibition_media_deletions d where d.work_id=s.work_id) media_removed
                from exhibition_submissions s where exhibition_id=:id and submission_id=:submission for update"""
         ), {"id": exhibition_id, "submission": submission_id})).mappings().first()
         if previous is None:
             raise ExhibitionError(404, "Submission not found.")
         await self._assert_request_active(exhibition_id, previous["user_id"], submission_id)
+        if (status == "rejected") != (allow_resubmission is not None):
+            raise ExhibitionError(422, "Choose whether to allow resubmission when rejecting an entry.")
         if delete_media and status != "rejected":
             raise ExhibitionError(422, "Files can only be deleted when rejecting a submission.")
         if (previous["status"] == status and previous["rejection_reason"] == (reason if status == "rejected" else None)
-                and bool(previous.get("media_removed")) == delete_media):
+                and bool(previous.get("media_removed")) == delete_media
+                and bool(previous.get("allow_resubmission")) == bool(allow_resubmission)):
             return
         if previous["status"] != "pending":
             raise ExhibitionError(409, "This submission has already been reviewed.")
@@ -814,6 +823,7 @@ class SqlAlchemyExhibitionRepository:
             await rejected_media.enqueue(self.session, self.works, exhibition_id, submission_id)
         found = await self.session.scalar(
             text("""update exhibition_submissions set status=cast(:status as varchar),rejection_reason=:reason,
+            allow_resubmission=:allow_resubmission,
             reviewer_user_id=:actor,reviewed_at=clock_timestamp()
             where exhibition_id=:id and submission_id=:submission and status='pending'
             returning reviewed_at"""),
@@ -823,6 +833,7 @@ class SqlAlchemyExhibitionRepository:
                 "actor": actor,
                 "status": status,
                 "reason": reason if status == "rejected" else None,
+                "allow_resubmission": bool(allow_resubmission),
             },
         )
         if found is None:

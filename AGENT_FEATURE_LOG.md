@@ -9525,3 +9525,54 @@ Add fast autocomplete for artwork searches and check the associated database ind
 ### Notes
 
 Ranking weights are initial heuristics. Rate limits are process-local. Only existing catalog phrases collect shared stats. A suggestion cannot guarantee semantic results. Browser trials use guest sessions, simulated mobile viewports and real public data.
+
+
+## 2026-12-17 - INKFIG-REJECTION-1217
+
+### Request
+
+Require an explicit resubmission decision on exhibition rejection.
+
+### Changes
+
+Keep the decision per attempt. Check the stored choice for reuse and replacement, including final publication. Replayed decisions cannot flip the choice.
+
+### Repositories
+
+inkfig-main-system, inkfig-user-system, inkfig-user-FE
+
+### Files
+
+src/app/services/exhibition_service.py, src/entities/dto/exhibitions.py, src/entities/repositories/exhibitions.py, src/infrastructure/repositories/exhibition_repository.py, src/interface/api/routes/exhibitions.py, tests/test_exhibition_database.py, tests/test_exhibition_live.py, tests/test_exhibition_resubmissions.py, tests/test_exhibitions.py, tests/test_rejected_exhibition_media.py, migrations/20261217_059_exhibition_resubmission_choice.sql, docs/agent, docs/collaboration/tasks/INKFIG-REJECTION-1217.md
+
+### API
+
+PATCH /api/v1/exhibitions/{id}/submissions/{sid} requires boolean allow_resubmission for rejection, alongside the reason. Private history, attempts and rejection notifications carry the decision.
+
+### Database
+
+Main migration 059 adds exhibition_submissions.allow_resubmission, default false. Previously rejected entries retain permission. Only a rejected attempt can be retried.
+
+### Permissions and scope
+
+Existing exhibitions.manage and participation checks. A decision applies to one attempt. No new permission.
+
+### Frontend
+
+Review submissions resets the required choice on each rejection. Personal History, details and notifications explain the decision. A locked entry has no retry link.
+
+### Verification
+
+476 passed, 5 skipped. mypy passed on 167 files. Migration unexecuted.
+
+### Deployment
+
+Pending explicit release approval. No production migration or release.
+
+### Git
+
+feat/rejection-choice-1217
+
+### Notes
+
+The live preflight found nine rejected submissions. Migration 058 is independent. See the task handoff for release order and rollback.

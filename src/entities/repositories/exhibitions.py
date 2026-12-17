@@ -63,6 +63,7 @@ class ExhibitionRepository(Protocol):
         status: str,
         reason: str | None,
         delete_media: bool = False,
+        allow_resubmission: bool | None = None,
     ) -> None: ...
     async def block(
         self, exhibition_id: UUID, user_id: UUID, actor: UUID, reason: str | None, level: str = "full",

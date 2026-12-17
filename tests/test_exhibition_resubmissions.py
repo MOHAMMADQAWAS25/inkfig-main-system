@@ -96,6 +96,7 @@ async def _exercise() -> None:
         create table work_content_reviews(work_id uuid, owner_user_id uuid, title text, scope text, flagged_captions jsonb, video_timestamp_ms integer);
     """
     ddl += Path("migrations/20261214_046_exhibition_resubmissions.sql").read_text().replace("public.", "")
+    ddl += Path("migrations/20261217_059_exhibition_resubmission_choice.sql").read_text().replace("public.", "")
     owner, event, source, work, category = [uuid4() for _ in range(5)]
     params = dict(owner=owner, event=event, source=source, work=work, category=category)
     storage = Mock(spec=R2ImageStorage)
@@ -111,7 +112,7 @@ async def _exercise() -> None:
                 "insert into exhibitions(exhibition_id) values(:event)",
                 "insert into work_types values(:category,'photo',true)",
                 "insert into works(work_id,owner_user_id,upload_exhibition_id,status,title,type_id,storage_path) values(:work,:owner,:event,'published','Art',:category,'old.jpg')",
-                "insert into exhibition_submissions(submission_id,work_id,user_id,exhibition_id,status,rejection_reason) values(:source,:work,:owner,:event,'rejected','Change title')",
+                "insert into exhibition_submissions(submission_id,work_id,user_id,exhibition_id,status,rejection_reason,allow_resubmission) values(:source,:work,:owner,:event,'rejected','Change title',true)",
                 "insert into work_content_reviews values(:work,:owner,'Art','exhibition','{}',null)",
                 "insert into work_embeddings values(:work,'vector','model')",
                 "insert into work_tags values(:work,'flower',0,0.8,1)"
@@ -140,6 +141,7 @@ async def _exercise() -> None:
                     await repo.resubmit(event,source,owner,UpdateWorkRequest(title=" Art ",type_id=category))
                 await session.rollback()
                 for query, reason in [
+                    ("update exhibition_submissions set allow_resubmission=false", "Resubmission is not allowed"),
                     ("insert into exhibition_media_deletions values(:work)", "Replace the file"),
                     ("insert into exhibition_blocks values(:event,:owner)", "blocked"),
                     ("update exhibitions set event_at=now()", "not open"),
@@ -177,7 +179,7 @@ async def _exercise() -> None:
                     await repo.attempts(event,child,uuid4())
                 for table in ["work_tags","work_embeddings","work_content_reviews"]:
                     assert await session.scalar(text(f"select count(*) from {table}")) == 2
-                await session.execute(text("update exhibition_submissions set status='rejected' where submission_id=:id"),{"id":child})
+                await session.execute(text("update exhibition_submissions set status='rejected',allow_resubmission=true where submission_id=:id"),{"id":child})
                 third = await repo.resubmit(event,child,owner,UpdateWorkRequest(title="Third",type_id=category))
                 assert (await repo.attempts(event,source,None))[-1].submission_id == third
                 await session.execute(text("delete from exhibition_submissions where submission_id=:id"),{"id":third})
@@ -207,7 +209,7 @@ def test_public_gallery_does_not_reveal_attempt_metadata() -> None:
     result.mappings.return_value.all.return_value = [dict(
         submission_id=uuid4(),work_id=uuid4(),user_id=uuid4(),status="approved",title="Revised",
         rejection_reason=None,created_at=datetime.now(UTC),artist_name="Artist",storage_path="key",
-        upload_exhibition_id=uuid4(),attempt_number=3,resubmitted_from_id=uuid4(),
+        upload_exhibition_id=uuid4(),allow_resubmission=False,attempt_number=3,resubmitted_from_id=uuid4(),
     )]
     session.execute = AsyncMock(return_value=result)
     storage = Mock()
@@ -216,4 +218,4 @@ def test_public_gallery_does_not_reveal_attempt_metadata() -> None:
     with patch("src.infrastructure.repositories.exhibition_repository.delivery_media",
                return_value={"image_url":"watermarked","video_url":None}):
         page = asyncio.run(repo.submissions(uuid4(),None,"public",20,0))
-    assert not {"attempt_number","resubmitted_from_id","next_submission_id"} & page[0].model_dump().keys()
+    assert not {"allow_resubmission","attempt_number","resubmitted_from_id","next_submission_id"} & page[0].model_dump().keys()

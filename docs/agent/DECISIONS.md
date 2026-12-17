@@ -1,5 +1,7 @@
 # Main-system decisions
 
+2026-12-17 - [INKFIG-REJECTION-1217](../collaboration/tasks/INKFIG-REJECTION-1217.md). Keep the decision per attempt. Check the stored choice for reuse and replacement, including final publication. Replayed decisions cannot flip the choice.
+
 2026-12-16 - [INKFIG-MEDIA-096](../collaboration/tasks/INKFIG-MEDIA-096.md). Serialize large photo decodes per request while overlapping network calls. Prepare video posters alongside screening. Route outputs only after the checks finish. Keep sequential first-hit frame moderation and checkpoint reuse.
 
 2026-12-15 - [INKFIG-RESTRICTIONS-070](../collaboration/tasks/INKFIG-RESTRICTIONS-070.md). The user SAM stack runs the restriction expiry Lambda every minute using EventBridge Scheduler. Each pass handles up to 100 due events and 10 account email retries. Database deadlines govern restricted actions. Sign-in can restore a due admin suspension. Delivery can follow the deadline. Keep a single schedule and no timer in the main API or browser.

@@ -18,6 +18,7 @@ from src.entities.dto.exhibitions import (
     ExhibitionCreateInput,
     ExhibitionPage,
     ReviewInput,
+    WithdrawalReviewInput,
     RemovalInput,
     SubmissionPage,
     WithdrawalInput,
@@ -233,7 +234,7 @@ async def withdraw(
 async def review_withdrawal(
     exhibition_id: UUID,
     submission_id: UUID,
-    data: ReviewInput,
+    data: WithdrawalReviewInput,
     service: Service,
     actor: Actor,
 ) -> None:

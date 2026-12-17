@@ -14,13 +14,13 @@ from src.infrastructure.repositories.exhibition_media import private_submission_
 
 
 def test_only_explicit_opt_in_with_reason_can_delete() -> None:
-    assert not ReviewInput(status="rejected", reason="Reason").delete_media
+    assert not ReviewInput(status="rejected", allow_resubmission=True, reason="Reason").delete_media
     with pytest.raises(ValidationError):
         ReviewInput(status="approved", delete_media=True)
     with pytest.raises(ValidationError):
-        ReviewInput(status="rejected", delete_media=True, reason="  ")
+        ReviewInput(status="rejected", allow_resubmission=True, delete_media=True, reason="  ")
     with pytest.raises(ValidationError):
-        ReviewInput.model_validate(dict(status="rejected", delete_media="true", reason="test"))
+        ReviewInput.model_validate(dict(status="rejected", allow_resubmission=True, delete_media="true", reason="test"))
 
 
 @pytest.mark.asyncio
@@ -82,3 +82,16 @@ async def test_storage_failure_remains_retryable_until_success() -> None:
     await rejected_media.cleanup(db, storage)
     assert "set media_deleted_at" in str(db.execute.await_args_list[-1].args[0])
     assert storage.delete_rejected_exhibition.await_count == 2
+
+
+def test_rejection_requires_a_strict_choice_even_when_deleting() -> None:
+    for delete in (False, True):
+        base = dict(status="rejected", reason="Policy", delete_media=delete)
+        for invalid in ({}, {"allow_resubmission": None}, {"allow_resubmission": "yes"}, {"allow_resubmission": 0}):
+            with pytest.raises(ValueError):
+                ReviewInput.model_validate({**base, **invalid})
+        for choice in (True, False):
+            data = ReviewInput.model_validate({**base, "allow_resubmission": choice})
+            assert data.allow_resubmission is choice
+    with pytest.raises(ValueError):
+        ReviewInput(status="approved", allow_resubmission=True)

@@ -11,6 +11,7 @@ from src.entities.dto.exhibitions import (
     ExhibitionInput,
     ExhibitionPage,
     ReviewInput,
+    WithdrawalReviewInput,
     SubmissionPage,
 )
 from src.entities.repositories.exhibitions import ExhibitionRepository
@@ -197,7 +198,8 @@ class ExhibitionService:
     ) -> None:
         user = await self.authorize(actor, "exhibitions.manage")
         await self.repository.review(
-            exhibition_id, submission_id, user, data.status, data.reason, delete_media=data.delete_media
+            exhibition_id, submission_id, user, data.status, data.reason,
+            delete_media=data.delete_media, allow_resubmission=data.allow_resubmission,
         )
 
     async def block(
@@ -224,7 +226,7 @@ class ExhibitionService:
         actor: UUID | None,
         exhibition_id: UUID,
         submission_id: UUID,
-        data: ReviewInput,
+        data: WithdrawalReviewInput,
     ) -> None:
         manager = await self.authorize(actor, "exhibitions.manage")
         await self.repository.review_withdrawal(

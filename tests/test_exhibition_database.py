@@ -208,10 +208,12 @@ async def test_real_database_exhibition_workflow() -> None:
                         manager,
                         "rejected",
                         "Please follow the theme.",
+                        allow_resubmission=False,
                     )
                     rejected = await repository.submissions(
                         exhibition_id, student, "mine", 20, 0
                     )
+                    assert rejected[0].allow_resubmission is False
                     assert rejected[0].rejection_reason == "Please follow the theme."
                     async with session.begin_nested() as after_start:
                         await session.execute(
@@ -376,7 +378,7 @@ async def test_real_database_exhibition_workflow() -> None:
                         text("select status from works where work_id=:work"), {"work": overflow},
                     ) == "draft"
                     with pytest.raises(ExhibitionError, match="already been reviewed"):
-                        await repository.review(exhibition_id, submission, manager, "rejected", "Theme mismatch")
+                        await repository.review(exhibition_id, submission, manager, "rejected", "Theme mismatch", allow_resubmission=False)
                     await repository.remove_work(exhibition_id, work, manager, "Exhibition rules")
                     with pytest.raises(ExhibitionError, match="Only approved"):
                         await repository.remove_work(exhibition_id, work, manager, "Repeated")
