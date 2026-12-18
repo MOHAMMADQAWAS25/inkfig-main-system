@@ -130,12 +130,13 @@ class R2ImageStorage(R2VideoWorkStorage):
         return await asyncio.to_thread(clone)
 
     async def delete_rejected_exhibition(self, path: str) -> None:
-        # Never target published storage, even for videos.
+        # Remove all private copies. Published keys are handled by the separate CDN purge path.
         video = path.startswith(R2_VIDEO_PREFIX)
         key = ("exhibition-originals/" if video else "private/images/") + path
         keys = await asyncio.to_thread(self._paths, PRIVATE, key)
         if video:
-            keys.extend([self._staging_key(path), self._staging_key(poster_path(path))])
+            for prefix in ("uploads/", "content-review/"):
+                keys.extend(await asyncio.to_thread(self._paths, PRIVATE, prefix + path))
         else:
             keys.append("uploads/images/" + path)
         await self.discard_clone(keys)

@@ -1,6 +1,7 @@
 from src.infrastructure.repositories.exhibition_media import delivery_media, exhibition_media_sql, public_media_sql, private_submission_media
 from src.infrastructure.integrations.watermark_queue import notify_media_change
 import json
+from src.infrastructure.repositories import media_erasure
 from collections.abc import Awaitable, Callable
 import logging
 import math
@@ -1321,6 +1322,7 @@ class SqlAlchemyWorkRepository:
         return path
 
     async def delete_owned(self, work_id: UUID, owner_id: UUID) -> bool:
+        await media_erasure.before_post_delete(self._session, self._storage, work_id)
         deleted_id = await self._session.scalar(
             delete(WorkModel)
             .where(
@@ -1329,8 +1331,12 @@ class SqlAlchemyWorkRepository:
             )
             .returning(WorkModel.work_id)
         )
+        if deleted_id is None:
+            await self._session.rollback()
+            return False
         await self._session.commit()
-        return deleted_id is not None
+        await media_erasure.after_post_delete(self._session, self._storage, work_id)
+        return True
 
     async def moderation_target(self, work_id: UUID) -> ModeratedWorkTarget | None:
         model = await self._session.scalar(
@@ -1356,6 +1362,7 @@ class SqlAlchemyWorkRepository:
     async def delete_moderated(
         self, target: ModeratedWorkTarget, moderator_id: UUID, reason: str
     ) -> bool:
+        await media_erasure.before_post_delete(self._session, self._storage, target.work_id)
         self._session.add(
             WorkDeletionAuditModel(
                 work_id=target.work_id,
@@ -1398,6 +1405,7 @@ class SqlAlchemyWorkRepository:
                 },
             )
         await self._session.commit()
+        await media_erasure.after_post_delete(self._session, self._storage, target.work_id)
         if not notify_owner:
             return True
         try:

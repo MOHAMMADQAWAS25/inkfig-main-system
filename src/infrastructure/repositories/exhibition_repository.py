@@ -12,7 +12,8 @@ from src.infrastructure.repositories.exhibition_rating_sql import rating_state_s
 from src.entities.dto.media import ImageSize
 from src.entities.dto.works import UpdateWorkRequest
 from src.entities.dto.exhibitions import SubmissionAttempt
-from src.infrastructure.repositories import rejected_media, resubmissions
+from src.infrastructure.repositories import rejected_media, resubmissions, media_erasure
+from src.infrastructure.integrations.r2_images import R2ImageStorage
 from src.entities.dto.exhibitions import (
     Exhibition,
     ExhibitionError,
@@ -190,9 +191,10 @@ class SqlAlchemyExhibitionRepository:
             where user_id=:user and role_code in ('admin','system_administrator'))
         """), {"user": user_id}))
 
-    async def delete(self, exhibition_id: UUID) -> None:
-        # Serialize with submission/review/banner operations. Storage is removed
-        # before committing SQL so cleanup failures leave a retryable exhibition.
+    async def delete(self, exhibition_id: UUID, actor: UUID | None = None) -> None:
+        # R2 jobs and the audit snapshot commit atomically with the exhibition delete.
+        durable = isinstance(self.works, R2ImageStorage)
+        renders: list[UUID] = []
         try:
             await self.lock(exhibition_id)
             path = await self.session.scalar(
@@ -213,15 +215,20 @@ class SqlAlchemyExhibitionRepository:
                       and (s.status='pending' or s.withdrawal_status='pending')
                 )
             """), {"id": exhibition_id})
-            for asset in (path, logo_path):
-                if asset:
-                    await self.banners.delete_object(str(asset))
+            if durable:
+                await self.session.execute(text("select set_config('inkfig.deleting_actor',:actor,true)"),
+                                           {"actor": str(actor) if actor else ""})
+                renders = list((await self.session.execute(text("""
+                    select submission_id from exhibition_submissions where exhibition_id=:id
+                """), {"id": exhibition_id})).scalars())
+            else:
+                for asset in (path, logo_path):
+                    if asset:
+                        await self.banners.delete_object(str(asset))
             await self.session.execute(
                 text("delete from exhibitions where exhibition_id=:id"),
                 {"id": exhibition_id},
             )
-            # Foreign keys cascade memberships (including withdrawal metadata)
-            # and blocks; original works, their media and embeddings are retained.
             await self.session.commit()
         except (StorageDeleteError, httpx.HTTPError) as error:
             await self.session.rollback()
@@ -229,6 +236,8 @@ class SqlAlchemyExhibitionRepository:
         except Exception:
             await self.session.rollback()
             raise
+        if durable:
+            await media_erasure.wake(self.session, self.works, renders)
         if counts_changed:
             await publish_exhibition_updates(self.session, exhibition_id)
 
@@ -555,6 +564,7 @@ class SqlAlchemyExhibitionRepository:
                                          "submission_removed", reason, f"removed:{row.submission_id}")
         await self.session.commit()
         await notify_media_change(submission=row.submission_id)
+        await media_erasure.wake(self.session, self.works)
         await publish_exhibition_updates(self.session, exhibition_id, row.user_id, notification=True)
 
     async def submissions(
@@ -958,6 +968,7 @@ class SqlAlchemyExhibitionRepository:
         await self.session.commit()
         if status == "approved":
             await notify_media_change(submission=submission_id)
+            await media_erasure.wake(self.session, self.works)
         await publish_exhibition_updates(self.session, exhibition_id, record["user_id"], notification=True)
 
     async def block(

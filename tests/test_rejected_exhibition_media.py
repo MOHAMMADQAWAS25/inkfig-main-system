@@ -62,7 +62,8 @@ async def test_only_scoped_private_objects_are_deleted(video: bool) -> None:
     sizes = [image + f".feed-{n}.webp" for n in (320, 640)]
     objects.client.list_objects_v2.return_value = {"Contents": [{"Key": s} for s in sizes + [image + ".feed-other.webp"]]}
     await storage.delete_rejected_exhibition(path)
-    staging = ["uploads/" + path, "uploads/" + path + ".poster.jpg"] if video else ["uploads/images/" + path]
+    staging = ([prefix + path + suffix for prefix in ("uploads/", "content-review/")
+                for suffix in ("", ".poster.jpg")] if video else ["uploads/images/" + path])
     assert {c.args for c in objects.delete.call_args_list} == {(PRIVATE, s) for s in [key, image, *sizes, *staging]}
 
 

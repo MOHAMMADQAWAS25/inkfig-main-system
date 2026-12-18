@@ -323,6 +323,13 @@ Resources:
             BatchSize: 1
             ScalingConfig:
               MaximumConcurrency: 2
+        ReconcileMediaDeletion:
+          Type: Schedule
+          Properties:
+            Schedule: rate(1 minute)
+            Input: '{"source":"inkfig.cleanup"}'
+            RetryPolicy:
+              MaximumRetryAttempts: 0
         RepairPublication:
           Type: Schedule
           Properties:

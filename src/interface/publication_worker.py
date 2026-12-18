@@ -12,7 +12,8 @@ from src.infrastructure.integrations.publication_queue import dispatch
 from src.infrastructure.repositories.media_jobs import SqlJobStore
 from src.interface.dependencies.works import get_work_service
 from src.infrastructure.integrations.r2_video_storage import work_storage
-from src.infrastructure.repositories import rejected_media
+from src.infrastructure.repositories import rejected_media, media_erasure
+from src.infrastructure.integrations.r2_images import R2ImageStorage
 
 
 async def _check_web(work_id: UUID | None, context: Any) -> None:
@@ -43,6 +44,10 @@ async def _check_web(work_id: UUID | None, context: Any) -> None:
 async def run(event: dict[str, Any], context: Any = None) -> None:
     settings = get_settings()
     async with get_session_factory()() as db:
+        if event.get("source") == "inkfig.cleanup":
+            if settings.media_job_kind == "image" and settings.media_storage_mode == "r2":
+                await media_erasure.schedule(db)
+            return
         store = SqlJobStore(db)
         if event.get("source") == "aws.events":
             for job in await store.recover():
@@ -54,6 +59,13 @@ async def run(event: dict[str, Any], context: Any = None) -> None:
         record, = event["Records"]
         if record["eventSource"] != "aws:sqs":
             raise ValueError("Expected a publication job")
+        if record["body"].startswith(("erase:", "assets:")):
+            if settings.media_job_kind != "image" or settings.media_storage_mode != "r2":
+                raise ValueError("Unexpected deletion queue")
+            kind, key = record["body"].split(":", 1)
+            operation = media_erasure.erase if kind == "erase" else media_erasure.assets
+            await operation(db, R2ImageStorage(settings), UUID(key))
+            return
         with stage("publication.total"):
             published = await PublicationJobs(store, dispatch).process(
                 UUID(record["body"]), settings.media_job_kind,

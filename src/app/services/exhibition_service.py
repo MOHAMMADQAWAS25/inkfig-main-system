@@ -144,8 +144,8 @@ class ExhibitionService:
         return await self.repository.save(user, data, exhibition_id)
 
     async def delete(self, actor: UUID | None, exhibition_id: UUID) -> None:
-        await self.authorize_administrator(actor, "delete")
-        await self.repository.delete(exhibition_id)
+        manager = await self.authorize_administrator(actor, "delete")
+        await self.repository.delete(exhibition_id, manager)
 
     async def submissions(
         self,

@@ -85,5 +85,6 @@ def get_work_service(
         background_index_repair=bool(settings.image_queue_url and settings.video_queue_url),
         video_processing_seconds=70 if settings.media_job_kind == "video" else 24,
         private_exhibitions=settings.media_storage_mode == "r2",
+        durable_deletions=settings.media_storage_mode == "r2",
         private_processor=ArtworkMediaProcessor(private, validate_work_image_dimensions, decoder),
     )

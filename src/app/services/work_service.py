@@ -92,6 +92,7 @@ class WorkService:
         thumbnail_renderer: Callable[[bytes], bytes] | None = None,
         duration_reader: Callable[[bytes, str], int] | None = None,
         private_exhibitions: bool = True,
+        durable_deletions: bool = False,
         background_index_repair: bool = False,
         video_processing_seconds: int = 24,
         private_processor: WorkMediaProcessor | None = None,
@@ -101,6 +102,7 @@ class WorkService:
         self._min_similarity = min_similarity
         self._media_processor = media_processor
         self._private_exhibitions = private_exhibitions
+        self._durable_deletions = durable_deletions
         self._background_index_repair = background_index_repair
         self._video_processing_seconds = video_processing_seconds
         self._private_processor = private_processor
@@ -922,9 +924,7 @@ class WorkService:
         path = await self._repository.owned_storage_path(work_id, user_id)
         if path is None:
             raise WorkNotFoundError
-        if self._private_exhibitions:
-            await self._storage.archive_public(path)
-        else:
+        if not self._durable_deletions:
             await self._storage.delete_object(path)
         if not await self._repository.delete_owned(work_id, user_id):
             raise WorkNotFoundError
@@ -935,9 +935,7 @@ class WorkService:
         target = await self._repository.moderation_target(work_id)
         if target is None:
             raise WorkNotFoundError
-        if self._private_exhibitions:
-            await self._storage.archive_public(target.storage_path)
-        else:
+        if not self._durable_deletions:
             await self._storage.delete_object(target.storage_path)
         if not await self._repository.delete_moderated(
             target, moderator_id, request.reason

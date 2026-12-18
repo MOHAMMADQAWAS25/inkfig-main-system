@@ -62,7 +62,7 @@ async def cleanup(db: AsyncSession, storage: SupabaseWorkStorage, work: UUID | N
             set attempted_at=clock_timestamp()
             where work_id in (
                 select work_id from inkfig_internal.exhibition_media_deletions
-                where media_deleted_at is null and (cast(:work as uuid) is null or work_id=:work)
+                where cause='sensitive' and media_deleted_at is null and (cast(:work as uuid) is null or work_id=:work)
                   and (attempted_at is null or attempted_at < now() - interval '2 minutes')
                 order by attempted_at nulls first, requested_at limit 3 for update skip locked
             ) returning work_id, owner_user_id, storage_path, storage_bucket

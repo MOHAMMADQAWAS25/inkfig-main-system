@@ -59,7 +59,7 @@ async def test_delete_checks_active_permission_and_current_admin_role(
         await service.delete(actor, exhibition)
         repo.allowed.assert_awaited_once_with(actor, "exhibitions.manage")
         repo.is_administrator.assert_awaited_once_with(actor)
-        repo.delete.assert_awaited_once_with(exhibition)
+        repo.delete.assert_awaited_once_with(exhibition, actor)
 
 
 @pytest.mark.asyncio
