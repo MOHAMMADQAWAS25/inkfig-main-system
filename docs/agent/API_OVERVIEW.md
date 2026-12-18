@@ -91,3 +91,5 @@ Keep401/403, scoped404, conflict409, validation422 and storage/provider503 disti
 Do not replace backend errors with invented client schemas. JWT/WebSocket/notification
 contracts are shared with user-system; REST remains canonical after invalidations.
 - Root /health and prefixed /health are infrastructure checks, not DB-feature certification.
+
+2026-12-18 · [INKFIG-ERASURE-1218](../collaboration/tasks/INKFIG-ERASURE-1218.md) No new HTTP routes. ImageWorker accepts identifier-only erase and assets jobs via SQS. EventBridge reconciles once per minute.

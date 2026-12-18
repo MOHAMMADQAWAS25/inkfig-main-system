@@ -94,3 +94,7 @@ disables lifespan. Expired votes and rate limits are ignored even before cleanup
 grants. The existing JWT secret is used for purpose-separated HMACs. Rotation resets deduplication.
 For a fast rollback set inkfig_internal.search_policy.enabled to false. To restore titles as well,
 restore the prior API and frontend bundles. Leave the additive tables and migration ledger intact.
+
+## Permanent media cleanup (migration 064)
+
+Keep ImageWorker, its image SQS mapping and the one-minute ImageWorkerReconcileMediaDeletion EventBridge rule enabled when changing API hosts. Both API and worker require the existing R2 delete, CDN purge and database access. The dispatcher needs SQS SendMessage permissions. Check outstanding exhibition_media_deletions and deleted_exhibitions assets after switching. Rolling back API traffic cannot restore deleted objects.

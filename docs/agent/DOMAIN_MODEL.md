@@ -68,3 +68,5 @@ See [migrations](../../migrations), [DTOs](../../src/entities/dto).
   Delete event: banner/membership/ratings, preserve artists' original work.
 - DB transactions do not make external storage deletion transactional; retain retry/error semantics.
 - API approval/withdrawal/reporter restriction/global ban are different concepts.
+
+2026-12-18 · [INKFIG-ERASURE-1218](../collaboration/tasks/INKFIG-ERASURE-1218.md) Migration 064 extends exhibition_media_deletions with cause and retry state. deleted_exhibitions holds private metadata and ended_media selects terminal, exclusively owned files.

@@ -39,3 +39,5 @@ No UI is rendered by this repository. Implementation is in
 - Leaderboard: counted-vote ranking, category filtering, pages and no-vote empty state.
 - Error/empty/loading/localization/responsive rendering belongs to frontend, not API mocks.
 - Reports/admin-user UI depends on user-system, not a main-system reports endpoint.
+
+2026-12-18 · [INKFIG-ERASURE-1218](../collaboration/tasks/INKFIG-ERASURE-1218.md) Deleted artwork becomes unavailable while review metadata survives. The web confirmation lists permanent effects.

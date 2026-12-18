@@ -71,7 +71,9 @@ async def test_erasure_lifecycle() -> None:
             await clean.erase(db,storage,removed)
             await clean.erase(db,storage,removed)
             assert storage.delete_rejected_exhibition.await_count==2
-            storage.objects.purge.assert_awaited_once_with(["artworks/old.jpg"])
+            # Purge on both the interrupted attempt and its successful retry, never after completion.
+            assert storage.objects.purge.await_count == 2
+            assert all(call.args[0] == ["artworks/old.jpg"] for call in storage.objects.purge.await_args_list)
             storage._paths.reset_mock()
             await db.execute(text("delete from exhibitions where exhibition_id=:id"),{"id":event})
             assert await db.scalar(text("select jsonb_array_length(history) from inkfig_internal.deleted_exhibitions where exhibition_id=:id"),{"id":event})

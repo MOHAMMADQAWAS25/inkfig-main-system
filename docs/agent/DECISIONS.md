@@ -63,3 +63,5 @@ Updated: 2026-11-15. Current source wins over old feature-log implementation not
 - 2026-11-15 owner workflow: independent checkouts, approved direct-main, bounded memory,
   issue/task claims, explicit manual operational approval. Supersedes full-log rereads,
   not append-only preservation. [Workflow](../collaboration/WORKFLOW.md).
+
+2026-12-18 · [INKFIG-ERASURE-1218](../collaboration/tasks/INKFIG-ERASURE-1218.md) Commit deletion intent before external writes. Save exact public keys for retryable CDN purges. Never infer eligibility from a participant block.

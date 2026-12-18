@@ -9733,3 +9733,41 @@ The artwork API accepts one to 60 non-space characters after trimming. One- and 
 ### Deployment and Git
 
 fix/single-character-search. No migration required. Deploy inkfig-main-system and inkfig-user-system before inkfig-user-FE.
+
+## INKFIG-ERASURE-1218 · 2026-12-18
+
+### Request
+Complete permanent deletion of artwork files and clean up old R2 copies.
+
+### Changes
+Delete exclusive R2 files for owner/admin post deletions, ended unapproved submissions and deleted exhibitions. Retain shared originals and audit history.
+
+### Repositories
+inkfig-main-system and inkfig-user-FE.
+
+### Files
+Migration 064, work and exhibition services and repositories, media_erasure.py, R2 integration, publication_worker.py, template.yaml, tests and EC2_MIGRATION.md
+
+### API
+No new HTTP routes. ImageWorker accepts identifier-only erase and assets jobs via SQS. EventBridge reconciles once per minute.
+
+### Database
+Applied 20261218_064_permanent_media_cleanup.sql. Checked the live ledger and cleanup audit entries.
+
+### Permissions and scope
+Existing permissions remain in force. Preserve active references, legacy independent posts and approved works hidden by blocks.
+
+### Frontend
+English and Arabic exhibition deletion warnings and missing-media messages.
+
+### Verification
+499 tests passed and 7 skipped in the default suite. Separate database checks passed. mypy passed on 171 files. SAM template validated. Verified 149 R2 objects removed, all 79 protected objects present and no unexpected deletions.
+
+### Deployment
+Direct AWS release. Verified the API and ImageWorker code digests, EC2 primary, health, feed and minute job completions.
+
+### Git
+Independent checkout based on main. Direct release with CI skipped to avoid a duplicate deployment.
+
+### Notes
+Verified encrypted local backup before cleanup. No Supabase Storage deletions.

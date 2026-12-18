@@ -73,3 +73,5 @@ Updated: 2026-11-15. [API](API_OVERVIEW.md), [exhibitions](../exhibitions.md).
 ## Cross-service recovery
 User JWT/refresh/notification tickets belong to user-system. Main emits signals after
 commits; socket delivery failure must not undo saved decisions. REST/open/reconnect recovers.
+
+2026-12-18 · [INKFIG-ERASURE-1218](../collaboration/tasks/INKFIG-ERASURE-1218.md) A withdrawal request protects approved media. A completed removal becomes eligible after the exhibition ends. Deleting the exhibition also removes its exclusive approved media.
