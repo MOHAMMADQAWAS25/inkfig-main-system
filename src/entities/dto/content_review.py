@@ -26,6 +26,8 @@ class ContentReviewItem(BaseModel):
     video_timestamp_ms: int | None = None
     status: ContentReviewStatus
     created_at: datetime
+    reviewed_at: datetime | None = None
+    reviewer_name: str | None = None
 
 
 class ContentReviewCounts(BaseModel):

@@ -802,6 +802,7 @@ class SqlAlchemyWorkRepository:
         async with self._session.begin():
             rows = (await self._session.execute(text("""
                 SELECT r.work_id, r.owner_user_id, r.title, r.status, r.created_at, r.video_timestamp_ms,
+                       r.reviewed_at, reviewer.full_name AS reviewer_name,
                        coalesce(p.full_name, 'InkFig artist') artist_name,
                        p.avatar_object_path AS artist_avatar_path,
                        w.storage_path, w.storage_bucket, w.mime_type, w.video_duration_ms,
@@ -811,6 +812,7 @@ class SqlAlchemyWorkRepository:
                 FROM public.work_content_reviews r
                 LEFT JOIN public.works w ON w.work_id=r.work_id
                 LEFT JOIN public.user_profiles p ON p.user_id=r.owner_user_id
+                LEFT JOIN public.user_profiles reviewer ON reviewer.user_id=r.reviewer_id
                 WHERE r.scope='public' AND r.status=:status
                   AND (r.status <> 'approved' OR EXISTS (SELECT 1 FROM inkfig_internal.regular_work_ids ids WHERE ids.work_id=w.work_id))
                 ORDER BY r.created_at DESC, r.work_id LIMIT :limit OFFSET :cursor
@@ -820,6 +822,7 @@ class SqlAlchemyWorkRepository:
             title=row.title, artist_name=row.artist_name,
             artist_avatar_url=self._storage.profile_avatar_url(row.artist_avatar_path),
             status=row.status, created_at=row.created_at,
+            reviewed_at=row.get("reviewed_at"), reviewer_name=row.get("reviewer_name"),
             preview_sizes=row.preview_sizes or None,
             image_url=self._storage.work_image_url(row.storage_path)
                 if row.storage_path and status == "approved" else None,
