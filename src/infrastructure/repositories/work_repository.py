@@ -816,7 +816,9 @@ class SqlAlchemyWorkRepository:
                 LEFT JOIN public.user_profiles reviewer ON reviewer.user_id=r.reviewer_id
                 WHERE r.scope='public' AND r.status=:status
                   AND (r.status <> 'approved' OR EXISTS (SELECT 1 FROM inkfig_internal.regular_work_ids ids WHERE ids.work_id=w.work_id))
-                ORDER BY r.created_at DESC, r.work_id LIMIT :limit OFFSET :cursor
+                ORDER BY CASE WHEN r.status = 'pending' THEN r.created_at ELSE r.reviewed_at END DESC NULLS LAST,
+                         r.work_id
+                LIMIT :limit OFFSET :cursor
             """), {"status": status, "limit": limit, "cursor": cursor})).mappings().all()
         return [(ContentReviewItem(
             work_id=row.work_id, owner_user_id=row.owner_user_id,
