@@ -333,15 +333,18 @@ class FakeWorkRepository:
     async def search_published(
         self,
         viewer_id: UUID | None,
-        embedding: list[float],
+        embedding: list[float] | None,
         limit: int,
         type_code: str | None,
         min_similarity: float,
         offset: int,
         owner_id: UUID | None = None,
+        *,
+        literal_query: str | None = None,
     ) -> list[WorkSearchResponse]:
         del viewer_id
         self.search_limit = limit
+        self.search_literal_query = literal_query
         self.search_embedding = embedding
         self.search_type_code = type_code
         self.search_min_similarity = min_similarity
@@ -710,6 +713,24 @@ async def test_search_normalizes_query_and_uses_multimodal_embedding() -> None:
     assert repository.search_offset == 0
     assert repository.search_limit == 21
     assert result.next_cursor is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("query", [" a ", "ab", "\u0641", "\u0641\u0646"])
+async def test_short_search_matches_literal_text_without_embedding_service(query: str) -> None:
+    repository = FakeWorkRepository()
+    service = WorkService(repository, FakeWorkStorage(), "works")
+    owner_id = uuid4()
+
+    result = await service.search(query, None, 20, "group:example", 40, owner_id)
+
+    assert result.items == []
+    assert repository.search_literal_query == query.strip()
+    assert repository.search_embedding is None
+    assert repository.search_type_code == "group:example"
+    assert repository.search_owner_id == owner_id
+    assert repository.search_limit == 21
+    assert repository.search_offset == 40
 
 
 @pytest.mark.asyncio

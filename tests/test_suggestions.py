@@ -72,6 +72,15 @@ def test_semantic_search_excludes_pagination_and_private_scopes_from_stats() -> 
     assert service.record.await_args.args[3] == viewer
     assert service.record.await_args.args[2] is False
 
+    service.record.reset_mock()
+    for query in ("m", "mo", "\u0645"):
+        response = client.get("/api/v1/works/search", params={"query": query})
+        assert response.status_code == 200
+        assert response.json()["search_receipt"] is None
+        works.search.assert_awaited_with(query, viewer, 20, None, 0, None)
+    service.record.assert_not_called()
+    assert client.get("/api/v1/works/search", params={"query": " "}).status_code == 422
+
 
 @pytest.mark.parametrize("phrase", [
     "name@example.com", "0591234567", "www.example.com", "https://inkfig-hu.com",

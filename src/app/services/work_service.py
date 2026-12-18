@@ -779,6 +779,13 @@ class WorkService:
         owner_id: UUID | None = None,
     ) -> WorkSearchFeedResponse:
         normalized = " ".join(query.split())
+        if len(normalized) < 3:
+            items = await self._repository.search_published(
+                viewer_id, None, limit + 1, type_code, self._min_similarity, cursor, owner_id,
+                literal_query=normalized,
+            )
+            next_cursor = cursor + limit if len(items) > limit else None
+            return WorkSearchFeedResponse(items=items[:limit], next_cursor=next_cursor)
         if self._embedding_provider is None:
             raise WorkSearchUnavailableError
         try:

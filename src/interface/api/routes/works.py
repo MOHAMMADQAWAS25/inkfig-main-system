@@ -335,7 +335,7 @@ async def search(
     suggestions: Annotated[Suggestions, Depends(get_suggestions)],
     service: Annotated[WorkService, Depends(get_work_service)],
     viewer: Annotated[UUID | None, Depends(get_optional_user)],
-    query: str = Query(min_length=3, max_length=60),
+    query: str = Query(min_length=1, max_length=60),
     limit: int = Query(20, ge=1, le=50),
     type_code: str | None = Query(default=None, min_length=1, max_length=64),
     type_id: UUID | None = None,
@@ -344,13 +344,13 @@ async def search(
     owner_user_id: UUID | None = None,
 ) -> WorkSearchFeedResponse:
     query = query.strip()
-    if len(query) < 3:
-        raise HTTPException(422, "Search query must contain 3 to 60 characters.")
+    if not query:
+        raise HTTPException(422, "Search query must contain 1 to 60 characters.")
     try:
         result = await service.search(
             query, viewer, limit, f"id:{type_id}" if type_id else f"group:{group_id}" if group_id else type_code, cursor, owner_user_id
         )
-        if viewer and cursor == 0 and not (type_id or type_code or group_id or owner_user_id):
+        if len(query) >= 3 and viewer and cursor == 0 and not (type_id or type_code or group_id or owner_user_id):
             receipt = uuid4()
             if result.items:
                 result.search_receipt = receipt

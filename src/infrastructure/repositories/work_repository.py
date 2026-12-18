@@ -1433,17 +1433,18 @@ class SqlAlchemyWorkRepository:
     async def search_published(
         self,
         viewer_id: UUID | None,
-        embedding: list[float],
+        embedding: list[float] | None,
         limit: int,
         type_code: str | None,
         min_similarity: float,
         offset: int,
         owner_id: UUID | None = None,
+        *,
+        literal_query: str | None = None,
     ) -> list[WorkSearchResponse]:
         filters = ["w.status = 'published'"]
         parameters: dict[str, object] = {
             "viewer": viewer_id,
-            "embedding": self._vector_literal(embedding),
             "limit": limit,
             "min_similarity": min_similarity,
             "video_min_similarity": VIDEO_SEARCH_MIN_SIMILARITY,
@@ -1454,7 +1455,28 @@ class SqlAlchemyWorkRepository:
             parameters["owner_id"] = owner_id
         if type_code is not None:
             filters.append(work_category_filter(type_code, parameters))
-        ranked_page = SEARCH_PAGE_SQL.format(filters=" and ".join(filters))
+        if literal_query is not None:
+            parameters["literal_query"] = literal_query
+            filters.append(
+                "(strpos(lower(w.title), lower(:literal_query)) > 0 "
+                "or strpos(lower(coalesce(w.description, '')), lower(:literal_query)) > 0)"
+            )
+            ranked_page = f"""
+                with page as (
+                    select w.work_id, w.created_at, null::double precision as similarity_score
+                    from inkfig_internal.visible_works w
+                    join work_types t on t.type_id = w.type_id
+                    join user_accounts a on a.user_id = w.owner_user_id and a.account_status = 'active'
+                    where {" and ".join(filters)}
+                    order by w.created_at desc, w.work_id desc
+                    limit :limit offset :offset
+                )
+            """
+        else:
+            if embedding is None:
+                raise ValueError("Semantic artwork search requires an embedding")
+            parameters["embedding"] = self._vector_literal(embedding)
+            ranked_page = SEARCH_PAGE_SQL.format(filters=" and ".join(filters))
         rows = (
             await self._session.execute(
                 text(
@@ -1518,7 +1540,7 @@ class SqlAlchemyWorkRepository:
                 saved_by_me=r.saved,
                 created_at=r.created_at,
                 search_rank=rank,
-                similarity_score=float(r.similarity_score),
+                similarity_score=float(r.similarity_score) if r.similarity_score is not None else None,
             )
             for rank, r in enumerate(rows, start=offset + 1)
         ]

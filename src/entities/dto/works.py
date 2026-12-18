@@ -232,7 +232,7 @@ class WorkFeedResponse(BaseModel):
 
 class WorkSearchResponse(WorkResponse):
     search_rank: int = Field(ge=1)
-    similarity_score: float = Field(ge=-1.0, le=1.0)
+    similarity_score: float | None = Field(ge=-1.0, le=1.0)
 
 
 class WorkSearchFeedResponse(BaseModel):

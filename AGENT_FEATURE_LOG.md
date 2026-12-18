@@ -9715,3 +9715,21 @@ Synchronize with main before publishing. Direct release replaces the automatic C
 
 ### Notes
 Review the unlinked records separately before any cleanup. Response contents are neutral, delivery timing is not guaranteed constant.
+
+## 2026-12-18 - Accept short artwork searches
+
+### Request
+
+Allow InkFig search fields to respond from one non-space character.
+
+### Changes
+
+The artwork API accepts one to 60 non-space characters after trimming. One- and two-character terms match published titles and descriptions literally, with existing visibility, filters, and pagination. These terms produce no suggestion receipt.
+
+### Verification
+
+499 tests passed and 6 skipped in the full suite. The updated route regression also passed.
+
+### Deployment and Git
+
+fix/single-character-search. No migration required. Deploy inkfig-main-system and inkfig-user-system before inkfig-user-FE.

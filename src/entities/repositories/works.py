@@ -133,12 +133,14 @@ class WorkRepository(Protocol):
     async def search_published(
         self,
         viewer_id: UUID | None,
-        embedding: list[float],
+        embedding: list[float] | None,
         limit: int,
         type_code: str | None,
         min_similarity: float,
         offset: int,
         owner_id: UUID | None = None,
+        *,
+        literal_query: str | None = None,
     ) -> list[WorkSearchResponse]: ...
     async def list_unembedded_paths(self, limit: int) -> list[tuple[UUID, str]]: ...
 
