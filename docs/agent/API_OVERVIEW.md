@@ -93,3 +93,5 @@ contracts are shared with user-system; REST remains canonical after invalidation
 - Root /health and prefixed /health are infrastructure checks, not DB-feature certification.
 
 2026-12-18 · [INKFIG-ERASURE-1218](../collaboration/tasks/INKFIG-ERASURE-1218.md) No new HTTP routes. ImageWorker accepts identifier-only erase and assets jobs via SQS. EventBridge reconciles once per minute.
+
+2026-12-19 · [INKFIG-ACCOUNT-TYPE-1219](../collaboration/tasks/INKFIG-ACCOUNT-TYPE-1219.md) Signup, session, settings and managed user responses expose read-only account_type. Non-students get no eligible exhibitions and admission fails with 403.

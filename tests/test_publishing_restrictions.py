@@ -43,7 +43,7 @@ async def test_all_exhibitions_block_stops_reuse_and_new_entries() -> None:
     repo = SqlAlchemyWorkRepository(session, Mock())._exhibitions
     event, owner, source = uuid4(), uuid4(), uuid4()
     for reuse in (False, True):
-        session.scalar.side_effect = [True, event, False]
+        session.scalar.side_effect = [True, event, "blocked"]
         with pytest.raises(ExhibitionError, match="all exhibitions") as denied:
             if reuse:
                 await repo.resubmit(event, source, owner, Mock())
@@ -51,10 +51,10 @@ async def test_all_exhibitions_block_stops_reuse_and_new_entries() -> None:
                 await repo.stage_upload_submission(event, owner, uuid4())
         assert denied.value.status == 403
     session.execute.assert_not_awaited()
-    session.scalar.side_effect = [True, event, True, True, True]
+    session.scalar.side_effect = [True, event, "allowed", True, True]
     with pytest.raises(ExhibitionError, match="this exhibition"):
         await repo.validate_upload(event, owner)
-    session.scalar.side_effect = [True, event, True, True, False, 0]
+    session.scalar.side_effect = [True, event, "allowed", True, False, 0]
     await repo.validate_upload(event, owner)
 
 
@@ -73,3 +73,21 @@ async def test_cross_exhibition_controls_are_admin_only_and_paginated() -> None:
     page = await service.participation_blocks(actor, target, 2, 5)
     repo.participation_blocks.assert_awaited_once_with(target, 3, 5)
     assert page == {"items": [{"name": "a"}, {"name": "b"}], "next_cursor": 7}
+
+
+@pytest.mark.asyncio
+async def test_non_students_cannot_submit_or_reuse_a_rejected_work() -> None:
+    session = AsyncMock(spec=AsyncSession)
+    repo = SqlAlchemyWorkRepository(session, Mock())._exhibitions
+    event, owner, source = uuid4(), uuid4(), uuid4()
+    for reuse in (False, True):
+        session.scalar.side_effect = [True, event, "not_student"]
+        with pytest.raises(ExhibitionError, match="Only student") as denied:
+            if reuse:
+                await repo.resubmit(event, source, owner, Mock())
+            else:
+                await repo.stage_upload_submission(event, owner, uuid4())
+        assert denied.value.status == 403
+        query = str(session.scalar.call_args.args[0])
+        assert "students[.]hebron[.]edu" in query and "email_verified_at IS NOT NULL" in query
+    session.execute.assert_not_awaited()

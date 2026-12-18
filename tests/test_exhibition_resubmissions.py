@@ -75,6 +75,7 @@ async def _exercise() -> None:
         create table user_roles(user_id uuid,role_code text);
         create table exhibition_media_deletions(work_id uuid primary key);
         create table user_accounts(user_id uuid primary key, is_active boolean default true,
+          email text default '12345678@students.hebron.edu', email_verified_at timestamptz default now(),
           account_status text default 'active', participation_blocked boolean default false);
         create table exhibitions(exhibition_id uuid primary key, participation_opens_at timestamptz default now()-interval '1 hour',
           participation_closes_at timestamptz default now()+interval '1 hour', event_at timestamptz default now()+interval '2 hours');

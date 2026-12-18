@@ -75,3 +75,5 @@ User JWT/refresh/notification tickets belong to user-system. Main emits signals 
 commits; socket delivery failure must not undo saved decisions. REST/open/reconnect recovers.
 
 2026-12-18 · [INKFIG-ERASURE-1218](../collaboration/tasks/INKFIG-ERASURE-1218.md) A withdrawal request protects approved media. A completed removal becomes eligible after the exhibition ends. Deleting the exhibition also removes its exclusive approved media.
+
+2026-12-19 · [INKFIG-ACCOUNT-TYPE-1219](../collaboration/tasks/INKFIG-ACCOUNT-TYPE-1219.md) New and reused uploads check student eligibility again at admission. Backup addresses do not confer eligibility.

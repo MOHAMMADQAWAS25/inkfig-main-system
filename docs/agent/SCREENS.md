@@ -41,3 +41,5 @@ No UI is rendered by this repository. Implementation is in
 - Reports/admin-user UI depends on user-system, not a main-system reports endpoint.
 
 2026-12-18 · [INKFIG-ERASURE-1218](../collaboration/tasks/INKFIG-ERASURE-1218.md) Deleted artwork becomes unavailable while review metadata survives. The web confirmation lists permanent effects.
+
+2026-12-19 · [INKFIG-ACCOUNT-TYPE-1219](../collaboration/tasks/INKFIG-ACCOUNT-TYPE-1219.md) Signup and Settings show account type. Exhibition entry and retry controls are limited to students. Keep historical submission access.

@@ -65,3 +65,5 @@ Updated: 2026-11-15. Current source wins over old feature-log implementation not
   not append-only preservation. [Workflow](../collaboration/WORKFLOW.md).
 
 2026-12-18 · [INKFIG-ERASURE-1218](../collaboration/tasks/INKFIG-ERASURE-1218.md) Commit deletion intent before external writes. Save exact public keys for retryable CDN purges. Never infer eligibility from a participant block.
+
+2026-12-19 · [INKFIG-ACCOUNT-TYPE-1219](../collaboration/tasks/INKFIG-ACCOUNT-TYPE-1219.md) Derive account type from the existing primary address to avoid drift and classify current accounts without rewriting records. Teacher is a domain label, not a verified job title.

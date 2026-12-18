@@ -39,7 +39,8 @@ async def test_real_database_exhibition_workflow() -> None:
                 async with RollbackSession(bind=connection) as session:
                     manager, student, work = uuid4(), uuid4(), uuid4()
                     for user, role in ((manager, "supervisor"), (student, "user")):
-                        email = f"exhibition-test-{user.hex}@hebron.edu"
+                        email = (f"{user.int % 10**8:08d}@students.hebron.edu" if role == "user"
+                                 else f"exhibition-test-{user.hex}@hebron.edu")
                         await session.execute(
                             text("""insert into user_accounts(user_id,email,password_hash,is_active,email_verified_at)
                             values(:id,:email,'!unusable-test-password!',true,now())"""),
@@ -117,6 +118,17 @@ async def test_real_database_exhibition_workflow() -> None:
                     assert await repository.eligible(
                         student, 20, 0, exhibition_id
                     )
+                    # Same active, verified user and permissions, only the primary address changes.
+                    await session.execute(text(
+                        "update user_accounts set email=:email where user_id=:id"
+                    ), {"email": f"teacher-{student.hex}@hebron.edu", "id": student})
+                    assert not await repository.eligible(student, 20, 0, exhibition_id)
+                    with pytest.raises(ExhibitionError, match="Only student") as student_denied:
+                        await repository.validate_upload(exhibition_id, student)
+                    assert student_denied.value.status == 403
+                    await session.execute(text(
+                        "update user_accounts set email=:email where user_id=:id"
+                    ), {"email": f"{student.int % 10**8:08d}@students.hebron.edu", "id": student})
                     historical = await repository.save(
                         manager,
                         ExhibitionInput(

@@ -70,6 +70,11 @@ _DUPLICATE_MATCH = """
 """
 
 
+# Use the authoritative primary address, never a session claim or backup email.
+# Existing accounts follow the same rule as new signups without a data backfill.
+_STUDENT_SQL = "lower(btrim(email)) ~ '^[0-9]{8}@students[.]hebron[.]edu$'"
+
+
 class SqlAlchemyExhibitionRepository:
     async def leaderboard(self, exhibition_id: UUID, limit: int, cursor: int, type_id: UUID | None = None) -> dict[str, Any]:
         from src.infrastructure.repositories.exhibition_leaderboard_sql import leaderboard_sql
@@ -316,11 +321,13 @@ class SqlAlchemyExhibitionRepository:
         rows = (
             (
                 await self.session.execute(
-                    text("""
+                    text(f"""
             select e.* from exhibitions e
             where e.participation_opens_at <= now() and now() < e.participation_closes_at
             and e.event_at > now() and (cast(:id as uuid) is null or e.exhibition_id=:id)
-            and exists(select 1 from user_accounts where user_id=:user and (not participation_blocked or inkfig_internal.block_until(user_id,'participation')<=statement_timestamp()))
+            and exists(select 1 from user_accounts where user_id=:user
+                and is_active and account_status='active' and email_verified_at is not null
+                and {_STUDENT_SQL} and (not participation_blocked or inkfig_internal.block_until(user_id,'participation')<=statement_timestamp()))
             and not exists(select 1 from exhibition_blocks b where b.exhibition_id=e.exhibition_id and b.user_id=:user and coalesce(inkfig_internal.block_until(b.user_id,'single',b.exhibition_id),'infinity')>statement_timestamp())
             and (select count(*) from exhibition_submissions s where s.exhibition_id=e.exhibition_id and s.user_id=:user and s.status in ('pending','approved')) < 10
             order by e.event_at,e.exhibition_id limit :limit offset :cursor
@@ -388,11 +395,19 @@ class SqlAlchemyExhibitionRepository:
             raise ExhibitionError(403, "You do not have permission to perform this action.")
         await self.lock(exhibition_id)
         # A shared lock serializes final admission with an administrator changing this flag.
-        if not await self.session.scalar(text("""
-            SELECT NOT participation_blocked OR inkfig_internal.block_until(user_id,'participation')<=statement_timestamp()
+        admission = await self.session.scalar(text(f"""
+            SELECT CASE
+                WHEN NOT ({_STUDENT_SQL}) THEN 'not_student'
+                WHEN NOT participation_blocked
+                     OR inkfig_internal.block_until(user_id,'participation')<=statement_timestamp()
+                THEN 'allowed' ELSE 'blocked' END
             FROM user_accounts
-            WHERE user_id=:user AND is_active AND account_status='active' FOR SHARE
-        """), {"user": user_id}):
+            WHERE user_id=:user AND is_active AND account_status='active'
+              AND email_verified_at IS NOT NULL FOR SHARE
+        """), {"user": user_id})
+        if admission == "not_student":
+            raise ExhibitionError(403, "Only student accounts can participate in exhibitions.")
+        if admission != "allowed":
             raise ExhibitionError(403, "Participation in all exhibitions is blocked for this account.")
         params = {"id": exhibition_id, "user": user_id}
         opened = await self.session.scalar(

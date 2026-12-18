@@ -174,3 +174,5 @@ Do not run manual migrations/deployments or production fixtures without explicit
 - WebSocket messages are restricted to counters and notification toasts on `fix/websocket-counters-only`. See the [task handoff](../collaboration/tasks/INKFIG-WEBSOCKET-COUNTERS-001.md). Production rollout verified on 2026-12-09.
 
 2026-12-18 · [INKFIG-ERASURE-1218](../collaboration/tasks/INKFIG-ERASURE-1218.md) Delete exclusive R2 files for owner/admin post deletions, ended unapproved submissions and deleted exhibitions. Retain shared originals and audit history.
+
+2026-12-19 · [INKFIG-ACCOUNT-TYPE-1219](../collaboration/tasks/INKFIG-ACCOUNT-TYPE-1219.md) Exhibition submissions and resubmissions require a verified student address and existing participation grants.

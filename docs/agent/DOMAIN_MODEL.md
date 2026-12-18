@@ -70,3 +70,5 @@ See [migrations](../../migrations), [DTOs](../../src/entities/dto).
 - API approval/withdrawal/reporter restriction/global ban are different concepts.
 
 2026-12-18 · [INKFIG-ERASURE-1218](../collaboration/tasks/INKFIG-ERASURE-1218.md) Migration 064 extends exhibition_media_deletions with cause and retry state. deleted_exhibitions holds private metadata and ended_media selects terminal, exclusively owned files.
+
+2026-12-19 · [INKFIG-ACCOUNT-TYPE-1219](../collaboration/tasks/INKFIG-ACCOUNT-TYPE-1219.md) Primary email determines student (eight ASCII digits at students.hebron.edu), teacher (valid hebron.edu address) or no affiliation (legacy external account). Roles remain independent.
