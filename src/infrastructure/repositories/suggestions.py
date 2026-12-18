@@ -1,3 +1,4 @@
+import hmac
 from uuid import UUID
 
 from sqlalchemy import text
@@ -50,19 +51,25 @@ def candidate_query(prefix: str, viewer: UUID | None, category: str | None,
     sql = f"""
       with {preference_cte}
       candidates as (
-        select s.id, s.phrase, s.normalized_phrase,
-               (s.recent_weight * exp(-greatest(0,extract(epoch from now()-s.last_searched_at))/604800)) as trend,
+        select s.id, s.phrase, s.normalized_phrase, s.group_key,
+               stats.trend,
                0.35 * ({quality})
-               + 0.25 * least(1.0, ln(1+s.search_count)/ln(101))
+               + 0.25 * least(1.0, ln(1+stats.searches)/ln(101))
                + 0.15 * ({preference})
-               + 0.10 * (s.successful_search_count::float / (s.search_count+3))
+               + 0.10 * (stats.engaged::float / (stats.searches+3))
                + 0.05 * least(1.0, evidence.total / 20.0) as base
         from inkfig_internal.search_suggestions s
         left join inkfig_internal.search_candidates c on c.phrase_key=s.normalized_phrase
         cross join lateral (
+            select sum(g.search_count) searches,sum(g.successful_search_count) engaged,
+                   sum(g.recent_weight * exp(-greatest(0,extract(epoch from now()-g.last_searched_at))/604800)) trend
+            from inkfig_internal.search_suggestions g
+            where g.work_id is null and g.is_active and g.group_key=s.group_key
+        ) stats
+        cross join lateral (
             select count(distinct w.work_id) as total, array_agg(distinct tags.tag_key) as tags
             from (
-                select unnest(c.work_ids) as work_id where s.candidate_key is not null
+                select unnest(c.work_ids) as work_id where (select enabled from inkfig_internal.search_policy)
                 union
                 select wt.work_id from public.work_tags wt
                 where wt.tag_key=coalesce(s.tag_key,c.seed_tag)
@@ -75,6 +82,8 @@ def candidate_query(prefix: str, viewer: UUID | None, category: str | None,
             where w.status='published' {scope}
         ) evidence
         where s.work_id is null and s.is_active and s.empty_streak < 3
+          and not exists (select 1 from inkfig_internal.search_candidates hidden
+                          where hidden.group_key=s.group_key and hidden.state in ('hidden','blocked'))
           and {match} and length(s.phrase) between 3 and 60 and evidence.total > 0
           and (c.state is null or c.state in ('active','curated'))
           and (s.candidate_key is null or (select enabled from inkfig_internal.search_policy))
@@ -86,9 +95,9 @@ def candidate_query(prefix: str, viewer: UUID | None, category: str | None,
                 and inkfig_internal.search_key(profile.full_name)=c.phrase_key
           ))
       ), ranked as (
-        select distinct on (normalized_phrase) phrase, trend >= 3 as trending,
+        select distinct on (group_key) phrase, trend >= 3 as trending,
                base + 0.10 * least(1.0,trend/10) as score
-        from candidates order by normalized_phrase,score desc,id
+        from candidates order by group_key,score desc,id
       )
       select phrase, trending, score from ranked
       order by score desc, length(phrase), phrase limit 8
@@ -122,19 +131,48 @@ class SqlSuggestions:
         """), params)).first()
         if not policy:
             return
-        # Serialise just this phrase, including its first insert and concurrent admin decisions.
-        await db.execute(text("select pg_advisory_xact_lock(hashtextextended(:key,6141))"), params)
-        existing = (await db.execute(text("""
-            select state from inkfig_internal.search_candidates where phrase_key=:key
-        """), params)).scalar()
+        group = await _lock_group(db, signal.key)
+        params["group"] = group
+        # The first approved spelling represents the group, including for admin controls.
+        # Resolve before checking repeat limits and never store unvalidated aliases.
+        representative = (await db.execute(text("""
+            select phrase_key,phrase,state from inkfig_internal.search_candidates
+            where group_key=:group order by (state in ('blocked','hidden')) desc,
+                (state='curated') desc, updated_at,phrase_key limit 1
+        """), params)).first()
+        existing = representative.state if representative else None
         if existing in ('blocked','hidden'):
             return
+        if representative:
+            params.update(key=representative.phrase_key, phrase=representative.phrase)
+        else:
+            tag_row = (await db.execute(text("""
+                select normalized_phrase, phrase from inkfig_internal.search_suggestions
+                where work_id is null and tag_key is not null and is_active and group_key=:group
+                order by id limit 1
+            """), params)).first()
+            if tag_row:
+                params.update(key=tag_row.normalized_phrase, phrase=tag_row.phrase)
+
+        def blinded(kind: str) -> bytes:
+            return hmac.digest(signal.group_secret, f"{kind}:{group}".encode(), "sha256")
+
         if not signal.works:
+            params["empty"] = blinded("empty")
             await db.execute(text("""
+                with fresh as (
+                  insert into inkfig_internal.search_limits as l(digest,expires_at)
+                  select :empty,now()+interval '24 hours' where exists (
+                    select 1 from inkfig_internal.search_suggestions
+                    where work_id is null and is_active and group_key=:group and empty_streak<3)
+                  on conflict(digest) do update set expires_at=excluded.expires_at
+                  where l.expires_at<=now() returning 1
+                )
                 update inkfig_internal.search_suggestions set empty_streak=least(3,empty_streak+1)
-                where work_id is null and is_active and normalized_phrase=:key
+                where work_id is null and is_active and group_key=:group and exists(select 1 from fresh)
             """), params)
             return
+        params.update(voter=blinded("vote"), replay=blinded("repeat"))
         works = (await db.execute(text("""
             select array_agg(distinct w.work_id) from inkfig_internal.visible_works w
             join public.user_accounts a on a.user_id=w.owner_user_id and a.account_status='active'
@@ -151,7 +189,13 @@ class SqlSuggestions:
         if tag is None and existing not in ('active','curated'):
             if not await _qualify(db, params, policy.required_users, policy.daily_limit):
                 return
-        if tag is None:
+        if tag is not None:
+            await db.execute(text("""
+                insert into inkfig_internal.search_candidates(phrase_key,phrase,state,work_ids)
+                values(:key,:phrase,'active',:works)
+                on conflict(phrase_key) do update set work_ids=excluded.work_ids,updated_at=now()
+            """), params)
+        else:
             await db.execute(text("""
                 update inkfig_internal.search_candidates set work_ids=:works,updated_at=now()
                 where phrase_key=:key
@@ -159,7 +203,7 @@ class SqlSuggestions:
         # Even repeat searches can restore relevance, but cannot inflate popularity.
         await db.execute(text("""
             update inkfig_internal.search_suggestions set empty_streak=0
-            where work_id is null and normalized_phrase=:key and empty_streak>0
+            where work_id is null and group_key=:group and empty_streak>0
         """), params)
         fresh = await db.scalar(text("""
             insert into inkfig_internal.search_limits as l(digest,expires_at)
@@ -289,12 +333,18 @@ CATALOG = """
 """
 
 
+async def _lock_group(db: AsyncSession, key: str) -> str:
+    group = str(await db.scalar(text("select inkfig_internal.search_group(:key)"), {"key":key}))
+    await db.execute(text("select pg_advisory_xact_lock(hashtextextended(:group,6141))"), {"group":group})
+    return group
+
+
 async def manage_in(db: AsyncSession, action: SuggestionAction, key: str) -> bool:
     params: dict[str, object] = dict(key=key,phrase=action.phrase.strip(),tag=action.tag_key)
-    await db.execute(text("select pg_advisory_xact_lock(hashtextextended(:key,6141))"), params)
+    params["group"] = await _lock_group(db, key)
     if action.action == "seed":
         if await db.scalar(text("""
-            select 1 from inkfig_internal.search_candidates where phrase_key=:key and state='blocked'
+            select 1 from inkfig_internal.search_candidates where group_key=:group and state='blocked'
         """), params):
             return False
         if not await db.scalar(text("select 1 from public.tags where key=:tag"), params):
@@ -328,7 +378,7 @@ async def manage_in(db: AsyncSession, action: SuggestionAction, key: str) -> boo
         await _publish(db,params)
         await db.execute(text("""
             update inkfig_internal.search_suggestions set empty_streak=0
-            where normalized_phrase=:key and work_id is null
+            where group_key=:group and work_id is null
         """), params)
     return True
 

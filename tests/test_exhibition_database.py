@@ -278,8 +278,10 @@ async def test_real_database_exhibition_workflow() -> None:
                         await repository.withdraw(
                             exhibition_id, submission, student, None
                         )
-                    with pytest.raises(ExhibitionError, match="Request removal"):
+                    with pytest.raises(ExhibitionError) as protected:
                         await work_repository.owned_storage_path(work, student)
+                    assert protected.value.status == 409
+                    assert await session.scalar(text("select status from works where work_id=:id"), {"id":work}) == "published"
                     await repository.withdraw(
                         exhibition_id, submission, student, "Replace this entry"
                     )
@@ -340,10 +342,10 @@ async def test_real_database_exhibition_workflow() -> None:
                         )
                         == 2
                     )
-                    assert (
+                    # Removal keeps the private original for history and never converts it to a regular post.
+                    with pytest.raises(ExhibitionError) as archived:
                         await work_repository.owned_storage_path(work, student)
-                        is not None
-                    )
+                    assert archived.value.status == 409
                     work = await new_upload()
                     assert await work_repository.publish(work, student)
                     # now() is shared by all submissions in this transaction.
@@ -354,6 +356,12 @@ async def test_real_database_exhibition_workflow() -> None:
                     await repository.withdraw(
                         exhibition_id, temporary.submission_id, student, None
                     )
+                    for viewer_id, scope in ((student, "my_history"), (manager, "history")):
+                        withdrawn = await repository.submissions(exhibition_id, viewer_id, scope, 20, 0, "withdrawn")
+                        assert [(x.work_id, x.action) for x in withdrawn] == [(work, "withdrawn")]
+                    with pytest.raises(ExhibitionError) as locked:
+                        await repository.review(exhibition_id, temporary.submission_id, manager, "approved", None)
+                    assert locked.value.status == 409
                     assert (
                         await repository.submissions(
                             exhibition_id, student, "mine", 20, 0
@@ -474,6 +482,23 @@ async def test_real_database_exhibition_workflow() -> None:
                         await repository.eligible(student, 20, 0, exhibition_id)
                         == []
                     )
+                    # Closing freezes rankings, expires pending entries exactly once,
+                    # and still permits the existing approved withdrawal below.
+                    await session.execute(text("""
+                        update exhibitions set event_ends_at=now()-interval '0.1 seconds'
+                        where exhibition_id=:id
+                    """), {"id":exhibition_id})
+                    for decision, reason, choice in (("approved", None, None), ("rejected", "Too late", False)):
+                        with pytest.raises(ExhibitionError) as late:
+                            await repository.review(exhibition_id, remaining[1].submission_id, manager,
+                                                    decision, reason, allow_resubmission=choice)
+                        assert late.value.status == 409
+                    for participant, view in ((student,"my_history"), (manager,"history")):
+                        expired_rows = await repository.submissions(exhibition_id,participant,view,20,0,"expired")
+                        assert len(expired_rows) == 9
+                        assert {x.submission_id for x in expired_rows} == {x.submission_id for x in remaining[1:]}
+                    assert (await repository.review_counts(exhibition_id))["pending"] == 0
+                    assert (await repository.review_counts(exhibition_id))["withdrawals"] == 1
                     await repository.review_withdrawal(
                         exhibition_id, remaining[0].submission_id, manager, "approved", None,
                     )

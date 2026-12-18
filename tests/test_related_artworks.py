@@ -212,7 +212,7 @@ async def test_related_query_against_real_database_is_read_only() -> None:
             transaction = await connection.begin()
             try:
                 await connection.execute(text("set transaction read only"))
-                work_id = await connection.scalar(text("select w.work_id from works w join user_accounts a on a.user_id=w.owner_user_id where w.status='published' and a.account_status='active' limit 1"))
+                work_id = await connection.scalar(text("select w.work_id from inkfig_internal.visible_works w join user_accounts a on a.user_id=w.owner_user_id where w.status='published' and a.account_status='active' limit 1"))
                 if work_id is None:
                     pytest.skip("No published artwork available for read-only verification")
                 async with AsyncSession(bind=connection) as session:
@@ -226,7 +226,7 @@ async def test_related_query_against_real_database_is_read_only() -> None:
                     # Independently verify exact threshold/model eligibility and score order.
                     expected = (await connection.execute(text("""
                         select w.work_id, 1-(e.embedding <=> source.embedding) as similarity
-                        from works w join user_accounts a on a.user_id=w.owner_user_id
+                        from inkfig_internal.visible_works w join user_accounts a on a.user_id=w.owner_user_id
                         join work_embeddings e on e.work_id=w.work_id
                         cross join work_embeddings source
                         where source.work_id=:id and e.model_name=source.model_name

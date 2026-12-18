@@ -1,5 +1,7 @@
 # Main-system decisions
 
+2026-12-18 - [INKFIG-AUDIT-1218](../collaboration/tasks/INKFIG-AUDIT-1218.md). Keep private submission lineage, neutral recovery replies and grouped autocomplete. Retain the one-user policy. No new provider calls.
+
 2026-12-18 - [INKFIG-SHARED-1218](../collaboration/tasks/INKFIG-SHARED-1218.md). Recognized bilingual art terms and tag words or an exact public artist name qualify after safety checks. Unknown phrases can be searched privately. This conservative vocabulary may omit legitimate phrases or admit ambiguous names. Score weights are 35% typed match, 25% popularity, 15% personal relevance, 10% trend, 10% result engagement and 5% eligible result volume.
 
 2026-12-17 - [INKFIG-ACCESS-1217](../collaboration/tasks/INKFIG-ACCESS-1217.md). Never infer owner edit or delete from works.upload on the API. Require an explicit upload grant even for system.manage. Keep the existing distinction between regular and exhibition staff grants.

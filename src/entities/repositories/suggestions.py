@@ -33,6 +33,7 @@ class SearchSignal(BaseModel):
     receipt: UUID
     voter: bytes
     replay: bytes
+    group_secret: bytes = Field(exclude=True, repr=False)
     quota: bytes
     vocabulary: list[str]
 

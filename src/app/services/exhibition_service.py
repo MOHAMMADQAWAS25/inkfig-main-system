@@ -167,7 +167,7 @@ class ExhibitionService:
             raise ExhibitionError(422, "Select a current submission status.")
         if scope == "my_history" and status not in (
             None, "submission_approved", "submission_rejected", "withdrawal_approved",
-            "withdrawal_rejected", "work_removed", "expired",
+            "withdrawal_rejected", "work_removed", "expired", "withdrawn",
         ):
             raise ExhibitionError(422, "Select a submission decision.")
         await self.repository.get(exhibition_id)

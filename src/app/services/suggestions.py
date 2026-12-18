@@ -42,7 +42,7 @@ class Suggestions:
                     phrase=" ".join(query.strip().split()), key=key, viewer=viewer,
                     works=works[:50] if matched else [], receipt=receipt,
                     voter=digest("vote", key), replay=digest("repeat", key),
-                    quota=digest("quota", ""), vocabulary=sorted(set(key.split()) - ART_WORDS),
+                    group_secret=digest("groups", ""), quota=digest("quota", ""), vocabulary=sorted(set(key.split()) - ART_WORDS),
                 ))
         except Exception:
             logging.getLogger(__name__).warning("Skipped suggestion statistics")

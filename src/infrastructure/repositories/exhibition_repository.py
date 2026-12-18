@@ -127,6 +127,7 @@ class SqlAlchemyExhibitionRepository:
             await self.session.commit()
 
     async def pending_counts(self) -> dict[str, Any]:
+        await self._finalize_closed()
         rows = (await self.session.execute(text("""
             select s.exhibition_id,
                    count(*) filter(where s.status='pending') submissions,
@@ -586,7 +587,7 @@ class SqlAlchemyExhibitionRepository:
             condition = "s.status='approved' and s.withdrawal_status='pending'"
             sort = "s.withdrawal_requested_at desc,s.submission_id desc"
         if scope == "manage" and status is None:
-            condition = "s.status <> 'removed'"
+            condition = "s.status not in ('removed','withdrawn','expired')"
         if scope in ("withdrawals", "manage"):
             condition += """ and (s.status<>'pending' and s.withdrawal_status is distinct from 'pending'
                 or not exists(select 1 from full_exhibition_blocks b where b.exhibition_id=s.exhibition_id and b.user_id=s.user_id))"""
@@ -602,6 +603,7 @@ class SqlAlchemyExhibitionRepository:
                 from exhibition_submissions s
                 left join exhibition_submission_history h on h.submission_id=s.submission_id and h.action='work_removed'
                 where s.exhibition_id=:id and s.user_id=cast(:viewer as uuid)
+                  and s.status not in ('withdrawn','expired')
                 union all
                 select h.submission_id,h.exhibition_id,h.work_id,h.participant_id,'removed',
                        null,h.created_at,null,h.request_reason,null,h.reason,null,null
@@ -717,7 +719,7 @@ class SqlAlchemyExhibitionRepository:
                 data["status"] = {
                     "submission_approved": "approved", "submission_rejected": "rejected",
                     "withdrawal_approved": "deleted", "withdrawal_rejected": "approved",
-                    "work_removed": "deleted", "expired": "expired",
+                    "work_removed": "deleted", "expired": "expired", "withdrawn": "withdrawn",
                 }[row["action"]]
                 data["archived_preview"] = data["status"] == "deleted"
             available = not row.get("media_removed") and bool(row["storage_path"]) and (not history or data.get("participant_status") == "active")
@@ -784,9 +786,7 @@ class SqlAlchemyExhibitionRepository:
               or exists(select 1 from exhibition_submission_history where submission_id=:submission and action='expired')
               or exists(select 1 from exhibition_submissions s join exhibitions e using(exhibition_id)
                         where s.submission_id=:submission and s.status='pending'
-                          and e.event_ends_at<=statement_timestamp()
-                          and not exists(select 1 from inkfig_internal.final_boards f where f.exhibition_id=e.exhibition_id)
-                          and inkfig_internal.full_at(s.user_id,s.exhibition_id,e.event_ends_at))
+                          and coalesce(e.event_ends_at,e.event_at+interval '24 hours')<=clock_timestamp())
         """), params):
             raise ExhibitionError(409, "This request is suspended or expired.")
 
@@ -826,6 +826,8 @@ class SqlAlchemyExhibitionRepository:
             allow_resubmission=:allow_resubmission,
             reviewer_user_id=:actor,reviewed_at=clock_timestamp()
             where exhibition_id=:id and submission_id=:submission and status='pending'
+              and exists(select 1 from exhibitions where exhibition_id=:id
+                and clock_timestamp()<coalesce(event_ends_at,event_at+interval '24 hours'))
             returning reviewed_at"""),
             {
                 "id": exhibition_id,
@@ -837,7 +839,7 @@ class SqlAlchemyExhibitionRepository:
             },
         )
         if found is None:
-            raise ExhibitionError(404, "Submission not found.")
+            raise ExhibitionError(409, "This submission has expired.")
         await self.session.execute(text("""
             UPDATE public.work_content_reviews r
             SET status=:status, reviewed_at=now(), reviewer_id=:actor
@@ -881,12 +883,16 @@ class SqlAlchemyExhibitionRepository:
             raise ExhibitionError(404, "Submission not found.")
         await self._assert_request_active(exhibition_id, actor, submission_id)
         if row["status"] == "pending":
-            await self.session.execute(
-                text(
-                    "delete from exhibition_submissions where submission_id=:submission"
-                ),
-                params,
-            )
+            changed = await self.session.scalar(text("""
+                update exhibition_submissions set status='withdrawn'
+                where submission_id=:submission and status='pending'
+                  and exists(select 1 from exhibitions where exhibition_id=:id
+                    and clock_timestamp()<coalesce(event_ends_at,event_at+interval '24 hours'))
+                returning submission_id
+            """), params)
+            if changed is None:
+                raise ExhibitionError(409, "This submission has expired.")
+            await self.record_decision(submission_id, actor, "withdrawn", None)
         elif row["status"] == "approved":
             if not reason or not 3 <= len(reason) <= 255:
                 raise ExhibitionError(

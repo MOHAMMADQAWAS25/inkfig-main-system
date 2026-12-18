@@ -125,7 +125,7 @@ async def submissions(
     scope: Literal["public", "mine", "current", "my_history", "manage", "history", "withdrawals"] = "public",
     status: Literal["pending", "approved", "rejected", "removed", "withdrawal_pending", "submission_approved",
                     "submission_rejected", "withdrawal_approved", "withdrawal_rejected",
-                    "work_removed","expired"] | None = None,
+                    "work_removed","expired", "withdrawn"] | None = None,
     limit: int = Query(20, ge=1, le=50),
     cursor: int = Query(0, ge=0, le=100000),
 ) -> SubmissionPage:
