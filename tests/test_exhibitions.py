@@ -140,7 +140,7 @@ async def test_administrators_may_edit_exhibitions_created_by_someone_else() -> 
     actor, exhibition = uuid4(), uuid4()
     repo.allowed.return_value = True
     await app.save(actor, data(), exhibition)
-    repo.allowed.assert_awaited_once_with(actor, "exhibitions.manage")
+    repo.allowed.assert_awaited_once_with(actor, "exhibitions.organize")
     assert repo.save.await_args is not None
     assert repo.save.await_args.args[2] == exhibition
 
@@ -276,7 +276,7 @@ async def test_create_exhibition_checks_logo_owner_and_validates_before_saving()
 @pytest.mark.asyncio
 async def test_supervisor_can_review_but_cannot_modify_exhibitions() -> None:
     app, repo = service()
-    repo.allowed.return_value = True
+    repo.allowed.side_effect = lambda actor, permission: permission == "exhibitions.manage"
     repo.is_administrator.return_value = False
     actor, exhibition, submission = uuid4(), uuid4(), uuid4()
     request = ExhibitionCreateInput(

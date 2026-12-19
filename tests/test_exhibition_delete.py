@@ -57,7 +57,7 @@ async def test_delete_checks_active_permission_and_current_admin_role(
         repo.delete.assert_not_awaited()
     else:
         await service.delete(actor, exhibition)
-        repo.allowed.assert_awaited_once_with(actor, "exhibitions.manage")
+        repo.allowed.assert_awaited_once_with(actor, "exhibitions.delete")
         repo.is_administrator.assert_awaited_once_with(actor)
         repo.delete.assert_awaited_once_with(exhibition, actor)
 
