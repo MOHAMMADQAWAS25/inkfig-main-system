@@ -451,6 +451,17 @@ class SqlAlchemyExhibitionRepository:
                 403, "You are blocked from participating in this exhibition."
             )
         await self.check_capacity(exhibition_id, user_id)
+        verified = await self.session.scalar(text("""
+            select exists (
+                select 1 from inkfig_internal.exhibition_participation_verifications v
+                join public.user_accounts a on a.user_id=v.user_id
+                where v.user_id=:user and v.exhibition_id=:id
+                and v.email_fingerprint=inkfig_internal.participation_fingerprint(
+                    a.user_id, a.email, a.email_verified_at)
+            )
+        """), params)
+        if not verified:
+            raise ExhibitionError(403, "Verify your university email to participate in this exhibition.")
 
     async def attempts(self, exhibition: UUID, source: UUID, owner: UUID | None) -> list[SubmissionAttempt]:
         return await resubmissions.attempts(self, exhibition, source, owner)

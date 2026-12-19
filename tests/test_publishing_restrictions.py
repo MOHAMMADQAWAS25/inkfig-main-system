@@ -70,7 +70,10 @@ async def test_all_exhibitions_block_stops_reuse_and_new_entries() -> None:
     session.scalar.side_effect = [True, event, "allowed", True, True]
     with pytest.raises(ExhibitionError, match="this exhibition"):
         await repo.validate_upload(event, owner)
-    session.scalar.side_effect = [True, event, "allowed", True, False, 0]
+    session.scalar.side_effect = [True, event, "allowed", True, False, 0, False]
+    with pytest.raises(ExhibitionError, match="Verify your university email"):
+        await repo.validate_upload(event, owner)
+    session.scalar.side_effect = [True, event, "allowed", True, False, 0, True]
     await repo.validate_upload(event, owner)
 
 
