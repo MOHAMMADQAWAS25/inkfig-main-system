@@ -60,8 +60,7 @@ class ExhibitionService:
         return user_id
 
     async def authorize_administrator(self, actor: UUID | None, action: str) -> UUID:
-        permission = "exhibitions.delete" if action == "delete" else "exhibitions.manage"
-        user = await self.authorize(actor, permission)
+        user = await self.authorize(actor, "exhibitions.manage")
         if not await self.repository.is_administrator(user):
             raise ExhibitionError(403, f"Only administrators may {action} exhibitions.")
         return user
@@ -150,7 +149,7 @@ class ExhibitionService:
         return await self.repository.save(user, data, exhibition_id)
 
     async def delete(self, actor: UUID | None, exhibition_id: UUID) -> None:
-        manager = await self.authorize_administrator(actor, "delete")
+        manager = await self.authorize(actor, "exhibitions.delete")
         await self.repository.delete(exhibition_id, manager)
 
     async def submissions(

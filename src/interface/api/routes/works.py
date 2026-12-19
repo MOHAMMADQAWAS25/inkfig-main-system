@@ -229,7 +229,7 @@ async def update_type(
     actor: Annotated[UUID, Depends(require_permission("work_types.edit"))],
     principal: Annotated[AuthenticatedPrincipal | None, Depends(get_optional_principal)],
 ) -> WorkTypeResponse:
-    can_move = principal is not None and bool({"work_type_groups.manage", "system.manage"} & principal.permissions)
+    can_move = principal is not None and "work_type_groups.manage" in principal.permissions
     try:
         updated = await service.update_type(type_id, data, can_move)
     except WorkTypeGroupNotFoundError as error:

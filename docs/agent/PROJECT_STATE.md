@@ -1,5 +1,7 @@
 # Project state - inkfig-main-system
 
+2026-12-20 - [INKFIG-ROLE-UNLOCK-1220](../collaboration/tasks/INKFIG-ROLE-UNLOCK-1220.md). Honor explicit grants for exhibitions and artwork actions.
+
 2026-12-19 - [INKFIG-ROLE-EDITOR-1219](../collaboration/tasks/INKFIG-ROLE-EDITOR-1219.md). Separate exhibition organization and deletion from review permissions.
 
 2026-12-19 - [INKFIG-WORKER-PARITY-1219](../collaboration/tasks/INKFIG-WORKER-PARITY-1219.md). All three workers now match the API. After every direct release run python -m scripts.verify_media_release before sign-off.

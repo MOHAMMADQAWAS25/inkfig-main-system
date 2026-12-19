@@ -17,7 +17,7 @@ from src.main import create_app
     (("work_type_groups.manage",), WorkTypeGroupNotFoundError, 404),
     (("work_type_groups.manage",), WorkTypeGroupNotEmptyError, 409),
     (("work_type_groups.manage",), None, 204),
-    (("system.manage",), None, 204),
+    (("system.manage",), None, 403),
 ])
 def test_delete_category_group_requires_permission_and_an_empty_group(
     permissions: tuple[str, ...] | None, failure: type[Exception] | None, status: int,
@@ -54,7 +54,8 @@ GROUP = WorkTypeGroupResponse(group_id=uuid4(), name_en="Art", name_ar="فن", p
         ("admin", (), 403),
         ("admin", ("work_types.create",), 403),
         ("admin", ("work_types.create", "work_type_groups.manage"), 201),
-        ("system_administrator", ("system.manage", "work_types.create"), 201),
+        ("system_administrator", ("system.manage", "work_types.create"), 403),
+        ("system_administrator", ("work_types.create", "work_type_groups.manage"), 201),
     ],
 )
 def test_create_category_requires_permission(role: str | None, permissions: tuple[str, ...], status: int) -> None:
@@ -168,7 +169,8 @@ def test_edit_category_has_its_own_permission(
         ("supervisor", ("work_types.edit",), 403),
         ("admin", ("work_types.edit",), 403),
         ("admin", ("work_type_groups.manage",), 201),
-        ("system_administrator", ("system.manage",), 201),
+        ("system_administrator", ("system.manage",), 403),
+        ("system_administrator", ("system.manage", "work_type_groups.manage"), 201),
     ],
 )
 def test_group_creation_requires_management_permission(role: str, permissions: tuple[str, ...], status: int) -> None:

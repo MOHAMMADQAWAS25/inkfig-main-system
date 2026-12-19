@@ -61,7 +61,7 @@ async def get_optional_user(
 
 
 def require_permission(permission: str) -> Callable[..., Awaitable[UUID]]:
-    return require_explicit_permission(permission, "system.manage")
+    return require_explicit_permission(permission)
 
 
 def require_explicit_permission(*permissions: str) -> Callable[..., Awaitable[UUID]]:

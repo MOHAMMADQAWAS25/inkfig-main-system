@@ -40,9 +40,9 @@ def test_delete_endpoint_preserves_success_and_error_contract(status: int) -> No
 @pytest.mark.asyncio
 @pytest.mark.parametrize("actor_present,allowed,admin,status", [
     (False, True, True, 401), (True, False, True, 403),
-    (True, True, False, 403), (True, True, True, 204),
+    (True, True, False, 204), (True, True, True, 204),
 ])
-async def test_delete_checks_active_permission_and_current_admin_role(
+async def test_delete_requires_the_current_grant_regardless_of_role(
     actor_present: bool, allowed: bool, admin: bool, status: int,
 ) -> None:
     repo = AsyncMock()
@@ -58,7 +58,7 @@ async def test_delete_checks_active_permission_and_current_admin_role(
     else:
         await service.delete(actor, exhibition)
         repo.allowed.assert_awaited_once_with(actor, "exhibitions.delete")
-        repo.is_administrator.assert_awaited_once_with(actor)
+        repo.is_administrator.assert_not_awaited()
         repo.delete.assert_awaited_once_with(exhibition, actor)
 
 
