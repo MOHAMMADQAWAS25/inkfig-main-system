@@ -78,19 +78,19 @@ async def test_all_exhibitions_block_stops_reuse_and_new_entries() -> None:
 
 
 @pytest.mark.asyncio
-async def test_cross_exhibition_controls_are_admin_only_and_paginated() -> None:
+async def test_cross_exhibition_controls_require_status_grant_and_are_paginated() -> None:
     repo = AsyncMock(spec=ExhibitionRepository)
     service = ExhibitionService(repo, Mock(), Mock())
     actor, target = uuid4(), uuid4()
-    repo.allowed.return_value = True
-    repo.is_administrator.return_value = False
+    repo.allowed.side_effect = lambda user, code: code == "exhibitions.manage"
     with pytest.raises(ExhibitionError):
         await service.participation_blocks(actor, target, 2, 5)
     repo.participation_blocks.assert_not_called()
-    repo.is_administrator.return_value = True
+    repo.allowed.side_effect = None
+    repo.allowed.return_value = True
     repo.participation_blocks.return_value = [{"name": key} for key in ("a", "b", "c")]
     page = await service.participation_blocks(actor, target, 2, 5)
-    repo.participation_blocks.assert_awaited_once_with(target, 3, 5)
+    repo.participation_blocks.assert_awaited_once_with(actor, target, 3, 5)
     assert page == {"items": [{"name": "a"}, {"name": "b"}], "next_cursor": 7}
 
 

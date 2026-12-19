@@ -59,12 +59,6 @@ class ExhibitionService:
             )
         return user_id
 
-    async def authorize_administrator(self, actor: UUID | None, action: str) -> UUID:
-        user = await self.authorize(actor, "exhibitions.manage")
-        if not await self.repository.is_administrator(user):
-            raise ExhibitionError(403, f"Only administrators may {action} exhibitions.")
-        return user
-
     async def list(
         self, limit: int, cursor: int, period: str = "all"
     ) -> ExhibitionPage:
@@ -100,10 +94,11 @@ class ExhibitionService:
     async def participation_blocks(
         self, actor: UUID | None, target: UUID, limit: int, cursor: int
     ) -> dict[str, object]:
-        manager = await self.authorize_administrator(actor, "manage participant blocks across")
+        manager = await self.authorize(actor, "exhibitions.manage")
+        await self.authorize(manager, "users.status.manage")
         if manager == target:
             raise ExhibitionError(403, "You cannot block yourself.")
-        rows = await self.repository.participation_blocks(target, limit + 1, cursor)
+        rows = await self.repository.participation_blocks(manager, target, limit + 1, cursor)
         return {"items": rows[:limit], "next_cursor": cursor + limit if len(rows) > limit else None}
 
     async def blocks(

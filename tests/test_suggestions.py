@@ -110,7 +110,7 @@ async def test_discovery_signals_and_failure_isolation() -> None:
     assert store.record.await_count == 3
 
 
-def test_suggestion_management_requires_an_admin() -> None:
+def test_suggestion_management_follows_current_grant() -> None:
     from src.interface.dependencies.authentication import AuthenticatedPrincipal, get_optional_principal
     app = create_app()
     service = AsyncMock()
@@ -119,8 +119,13 @@ def test_suggestion_management_requires_an_admin() -> None:
     app.dependency_overrides[get_suggestions] = lambda: service
     client = TestClient(app)
     path = "/api/v1/works/suggestions/manage"
-    for role, expected in (("",401),("user",403),("supervisor",403),("admin",200),("system_administrator",200)):
-        principal = AuthenticatedPrincipal(uuid4(), role, frozenset()) if role else None
+    for role, granted, expected in (
+        ("", False, 401), ("user", False, 403), ("admin", False, 403),
+        ("system_administrator", False, 403), ("custom_" + "a"*32, True, 200),
+        ("user", True, 200), ("user", False, 403),
+    ):
+        grants = frozenset({"suggestions.manage"} if granted else set())
+        principal = AuthenticatedPrincipal(uuid4(), role, grants) if role else None
         app.dependency_overrides[get_optional_principal] = lambda: principal
         assert client.get(path).status_code == expected
         assert client.post(path,json={"phrase":"blue sky","action":"hide"}).status_code == expected

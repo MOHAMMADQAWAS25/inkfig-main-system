@@ -274,14 +274,7 @@ async def most_liked(
     return await service.gallery_wall()
 
 
-async def suggestion_admin(
-    principal: Annotated[AuthenticatedPrincipal | None, Depends(get_optional_principal)],
-) -> UUID:
-    if not principal:
-        raise HTTPException(401, "Authentication is required.")
-    if principal.role not in ("admin", "system_administrator"):
-        raise HTTPException(403, "Only administrators can manage shared suggestions.")
-    return principal.user_id
+suggestion_admin = require_permission("suggestions.manage")
 
 
 @router.get("/suggestions/manage", dependencies=[Depends(suggestion_admin)])

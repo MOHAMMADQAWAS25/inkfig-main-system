@@ -21,7 +21,6 @@ from src.entities.repositories.works import WorkMediaProcessor, WorkStorage
 
 def service() -> tuple[ExhibitionService, AsyncMock]:
     repository = AsyncMock()
-    repository.is_administrator.return_value = True
     return ExhibitionService(
         cast(ExhibitionRepository, repository),
         cast(WorkStorage, AsyncMock()),
@@ -274,10 +273,27 @@ async def test_create_exhibition_checks_logo_owner_and_validates_before_saving()
 
 
 @pytest.mark.asyncio
+async def test_cross_exhibition_blocks_require_both_current_grants() -> None:
+    app, repo = service()
+    actor, target = uuid4(), uuid4()
+    grants = {"exhibitions.manage", "users.status.manage"}
+    repo.allowed.side_effect = lambda user, code: user == actor and code in grants
+    repo.participation_blocks.return_value = []
+    await app.participation_blocks(actor, target, 10, 0)
+    repo.participation_blocks.assert_awaited_once_with(actor, target, 11, 0)
+    for code in tuple(grants):
+        grants.remove(code)
+        with pytest.raises(ExhibitionError) as caught:
+            await app.participation_blocks(actor, target, 10, 0)
+        assert caught.value.status == 403
+        grants.add(code)
+    repo.participation_blocks.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 async def test_supervisor_can_review_but_cannot_modify_exhibitions() -> None:
     app, repo = service()
     repo.allowed.side_effect = lambda actor, permission: permission == "exhibitions.manage"
-    repo.is_administrator.return_value = False
     actor, exhibition, submission = uuid4(), uuid4(), uuid4()
     request = ExhibitionCreateInput(
         **data().model_dump(), logo_object_path=f"{exhibition}/logo/{actor}.png"

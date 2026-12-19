@@ -190,12 +190,6 @@ class SqlAlchemyExhibitionRepository:
             < data["participation_closes_at"],
         )
 
-    async def is_administrator(self, user_id: UUID) -> bool:
-        return bool(await self.session.scalar(text("""
-            select exists(select 1 from user_roles
-            where user_id=:user and role_code in ('admin','system_administrator'))
-        """), {"user": user_id}))
-
     async def delete(self, exhibition_id: UUID, actor: UUID | None = None) -> None:
         # R2 jobs and the audit snapshot commit atomically with the exhibition delete.
         durable = isinstance(self.works, R2ImageStorage)
@@ -1011,16 +1005,7 @@ class SqlAlchemyExhibitionRepository:
     ) -> None:
         await self.lock(exhibition_id)
         params = {"id": exhibition_id, "user": user_id, "actor": actor, "reason": reason, "level": level}
-        roles = (await self.session.execute(text("""
-            select r.user_id,r.role_code from user_roles r
-            where r.user_id in (:actor,:user) order by r.user_id for share
-        """), params)).all()
-        ranks = {"viewer": 0, "user": 1, "supervisor": 2, "admin": 3, "system_administrator": 4}
-        rank = {row.user_id: ranks.get(row.role_code, -1) for row in roles}
-        if user_id not in rank:
-            raise ExhibitionError(404, "Account not found.")
-        if rank.get(actor, -1) < 2 or rank[actor] <= rank[user_id] or rank[user_id] < 0:
-            raise ExhibitionError(403, "You cannot manage restrictions for this account.")
+        await self._check_restriction_target(actor, user_id)
         await self.session.scalar(text("select user_id from user_accounts where user_id=:user for update"), params)
         old = await self.session.scalar(text("""
             select level from exhibition_blocks where exhibition_id=:id and user_id=:user
@@ -1052,7 +1037,20 @@ class SqlAlchemyExhibitionRepository:
         await self.session.commit()
         await publish_exhibition_updates(self.session, exhibition_id, user_id, notification=True)
 
-    async def participation_blocks(self, target: UUID, limit: int, cursor: int) -> list[dict[str, Any]]:
+    async def _check_restriction_target(self, actor: UUID, user_id: UUID) -> None:
+        roles = (await self.session.execute(text("""
+            select r.user_id,r.role_code from user_roles r
+            where r.user_id in (:actor,:user) order by r.user_id for share
+        """), {"actor": actor, "user": user_id})).all()
+        ranks = {"viewer": 0, "user": 1, "supervisor": 2, "admin": 3, "system_administrator": 4}
+        rank = {row.user_id: ranks.get(row.role_code, 3 if row.role_code.startswith("custom_") else -1) for row in roles}
+        if user_id not in rank:
+            raise ExhibitionError(404, "Account not found.")
+        if rank.get(actor, -1) < 0 or rank[actor] <= rank[user_id] or rank[user_id] < 0:
+            raise ExhibitionError(403, "You cannot manage restrictions for this account.")
+
+    async def participation_blocks(self, actor: UUID, target: UUID, limit: int, cursor: int) -> list[dict[str, Any]]:
+        await self._check_restriction_target(actor, target)
         rows = (await self.session.execute(text("""
             SELECT e.exhibition_id, e.name, e.event_at, b.reason,b.level,inkfig_internal.block_until(b.user_id,'single',b.exhibition_id) expires_at
             FROM exhibitions e LEFT JOIN exhibition_blocks b
