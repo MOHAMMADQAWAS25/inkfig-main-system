@@ -1,5 +1,7 @@
 # Main API migration checklist
 
+For every direct main release or rollback, deploy the same package to ApiFunction, ImageWorker, VideoWorker and ExhibitionMediaWorker. Once the stack settles, run `python -m scripts.verify_media_release` from the main repository. Stop if worker package hashes differ or any queue mapping is disabled. The check reads CloudFormation stack resources, Lambda configurations and event source mappings. Check the active EC2 release separately. A healthy API alone does not verify asynchronous publishing.
+
 Keep ExhibitionMediaWorker on Lambda during API switches. Verify WatermarkWorkerErrors, WatermarkQueueAge (180 seconds) and WatermarkDeadLettersVisible in CloudWatch. Check the submission and attempt in worker logs before redriving. The stack deployer needs CloudWatch alarm management permissions. No new runtime permissions or variables.
 
 Apply 056 before enabling web checks. Mirror SERPAPI_WEB_DETECTION and GOOGLE_WEB_DETECTION on EC2 and Lambda. Select SerpApiWebDetection for Google Lens exact matches and leave GoogleWebDetection off. Only ImageWorker needs its SSM SecureString /inkfig/main/serpapi-api-key and HTTPS access to serpapi.com. The optional legacy Vision provider uses /inkfig/main/google-vision-api-key only when selected separately. There is no provider fallback. Preserve the 15-minute recovery schedule. Disable both flags and refresh EC2 to pause checks without affecting decisions.

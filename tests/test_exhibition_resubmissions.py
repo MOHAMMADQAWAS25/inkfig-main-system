@@ -66,7 +66,7 @@ async def _exercise() -> None:
     @sql_event.listens_for(engine.sync_engine, "before_cursor_execute", retval=True)
     def scope_ledger(conn: object, cursor: object, statement: str, parameters: object,
                      context: object, executemany: bool) -> tuple[str, object]:
-        return statement.replace("inkfig_internal.", ""), parameters
+        return statement.replace("inkfig_internal.", "").replace("public.user_accounts", "user_accounts"), parameters
 
     ddl = """
         create function block_until(uuid,text,uuid default null) returns timestamptz language sql as 'select null::timestamptz';
@@ -77,11 +77,13 @@ async def _exercise() -> None:
         create table user_accounts(user_id uuid primary key, is_active boolean default true,
           email text default '12345678@students.hebron.edu', email_verified_at timestamptz default now(),
           account_status text default 'active', participation_blocked boolean default false);
-        create table exhibitions(exhibition_id uuid primary key, participation_opens_at timestamptz default now()-interval '1 hour',
+        create function participation_fingerprint(uuid,text,timestamptz) returns text language sql as 'select $2';
+        create table exhibition_participation_verifications(user_id uuid, exhibition_id uuid, email_fingerprint text);
+        create table exhibitions(exhibition_id uuid primary key, allowed_colleges text[], participation_opens_at timestamptz default now()-interval '1 hour',
           participation_closes_at timestamptz default now()+interval '1 hour', event_at timestamptz default now()+interval '2 hours');
         create table exhibition_blocks(exhibition_id uuid, user_id uuid, blocked_by uuid, reason text,
           created_at timestamptz default now(), level text default 'full', primary key(exhibition_id,user_id));
-        create table user_profiles(user_id uuid, full_name text);
+        create table user_profiles(user_id uuid, full_name text, college text);
         create table works(work_id uuid primary key, owner_user_id uuid, upload_exhibition_id uuid, status text, title text,
           description text default '', type_id uuid, secondary_type_id uuid, storage_bucket text default 'works-review',
           storage_path text unique, media jsonb, mime_type text, file_size bigint, video_duration_ms integer,
@@ -111,6 +113,7 @@ async def _exercise() -> None:
             for query in [
                 "insert into user_accounts(user_id) values(:owner)",
                 "insert into exhibitions(exhibition_id) values(:event)",
+                "insert into exhibition_participation_verifications select user_id,:event,email from user_accounts",
                 "insert into work_types values(:category,'photo',true)",
                 "insert into works(work_id,owner_user_id,upload_exhibition_id,status,title,type_id,storage_path) values(:work,:owner,:event,'published','Art',:category,'old.jpg')",
                 "insert into exhibition_submissions(submission_id,work_id,user_id,exhibition_id,status,rejection_reason,allow_resubmission) values(:source,:work,:owner,:event,'rejected','Change title',true)",
@@ -148,13 +151,20 @@ async def _exercise() -> None:
                     ("update exhibitions set event_at=now()", "not open"),
                     ("update exhibition_submissions set status='approved'", "latest rejected"),
                     ("update exhibition_submissions set status='pending'", "latest rejected"),
-                    ("insert into exhibition_submissions(exhibition_id,user_id,work_id) select :event,:owner,gen_random_uuid() from generate_series(1,10)", "at most 10"),
                 ]:
                     await session.execute(text(query),params)
                     with pytest.raises(ExhibitionError,match=reason):
                         await repo.resubmit(event,source,owner,data)
                     await session.rollback()
                 storage.clone_exhibition.assert_not_called()
+                # Ten pending works must not prevent either a new upload or an allowed revision.
+                await session.execute(text("""
+                    insert into exhibition_submissions(exhibition_id,user_id,work_id)
+                    select :event,:owner,gen_random_uuid() from generate_series(1,10)
+                """), params)
+                await session.commit()
+                await repo.validate_upload(event, owner)
+                await session.rollback()
                 # Two browsers click submit at the same time against the same parent.
                 async def submit() -> str:
                     async with AsyncSession(engine) as other:
@@ -167,6 +177,10 @@ async def _exercise() -> None:
                                 return "conflict"
                 outcomes = await asyncio.gather(submit(), submit())
                 assert outcomes.count("conflict") == 1
+                assert await session.scalar(text("""
+                    select count(*) from exhibition_submissions
+                    where exhibition_id=:event and user_id=:owner and status='pending'
+                """), params) == 11
                 child = UUID(next(item for item in outcomes if item != "conflict"))
                 storage.clone_exhibition.assert_awaited_once()
                 with pytest.raises(ExhibitionError,match="latest rejected"):
