@@ -305,6 +305,17 @@ class SqlAlchemyExhibitionRepository:
             raise ExhibitionError(404, "Exhibition not found.")
         return self.exhibition(row)
 
+    async def college_mismatch(self, user_id: UUID, exhibition_id: UUID) -> bool:
+        # Explain a failed, targeted eligibility lookup during the submission window.
+        return bool(await self.session.scalar(text("""
+            select exists (
+                select 1 from exhibitions e join user_profiles p on p.user_id=:user
+                where e.exhibition_id=:id and e.allowed_colleges is not null
+                  and e.participation_opens_at <= now() and now() < e.participation_closes_at
+                  and not (p.college = any(e.allowed_colleges))
+            )
+        """), {"user": user_id, "id": exhibition_id}))
+
     async def eligible(
         self,
         user_id: UUID,
@@ -325,6 +336,8 @@ class SqlAlchemyExhibitionRepository:
             select e.* from exhibitions e
             where e.participation_opens_at <= now() and now() < e.participation_closes_at
             and e.event_at > now() and (cast(:id as uuid) is null or e.exhibition_id=:id)
+            and (e.allowed_colleges is null or exists (
+                select 1 from user_profiles p where p.user_id=:user and p.college=any(e.allowed_colleges)))
             and exists(select 1 from user_accounts where user_id=:user
                 and is_active and account_status='active' and email_verified_at is not null
                 and {_STUDENT_SQL} and (not participation_blocked or inkfig_internal.block_until(user_id,'participation')<=statement_timestamp()))
@@ -357,7 +370,8 @@ class SqlAlchemyExhibitionRepository:
         *, new_id: UUID | None = None, logo_path: str | None = None,
     ) -> Exhibition:
         params = {**data.model_dump(), "creator": user_id, "id": exhibition_id,
-                  "new_id": new_id, "logo_path": logo_path}
+                  "new_id": new_id, "logo_path": logo_path,
+                  "change_colleges": "allowed_colleges" in data.model_fields_set}
         if exhibition_id:
             if await self.session.scalar(text("""
                 select exists(select 1 from exhibitions where exhibition_id=:id
@@ -367,10 +381,11 @@ class SqlAlchemyExhibitionRepository:
                 raise ExhibitionError(409, "A finished exhibition cannot be rescheduled.")
             statement = """update exhibitions set name=:name,description=:description,event_at=:event_at,event_ends_at=:event_ends_at,
                 participation_opens_at=:participation_opens_at,participation_closes_at=:participation_closes_at,
+                allowed_colleges=case when :change_colleges then cast(:allowed_colleges as text[]) else allowed_colleges end,
                 updated_at=now() where exhibition_id=:id returning *"""
         else:
-            statement = """insert into exhibitions(exhibition_id,logo_path,creator_user_id,name,description,event_at,event_ends_at,participation_opens_at,participation_closes_at)
-                values(coalesce(cast(:new_id as uuid),gen_random_uuid()),:logo_path,:creator,:name,:description,:event_at,:event_ends_at,:participation_opens_at,:participation_closes_at) returning *"""
+            statement = """insert into exhibitions(exhibition_id,logo_path,creator_user_id,name,description,event_at,event_ends_at,participation_opens_at,participation_closes_at,allowed_colleges)
+                values(coalesce(cast(:new_id as uuid),gen_random_uuid()),:logo_path,:creator,:name,:description,:event_at,:event_ends_at,:participation_opens_at,:participation_closes_at,cast(:allowed_colleges as text[])) returning *"""
         row = (await self.session.execute(text(statement), params)).mappings().first()
         if row is None:
             raise ExhibitionError(404, "Exhibition not found.")
@@ -398,13 +413,20 @@ class SqlAlchemyExhibitionRepository:
         admission = await self.session.scalar(text(f"""
             SELECT CASE
                 WHEN NOT ({_STUDENT_SQL}) THEN 'not_student'
+                WHEN EXISTS (SELECT 1 FROM exhibitions e WHERE e.exhibition_id=:id
+                    AND e.allowed_colleges IS NOT NULL AND NOT EXISTS (
+                        SELECT 1 FROM user_profiles p WHERE p.user_id=:user
+                          AND p.college=ANY(e.allowed_colleges) FOR SHARE
+                    )) THEN 'college_mismatch'
                 WHEN NOT participation_blocked
                      OR inkfig_internal.block_until(user_id,'participation')<=statement_timestamp()
                 THEN 'allowed' ELSE 'blocked' END
             FROM user_accounts
             WHERE user_id=:user AND is_active AND account_status='active'
               AND email_verified_at IS NOT NULL FOR SHARE
-        """), {"user": user_id})
+        """), {"user": user_id, "id": exhibition_id})
+        if admission == "college_mismatch":
+            raise ExhibitionError(403, "Your college is not eligible to submit work to this exhibition.")
         if admission == "not_student":
             raise ExhibitionError(403, "Only student accounts can participate in exhibitions.")
         if admission != "allowed":

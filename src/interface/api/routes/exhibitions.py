@@ -17,6 +17,7 @@ from src.entities.dto.exhibitions import (
     ExhibitionInput,
     ExhibitionCreateInput,
     ExhibitionPage,
+    EligibleExhibitionPage,
     ReviewInput,
     WithdrawalReviewInput,
     RemovalInput,
@@ -58,14 +59,14 @@ async def list_exhibitions(
     return await service.list(limit, cursor, period)
 
 
-@router.get("/eligible", response_model=ExhibitionPage)
+@router.get("/eligible", response_model=EligibleExhibitionPage)
 async def eligible_exhibitions(
     service: Service,
     actor: Actor,
     limit: int = Query(20, ge=1, le=50),
     cursor: int = Query(0, ge=0, le=100000),
     exhibition_id: UUID | None = None,
-) -> ExhibitionPage:
+) -> EligibleExhibitionPage:
     return await service.eligible(actor, limit, cursor, exhibition_id)
 
 

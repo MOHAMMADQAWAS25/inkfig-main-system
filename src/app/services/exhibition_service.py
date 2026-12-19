@@ -10,6 +10,7 @@ from src.entities.dto.exhibitions import (
     ExhibitionCreateInput,
     ExhibitionInput,
     ExhibitionPage,
+    EligibleExhibitionPage,
     ReviewInput,
     WithdrawalReviewInput,
     SubmissionPage,
@@ -82,12 +83,16 @@ class ExhibitionService:
         limit: int,
         cursor: int,
         exhibition_id: UUID | None = None,
-    ) -> ExhibitionPage:
+    ) -> EligibleExhibitionPage:
         user = await self.authorize(actor, "exhibitions.participate")
         rows = await self.repository.eligible(
             user, limit + 1, cursor, exhibition_id
         )
-        return ExhibitionPage(
+        mismatch = False
+        if exhibition_id and not rows and cursor == 0:
+            mismatch = await self.repository.college_mismatch(user, exhibition_id)
+        return EligibleExhibitionPage(
+            college_mismatch=mismatch,
             items=rows[:limit],
             next_cursor=cursor + limit if len(rows) > limit else None,
         )

@@ -47,8 +47,8 @@ async def test_real_database_exhibition_workflow() -> None:
                             {"id": user, "email": email},
                         )
                         await session.execute(
-                            text("""insert into user_profiles(user_id,email,full_name,phone_number,gender,date_of_birth)
-                            values(:id,:email,'Exhibition transaction test',:phone,'male','2000-01-01')"""),
+                            text("""insert into user_profiles(user_id,email,full_name,phone_number,gender,date_of_birth,college)
+                            values(:id,:email,'Exhibition transaction test',:phone,'male','2000-01-01','information-technology')"""),
                             {
                                 "id": user,
                                 "email": email,
@@ -118,6 +118,25 @@ async def test_real_database_exhibition_workflow() -> None:
                     assert await repository.eligible(
                         student, 20, 0, exhibition_id
                     )
+                    assert exhibition.allowed_colleges is None
+                    details = ExhibitionInput.model_validate(exhibition.model_dump(exclude={"allowed_colleges"}))
+                    restricted = details.model_copy(update={"allowed_colleges": ["medicine", "nursing"]})
+                    await repository.save(manager, restricted, exhibition_id)
+                    # An older client editing unrelated metadata must not reopen submissions.
+                    edited = await repository.save(manager, details, exhibition_id)
+                    assert edited.allowed_colleges == ["medicine", "nursing"]
+                    assert (await repository.get(exhibition_id)).name == exhibition.name
+                    assert await repository.college_mismatch(student, exhibition_id)
+                    assert not await repository.eligible(student, 20, 0, exhibition_id)
+                    with pytest.raises(ExhibitionError, match="college") as denied_college:
+                        await repository.validate_upload(exhibition_id, student)
+                    assert denied_college.value.status == 403
+                    await session.execute(text("update user_profiles set college='nursing' where user_id=:id"), {"id": student})
+                    assert not await repository.college_mismatch(student, exhibition_id)
+                    assert await repository.eligible(student, 20, 0, exhibition_id)
+                    await repository.validate_upload(exhibition_id, student)
+                    await repository.save(manager, details.model_copy(update={"allowed_colleges": None}), exhibition_id)
+                    assert (await repository.get(exhibition_id)).allowed_colleges is None
                     # Same active, verified user and permissions, only the primary address changes.
                     await session.execute(text(
                         "update user_accounts set email=:email where user_id=:id"

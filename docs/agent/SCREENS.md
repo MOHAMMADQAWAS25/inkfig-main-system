@@ -1,5 +1,7 @@
 # Screens supported by the main backend
 
+2026-12-19 - [INKFIG-EXHIBITION-COLLEGES-1219](../collaboration/tasks/INKFIG-EXHIBITION-COLLEGES-1219.md). Create and Edit share a bilingual college picker. Upcoming exhibition details display eligible colleges. My submissions and upload pages explain college mismatch.
+
 2026-12-19 - [INKFIG-FEED-1219](../collaboration/tasks/INKFIG-FEED-1219.md). Signed-in users can hide works by other artists via the home feed or detail menu and undo from the feedback message. Search results, profiles and exhibition listings retain the work.
 
 2026-12-18 - [INKFIG-AUDIT-1218](../collaboration/tasks/INKFIG-AUDIT-1218.md). My submissions and review history include withdrawn and expired labels. Reset offers both destinations. Verification and reset explain conditional delivery.

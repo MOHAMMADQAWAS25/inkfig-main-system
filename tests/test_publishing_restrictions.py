@@ -38,6 +38,22 @@ async def test_block_before_draft_and_during_publication(video: bool) -> None:
 
 
 @pytest.mark.asyncio
+async def test_college_restriction_stops_reuse_and_new_entries_before_work_changes() -> None:
+    session = AsyncMock(spec=AsyncSession)
+    repo = SqlAlchemyWorkRepository(session, Mock())._exhibitions
+    event, owner, source = uuid4(), uuid4(), uuid4()
+    for reuse in (False, True):
+        session.scalar.side_effect = [True, event, "college_mismatch"]
+        with pytest.raises(ExhibitionError, match="college") as denied:
+            if reuse:
+                await repo.resubmit(event, source, owner, Mock())
+            else:
+                await repo.stage_upload_submission(event, owner, uuid4())
+        assert denied.value.status == 403
+    session.execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_all_exhibitions_block_stops_reuse_and_new_entries() -> None:
     session = AsyncMock(spec=AsyncSession)
     repo = SqlAlchemyWorkRepository(session, Mock())._exhibitions

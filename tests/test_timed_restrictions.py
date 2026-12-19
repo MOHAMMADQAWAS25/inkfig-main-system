@@ -38,8 +38,8 @@ async def test_restriction_expiry_and_frozen_results(monkeypatch: pytest.MonkeyP
                                        phone=str(person.int % 10**10).zfill(10))
                         await session.execute(text("""insert into user_accounts(user_id,email,password_hash,is_active,email_verified_at)
                             values(:id,:email,'disabled',true,now())"""), fixture)
-                        await session.execute(text("""insert into user_profiles(user_id,email,full_name,phone_number,gender,date_of_birth)
-                            values(:id,:email,'Synthetic user',:phone,'male','2000-01-01')"""), fixture)
+                        await session.execute(text("""insert into user_profiles(user_id,email,full_name,phone_number,gender,date_of_birth,college)
+                            values(:id,:email,'Synthetic user',:phone,'male','2000-01-01','information-technology')"""), fixture)
                         await session.execute(text("""insert into user_roles(user_id,role_code) values(:id,:role)
                             on conflict(user_id) do update set role_code=excluded.role_code"""), fixture)
                     await session.execute(text("""insert into exhibitions(exhibition_id,creator_user_id,name,description,

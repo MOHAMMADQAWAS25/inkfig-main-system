@@ -1,5 +1,7 @@
 # Project state - inkfig-main-system
 
+2026-12-19 - [INKFIG-EXHIBITION-COLLEGES-1219](../collaboration/tasks/INKFIG-EXHIBITION-COLLEGES-1219.md). Exhibitions accept uploads from all eligible students by default. Admins can restrict submissions to one or more of the 13 colleges.
+
 2026-12-19 - [INKFIG-FEED-1219](../collaboration/tasks/INKFIG-FEED-1219.md). Personalized home and type feeds combine visual neighbours, weighted tags, freshness, artist affinity, history and explicit dismissals. The identity backend is unchanged.
 
 2026-12-18 - [INKFIG-AUDIT-1218](../collaboration/tasks/INKFIG-AUDIT-1218.md). Keep withdrawn submissions and private media. Record expiry on board freeze and check the deadline on review. Group conservative Arabic and English variants, admit semantic evidence for tags and limit empty signals to one per account and group per 24 hours.

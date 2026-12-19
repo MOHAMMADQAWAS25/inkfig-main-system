@@ -27,6 +27,7 @@ class ExhibitionRepository(Protocol):
         status: str,
         reason: str | None,
     ) -> None: ...
+    async def college_mismatch(self, user_id: UUID, exhibition_id: UUID) -> bool: ...
     async def eligible(
         self,
         user_id: UUID,

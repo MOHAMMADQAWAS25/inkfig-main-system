@@ -40,6 +40,25 @@ def data() -> ExhibitionInput:
     )
 
 
+@pytest.mark.parametrize("choices", [[], ["unknown"], ["medicine", "medicine"], [None], "medicine"])
+def test_restricting_colleges_requires_distinct_valid_choices(choices: object) -> None:
+    with pytest.raises(ValidationError):
+        ExhibitionInput.model_validate({**data().model_dump(), "allowed_colleges": choices})
+
+
+@pytest.mark.asyncio
+async def test_mismatch_explains_only_an_empty_targeted_eligibility_result() -> None:
+    app, repo = service()
+    repo.allowed.return_value = True
+    repo.eligible.return_value = []
+    repo.college_mismatch.return_value = True
+    actor, exhibition = uuid4(), uuid4()
+    assert not (await app.eligible(actor, 20, 0)).college_mismatch
+    repo.college_mismatch.assert_not_awaited()
+    assert (await app.eligible(actor, 20, 0, exhibition)).college_mismatch
+    repo.college_mismatch.assert_awaited_once_with(actor, exhibition)
+
+
 def test_exhibition_dates_and_blank_fields_are_rejected() -> None:
     for changes in (
         {"name": "   "},

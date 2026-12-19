@@ -7,13 +7,39 @@ from src.entities.dto.media import ImageSize
 from src.entities.dto.exhibition_ratings import RatingState
 
 
+College = Literal[
+    "islamic-studies",
+    "science-technology",
+    "agriculture",
+    "finance-management",
+    "nursing",
+    "humanities-education",
+    "pharmacy",
+    "law-political-science",
+    "information-technology",
+    "graduate-studies",
+    "medicine",
+    "professions-applied-sciences",
+    "applied-health-sciences",
+]
+
+
 class ExhibitionFields(BaseModel):
+    # Null means all colleges. Never interpret an empty selection as open admission.
+    allowed_colleges: list[College] | None = Field(default=None, min_length=1, max_length=13)
     name: str = Field(min_length=1, max_length=160)
     description: str = Field(min_length=1, max_length=5000)
     event_at: datetime
     event_ends_at: datetime | None = None
     participation_opens_at: datetime
     participation_closes_at: datetime
+
+    @field_validator("allowed_colleges")
+    @classmethod
+    def distinct_colleges(cls, value: list[College] | None) -> list[College] | None:
+        if value is not None and len(set(value)) != len(value):
+            raise ValueError("Select each college only once.")
+        return value
 
     @field_validator("name", "description")
     @classmethod
@@ -77,6 +103,10 @@ class Exhibition(ExhibitionFields):
 class ExhibitionPage(BaseModel):
     items: list[Exhibition]
     next_cursor: int | None = None
+
+
+class EligibleExhibitionPage(ExhibitionPage):
+    college_mismatch: bool = False
 
 
 class WithdrawalInput(BaseModel):
