@@ -1,3 +1,5 @@
+from src.app.services.engagement import EngagementService
+from src.infrastructure.repositories.engagement import SqlEngagementStore
 from typing import Annotated
 
 from fastapi import Depends
@@ -88,3 +90,9 @@ def get_work_service(
         durable_deletions=settings.media_storage_mode == "r2",
         private_processor=ArtworkMediaProcessor(private, validate_work_image_dimensions, decoder),
     )
+
+
+def get_engagement_service(
+    session: Annotated[AsyncSession, Depends(get_database_session)],
+) -> EngagementService:
+    return EngagementService(SqlEngagementStore(session))

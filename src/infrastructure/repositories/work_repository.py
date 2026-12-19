@@ -170,6 +170,10 @@ class SqlAlchemyWorkRepository:
         if owner_id is not None:
             filters.append("w.owner_user_id = :owner_id")
             parameters["owner_id"] = owner_id
+        if viewer_id is not None and owner_id is None:
+            # Recheck explicit dismissals for snapshots, chronological fallback and tail.
+            filters.append("""not exists (select 1 from inkfig_internal.work_engagements g
+                where g.user_id=:viewer and g.work_id=w.work_id and g.hidden_at is not null)""")
         sort = "w.created_at desc, w.work_id desc"
         result_sort = "page.created_at desc, page.work_id desc"
         if ordered_ids is not None:

@@ -98,3 +98,7 @@ restore the prior API and frontend bundles. Leave the additive tables and migrat
 ## Permanent media cleanup (migration 064)
 
 Keep ImageWorker, its image SQS mapping and the one-minute ImageWorkerReconcileMediaDeletion EventBridge rule enabled when changing API hosts. Both API and worker require the existing R2 delete, CDN purge and database access. The dispatcher needs SQS SendMessage permissions. Check outstanding exhibition_media_deletions and deleted_exhibitions assets after switching. Rolling back API traffic cannot restore deleted objects.
+
+## Feed personalization (migration 065)
+
+Apply 065 before API rollout. Keep ASGI lifespan enabled on EC2. The existing 15-minute housekeeping task now expires passive engagement summaries after 30 days. Cleanup uses bounded batches and skip-locked rows for score expiry and deletes. Explicit feed dismissals persist until undone. On a prolonged switch back to Lambda, the request-time age predicates still apply but the lifespan loop needs a running host for physical cleanup. Check GET /api/v1/feed and authenticated POST /api/v1/feed/engagement and /feed/feedback/{work_id}. No new IAM grants, environment variables, queues or model requests.

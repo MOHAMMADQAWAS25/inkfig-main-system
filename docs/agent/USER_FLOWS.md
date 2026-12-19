@@ -1,5 +1,7 @@
 # Main-system end-to-end flows
 
+2026-12-19 - [INKFIG-FEED-1219](../collaboration/tasks/INKFIG-FEED-1219.md). Observe loaded cards in public browsing surfaces. Count intentional detail views and unique video playback only in focus. Skip previews, own work, guests and review surfaces. Batch telemetry without interrupting browsing.
+
 2026-12-18 - [INKFIG-AUDIT-1218](../collaboration/tasks/INKFIG-AUDIT-1218.md). Pending withdrawal goes to history. At closing, pending reviews expire and existing approved removal requests remain actionable. Successful search evidence is rechecked against visible works.
 
 2026-12-18 - [INKFIG-SHARED-1218](../collaboration/tasks/INKFIG-SHARED-1218.md). After a first-page general search, post-response processing checks account age, privacy, limits and matching public work IDs. Other users can receive qualified phrases on matching prefixes. Three consecutive eligible empty searches retire a phrase. Successful matching searches restore it unless manually hidden or blocked.

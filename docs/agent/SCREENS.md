@@ -1,5 +1,7 @@
 # Screens supported by the main backend
 
+2026-12-19 - [INKFIG-FEED-1219](../collaboration/tasks/INKFIG-FEED-1219.md). Signed-in users can hide works by other artists via the home feed or detail menu and undo from the feedback message. Search results, profiles and exhibition listings retain the work.
+
 2026-12-18 - [INKFIG-AUDIT-1218](../collaboration/tasks/INKFIG-AUDIT-1218.md). My submissions and review history include withdrawn and expired labels. Reset offers both destinations. Verification and reset explain conditional delivery.
 
 2026-12-18 - [INKFIG-SHARED-1218](../collaboration/tasks/INKFIG-SHARED-1218.md). System administration → Search suggestions, in English and Arabic. Filter, load more, review counts, approve, hide, block or link an alias to a tag. Existing autocomplete keeps a 200 ms debounce, 5 second cache and 8 results including private history.

@@ -1,3 +1,7 @@
+from src.entities.dto.engagement import FeedFeedback, Observations
+from src.app.services.engagement import EngagementService
+from src.interface.dependencies.authentication import get_current_user
+from src.interface.dependencies.works import get_engagement_service
 from typing import Annotated
 from uuid import UUID
 
@@ -36,3 +40,29 @@ async def infinite_feed(
         raise HTTPException(409, str(error)) from error
     except InvalidFeedCursorError as error:
         raise HTTPException(400, str(error)) from error
+
+
+@router.post("/engagement", status_code=204)
+async def observe(
+    body: Observations,
+    viewer: Annotated[UUID, Depends(get_current_user)],
+    service: Annotated[EngagementService, Depends(get_engagement_service)],
+) -> Response:
+    if body.viewer_id != viewer:
+        raise HTTPException(403, "The active account changed.")
+    await service.observe(viewer, body.events)
+    return Response(status_code=204, headers={"Cache-Control": "private, no-store"})
+
+
+@router.post("/feedback/{work_id}", status_code=204)
+async def feedback(
+    work_id: UUID,
+    body: FeedFeedback,
+    viewer: Annotated[UUID, Depends(get_current_user)],
+    service: Annotated[EngagementService, Depends(get_engagement_service)],
+) -> Response:
+    if body.viewer_id != viewer:
+        raise HTTPException(403, "The active account changed.")
+    if not await service.feedback(viewer, work_id, body.hidden):
+        raise HTTPException(404, "Artwork unavailable.")
+    return Response(status_code=204, headers={"Cache-Control": "private, no-store"})

@@ -1,3 +1,4 @@
+from src.infrastructure.repositories.engagement import expire_engagements
 import asyncio
 import logging
 from collections.abc import AsyncIterator
@@ -28,6 +29,10 @@ async def _search_housekeeping() -> None:
             await expire_search_data()
         except Exception:
             logging.getLogger(__name__).warning("Search retention cleanup deferred")
+        try:
+            await expire_engagements()
+        except Exception:
+            logging.getLogger(__name__).warning("Feed retention cleanup deferred")
         await asyncio.sleep(900)
 
 

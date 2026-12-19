@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Protocol
 from uuid import UUID
@@ -7,10 +7,20 @@ from src.entities.dto.feed import FeedCardResponse, FeedPosition
 
 
 @dataclass(frozen=True)
+class CandidateInfo:
+    artist: UUID
+    prior: int
+    topic: str | None
+    shown: int
+    discouraged: bool
+
+
+@dataclass(frozen=True)
 class FeedCandidates:
     following: list[UUID]
     interests: list[UUID]
     recent: list[UUID]
+    details: dict[UUID, CandidateInfo] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
