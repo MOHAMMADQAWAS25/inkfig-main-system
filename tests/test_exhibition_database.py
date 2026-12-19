@@ -134,6 +134,14 @@ async def test_real_database_exhibition_workflow() -> None:
                     await session.execute(text("update user_profiles set college='nursing' where user_id=:id"), {"id": student})
                     assert not await repository.college_mismatch(student, exhibition_id)
                     assert await repository.eligible(student, 20, 0, exhibition_id)
+                    with pytest.raises(ExhibitionError, match="Verify your university email"):
+                        await repository.validate_upload(exhibition_id, student)
+                    await session.execute(text("""
+                        insert into inkfig_internal.exhibition_participation_verifications
+                            (user_id,exhibition_id,email_fingerprint)
+                        select user_id,:eid,inkfig_internal.participation_fingerprint(user_id,email,email_verified_at)
+                        from user_accounts where user_id=:uid
+                    """), {"uid": student, "eid": exhibition_id})
                     await repository.validate_upload(exhibition_id, student)
                     await repository.save(manager, details.model_copy(update={"allowed_colleges": None}), exhibition_id)
                     assert (await repository.get(exhibition_id)).allowed_colleges is None
@@ -300,7 +308,6 @@ async def test_real_database_exhibition_workflow() -> None:
                         )
                         == 0
                     )
-                    # Ten active submissions across both entry paths; rejection frees a slot.
                     with pytest.raises(ExhibitionError, match="not found"):
                         await repository.withdraw(
                             exhibition_id, submission, manager, "Foreign owner"
@@ -406,16 +413,22 @@ async def test_real_database_exhibition_workflow() -> None:
                     await repository.review(
                         exhibition_id, submission, manager, "approved", None
                     )
-                    overflow = await new_upload()
                     for _ in range(9):
                         extra = await new_upload()
                         assert await work_repository.publish(extra, student)
-                    assert await repository.eligible(student, 20, 0, exhibition_id) == []
-                    with pytest.raises(ExhibitionError, match="at most 10"):
-                        await work_repository.publish(overflow, student)
+                    # One approved and nine pending entries must still allow a fresh draft.
+                    assert await repository.eligible(student, 20, 0, exhibition_id)
                     assert await session.scalar(
-                        text("select status from works where work_id=:work"), {"work": overflow},
-                    ) == "draft"
+                        text("select inkfig_internal.submission_denial(:uid,:eid,null)"),
+                        {"uid": student, "eid": exhibition_id},
+                    ) is None
+                    eleventh = await new_upload()
+                    assert await work_repository.publish(eleventh, student)
+                    assert await repository.eligible(student, 20, 0, exhibition_id)
+                    assert await session.scalar(text("""
+                        select count(*) from exhibition_submissions
+                        where exhibition_id=:eid and user_id=:uid and status in ('approved','pending')
+                    """), {"uid": student, "eid": exhibition_id}) == 11
                     with pytest.raises(ExhibitionError, match="already been reviewed"):
                         await repository.review(exhibition_id, submission, manager, "rejected", "Theme mismatch", allow_resubmission=False)
                     await repository.remove_work(exhibition_id, work, manager, "Exhibition rules")
@@ -424,7 +437,7 @@ async def test_real_database_exhibition_workflow() -> None:
                     removed_rows = await repository.submissions(exhibition_id, manager, "history", 20, 0, "work_removed")
                     assert len(removed_rows) == 1 and removed_rows[0].removal_reason == "Exhibition rules"
                     assert await repository.eligible(student, 20, 0, exhibition_id)
-                    assert await work_repository.publish(overflow, student)
+                    assert await work_repository.publish(eleventh, student)
                     with pytest.raises(ExhibitionError, match="already been reviewed"):
                         await repository.review(exhibition_id, submission, manager, "approved", None)
                     assert (

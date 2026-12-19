@@ -1,6 +1,8 @@
 # Main-system end-to-end flows
 
-2026-12-19 - [INKFIG-PARTICIPATION-OTP-1219](../collaboration/tasks/INKFIG-PARTICIPATION-OTP-1219.md). Recheck blocks, college, submission window, permissions, capacity and resubmission source. An existing proof cannot override eligibility. Public upload, viewing, ratings and withdrawals retain prior rules.
+2026-12-19 - [INKFIG-UNLIMITED-ENTRIES-1219](../collaboration/tasks/INKFIG-UNLIMITED-ENTRIES-1219.md). An 11th or later work follows the same student, permission, college, block, deadline, email and review checks as the first. Resubmissions still require an eligible source.
+
+2026-12-19 - [INKFIG-PARTICIPATION-OTP-1219](../collaboration/tasks/INKFIG-PARTICIPATION-OTP-1219.md). Recheck blocks, college, submission window, permissions and resubmission source. An existing proof cannot override eligibility. Public upload, viewing, ratings and withdrawals retain prior rules.
 
 2026-12-19 - [INKFIG-EXHIBITION-COLLEGES-1219](../collaboration/tasks/INKFIG-EXHIBITION-COLLEGES-1219.md). Recheck college at draft creation, final admission and resubmission, including reused media. Existing work, withdrawals, review, viewing and rating retain their current permissions.
 
@@ -28,7 +30,7 @@
 
 2026-12-14 — Current covers pending and approved entries including open deletion requests. Decision notifications open ?tab=history. A rejected attempt links to its successor or offers Resubmit when eligible.
 
-2026-12-14 (046) Open a rejected submission, correct metadata or replace media, then resubmit. The server checks participation, ownership, blocks, deadlines, permission and capacity again. Only the new pending entry receives a decision.
+2026-12-14 (046) Open a rejected submission, correct metadata or replace media, then resubmit. The server checks participation, ownership, blocks, deadlines and permission again. Only the new pending entry receives a decision.
 
 2026-12-14 Logo/name changes, review decisions, pending videos and participation changes queue submission IDs after commit. Only a complete private render replaces the old prefix. Gallery access still checks eligibility and the current logo.
 

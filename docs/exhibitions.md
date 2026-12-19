@@ -16,9 +16,8 @@ published works while participation is open and they are not blocked.
 - `POST /api/v1/exhibitions`: create; requires `exhibitions.manage`.
 - `GET /api/v1/exhibitions/eligible?work_id={optional}&exhibition_id={optional}&cursor=0`:
   requires current `exhibitions.participate`; paginates only open, not-yet-started,
-  unblocked exhibitions with capacity below ten active entries. Optional work must
-  be owned and published; already-assigned works are excluded, including rejected
-  entries. Optional exhibition ID supports targeted upload preflight.
+  unblocked exhibitions available to the student's college. Use the optional
+  exhibition ID for a targeted eligibility check. Active entry counts never exclude a student.
 - `GET /api/v1/exhibitions/{id}`: public details.
 - `PUT /api/v1/exhibitions/{id}`: replace details; requires management.
   Create/edit accepts timezone-aware `event_ends_at > event_at`. Older clients
@@ -81,18 +80,11 @@ Existing and newly uploaded works remain normal publicly published profile works
 Public exhibition memberships are hidden until the scheduled event starts, enforced
 by database time; private owner/review scopes remain available beforehand. Public
 responses redact withdrawal request details.
-Approval controls their exhibition membership only. Rejected entries retain their
-reason for the owner and managers. A rejected work cannot be submitted twice to the
-same exhibition; managers can reconsider its existing entry.
-
-Both profile assignment and exhibition uploads submit exactly one work ID per
-request. Each user may have at most ten pending or approved entries per exhibition;
-rejection frees capacity. Submission insertion and rejected-entry reapproval check
-this quota while holding the same exhibition row lock, preventing concurrent
-requests from exceeding it. A full quota returns 409. Existing over-limit history
-is not deleted; further submissions/reapprovals are refused until capacity returns.
-Uploading still publishes a normal profile work, then submits its exhibition
-membership; a failed membership request does not delete that profile work.
+Students can submit any number of works during the submission window, one work per request.
+Each new submission needs its own review. A rejected entry can be resubmitted only if
+its reviewer allowed a new attempt. Verification of the primary university email is
+required once per exhibition. The server rechecks eligibility on every submission.
+Migration 068 updates the identity preflight without modifying any entries or proofs.
 Owner deletion of an original profile work is blocked with409 while any approved
 exhibition membership exists. The guard locks the work before any storage deletion,
 and approval takes a compatible shared work lock to prevent concurrent bypass.
@@ -102,7 +94,7 @@ Existing moderator deletion privileges and their audited reasons remain unchange
 
 Apply `20261018_013_create_exhibitions.sql` before deploying the main backend, then
 deploy the frontend. No new environment variables or IAM privileges are needed.
-For the assignment/quota release, also apply
+The current schema retains
 `20261018_014_index_active_exhibition_submissions.sql`, which adds a partial index
 on exhibition/user for pending and approved entries without changing existing data.
 The record/withdrawal release also requires

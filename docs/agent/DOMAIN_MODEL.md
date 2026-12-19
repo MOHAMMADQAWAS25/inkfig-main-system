@@ -1,5 +1,7 @@
 # Main domain model
 
+2026-12-19 - [INKFIG-UNLIMITED-ENTRIES-1219](../collaboration/tasks/INKFIG-UNLIMITED-ENTRIES-1219.md). Main migration 068 replaces inkfig_internal.submission_denial and preserves access restrictions. Existing works and proofs are unchanged.
+
 2026-12-19 - [INKFIG-PARTICIPATION-OTP-1219](../collaboration/tasks/INKFIG-PARTICIPATION-OTP-1219.md). Main migration 067 adds private challenge and proof tables scoped by student and exhibition, bound to the current primary email and its confirmation time. The main API checks proof on writes.
 
 2026-12-19 - [INKFIG-EXHIBITION-COLLEGES-1219](../collaboration/tasks/INKFIG-EXHIBITION-COLLEGES-1219.md). Main migration 066 adds nullable exhibitions.allowed_colleges text[] constrained to known college codes. Use the current user_profiles.college from identity migration 035. No per-user copies.
@@ -59,7 +61,7 @@ See [migrations](../../migrations), [DTOs](../../src/entities/dto).
   applies to new work publication, not old works/banners/avatars/backfills.
 - Public work results require publication/active owner under their query scope.
 - Same work cannot duplicate event membership; one upload operation creates one work;
-  max ten active entries/user/exhibition; multiple owned works may be assigned.
+  entry count is unrestricted for eligible students.
 - Only open/unblocked/eligible submissions; approved public gallery starts at event time.
 - Managers review with reason for rejection; all supervisors may manage all events.
 - Pending withdrawal removes membership; approved withdrawal requires reason/manager

@@ -342,7 +342,6 @@ class SqlAlchemyExhibitionRepository:
                 and is_active and account_status='active' and email_verified_at is not null
                 and {_STUDENT_SQL} and (not participation_blocked or inkfig_internal.block_until(user_id,'participation')<=statement_timestamp()))
             and not exists(select 1 from exhibition_blocks b where b.exhibition_id=e.exhibition_id and b.user_id=:user and coalesce(inkfig_internal.block_until(b.user_id,'single',b.exhibition_id),'infinity')>statement_timestamp())
-            and (select count(*) from exhibition_submissions s where s.exhibition_id=e.exhibition_id and s.user_id=:user and s.status in ('pending','approved')) < 10
             order by e.event_at,e.exhibition_id limit :limit offset :cursor
         """),
                     params,
@@ -352,18 +351,6 @@ class SqlAlchemyExhibitionRepository:
             .all()
         )
         return [self.exhibition(row) for row in rows]
-
-    async def check_capacity(self, exhibition_id: UUID, user_id: UUID) -> None:
-        count = await self.session.scalar(
-            text("""select count(*) from exhibition_submissions
-            where exhibition_id=:id and user_id=:user and status in ('pending','approved')"""),
-            {"id": exhibition_id, "user": user_id},
-        )
-        if count is not None and count >= 10:
-            raise ExhibitionError(
-                409,
-                "You can have at most 10 pending or approved works in this exhibition.",
-            )
 
     async def save(
         self, user_id: UUID, data: ExhibitionInput, exhibition_id: UUID | None,
@@ -450,7 +437,6 @@ class SqlAlchemyExhibitionRepository:
             raise ExhibitionError(
                 403, "You are blocked from participating in this exhibition."
             )
-        await self.check_capacity(exhibition_id, user_id)
         verified = await self.session.scalar(text("""
             select exists (
                 select 1 from inkfig_internal.exhibition_participation_verifications v

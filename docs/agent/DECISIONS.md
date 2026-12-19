@@ -1,5 +1,7 @@
 # Main-system decisions
 
+2026-12-19 - [INKFIG-UNLIMITED-ENTRIES-1219](../collaboration/tasks/INKFIG-UNLIMITED-ENTRIES-1219.md). Remove count checks at preflight, listing, draft creation and publication. Retain the event lock and all participation safeguards.
+
 2026-12-19 - [INKFIG-PARTICIPATION-OTP-1219](../collaboration/tasks/INKFIG-PARTICIPATION-OTP-1219.md). Check eligibility before access to verification, sending or confirming. Use the identity SES gateway with a separate per-student quota across exhibitions. Code delivery does not alter account verification.
 
 2026-12-19 - [INKFIG-EXHIBITION-COLLEGES-1219](../collaboration/tasks/INKFIG-EXHIBITION-COLLEGES-1219.md). Keep admission separate from visibility and voting. A missing PUT field preserves existing restrictions for older clients. Explicit null reopens admission across colleges.
@@ -55,7 +57,7 @@ Updated: 2026-11-15. Current source wins over old feature-log implementation not
   design proposals, not production features or approved weights.
 - Supervisors/admin/system-admin manage ALL exhibitions, per owner clarification.
   Supervisor is not allowed exhibition deletion; administrator/system-administrator only.
-- Submission ownership, open participation window, blocks, max ten active entries,
+- Submission ownership, open participation window, blocks,
   approval/rejection reason and reviewed approved withdrawal are server rules.
   [Exhibitions](../exhibitions.md) is the detailed current contract.
 - New event_ends_at supports Current/Upcoming/Past; default legacy duration 24h.
