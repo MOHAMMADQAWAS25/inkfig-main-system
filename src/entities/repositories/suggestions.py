@@ -35,7 +35,6 @@ class SearchSignal(BaseModel):
     replay: bytes
     group_secret: bytes = Field(exclude=True, repr=False)
     quota: bytes
-    vocabulary: list[str]
 
 
 class SuggestionStore(Protocol):

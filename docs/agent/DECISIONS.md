@@ -1,5 +1,7 @@
 # Main-system decisions
 
+2026-12-20 - [INKFIG-DISCOVERY-1220](../collaboration/tasks/INKFIG-DISCOVERY-1220.md) Preserve unfamiliar words, including typos. Reject known profile names with no public artwork. Unmatched personal names cannot always be recognized.
+
 2026-12-19 - [INKFIG-UNLIMITED-ENTRIES-1219](../collaboration/tasks/INKFIG-UNLIMITED-ENTRIES-1219.md). Remove count checks at preflight, listing, draft creation and publication. Retain the event lock and all participation safeguards.
 
 2026-12-19 - [INKFIG-PARTICIPATION-OTP-1219](../collaboration/tasks/INKFIG-PARTICIPATION-OTP-1219.md). Check eligibility before access to verification, sending or confirming. Use the identity SES gateway with a separate per-student quota across exhibitions. Code delivery does not alter account verification.

@@ -1,4 +1,4 @@
-"""Run against an isolated, migrated PostgreSQL via INKFIG_RESTRICTION_TEST."""
+"""Run against an isolated, migrated PostgreSQL via INKFIG_SEARCH_GROUP_TEST."""
 import os
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
@@ -61,6 +61,21 @@ async def test_grouping_and_retirement() -> None:
                 insert into tags(key,name_en,name_ar,category)
                 values('audit_cat','Cat','قطة','subject') on conflict do nothing
             """))
+            # A brand-new verified account can share ordinary words and typos as entered.
+            await db.execute(text("update user_accounts set created_at=now() where user_id=:id"), {"id":users[1]})
+            for value in ("trees on the mountions", "very very little cats", "غيمة وردية صغيرة"):
+                await record(users[1], value, True)
+                assert value in await lookup(value[:4])
+            await record(users[1], "empty forest", False)
+            assert not await lookup("empty forest")
+            await db.execute(text("update user_accounts set email_verified_at=null where user_id=:id"), {"id":users[1]})
+            await record(users[1], "private scene", True)
+            assert not await lookup("private scene")
+            await db.execute(text("update user_accounts set email_verified_at=now() where user_id=:id"), {"id":users[1]})
+            await db.execute(text("update inkfig_internal.search_policy set daily_limit=3"))
+            await record(users[1], "over quota", True)
+            assert not await lookup("over quota")
+            await db.execute(text("update inkfig_internal.search_policy set daily_limit=10"))
             await record(users[0],"Cat",True)
             assert "Cat" in await lookup("ca")
             await record(users[0],phrase,True)

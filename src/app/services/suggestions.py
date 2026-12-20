@@ -4,7 +4,7 @@ import re
 import hmac
 from uuid import UUID
 
-from src.app.services.search_safety import ART_WORDS, normalize_phrase as normalize_phrase, safe_phrase
+from src.app.services.search_safety import normalize_phrase as normalize_phrase, safe_phrase
 from src.entities.repositories.suggestions import (
     ManagedSuggestion, SearchSignal, Suggestion, SuggestionAction, SuggestionStore,
 )
@@ -42,7 +42,7 @@ class Suggestions:
                     phrase=" ".join(query.strip().split()), key=key, viewer=viewer,
                     works=works[:50] if matched else [], receipt=receipt,
                     voter=digest("vote", key), replay=digest("repeat", key),
-                    group_secret=digest("groups", ""), quota=digest("quota", ""), vocabulary=sorted(set(key.split()) - ART_WORDS),
+                    group_secret=digest("groups", ""), quota=digest("quota", ""),
                 ))
         except Exception:
             logging.getLogger(__name__).warning("Skipped suggestion statistics")

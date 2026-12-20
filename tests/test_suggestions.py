@@ -85,6 +85,7 @@ def test_semantic_search_excludes_pagination_and_private_scopes_from_stats() -> 
 @pytest.mark.parametrize("phrase", [
     "name@example.com", "0591234567", "www.example.com", "https://inkfig-hu.com",
     "phone 12345", "رقم ٠٥٩١٢٣٤٥٦٧", "a b c d e f g", "x"*41,
+    "my name is Jane", "contact me here", "اسمي شخص", "name at host dot com",
     "sex", "ســـكْس", "إباحية", "foo\u200bbar", "FUCK", "moon\ncat",
 ])
 def test_reject_private_and_offensive_queries(phrase: str) -> None:
@@ -101,13 +102,32 @@ async def test_discovery_signals_and_failure_isolation() -> None:
     first, second = (call.args[0] for call in store.record.await_args_list)
     assert first.key == second.key == "moon with a black cat"
     assert first.voter == second.voter != first.replay
-    assert not first.vocabulary
+    assert "vocabulary" not in first.model_dump()
     await service.record("moon", uuid4(), True, None, [work])
     await service.record("test@example.com", uuid4(), True, actor, [work])
     assert store.record.await_count == 2
     store.record.side_effect = TimeoutError
     await service.record("القمر مع قطة", uuid4(), True, actor, [work])
     assert store.record.await_count == 3
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("artist", "qualifies"), [(None, True), (False, False), (True, True)])
+async def test_profile_names_require_a_public_artist_but_ordinary_text_is_open(
+    artist: bool | None, qualifies: bool,
+) -> None:
+    from src.infrastructure.repositories.suggestions import _qualify
+
+    db = AsyncMock()
+    # Matching profile visibility, duplicate vote, then remaining quota.
+    db.scalar.side_effect = [artist, None, 1]
+    params: dict[str, object] = {"key": "sample phrase"}
+    assert await _qualify(db, params, 1, 10) is qualifies
+    if qualifies:
+        assert params["artist_only"] is bool(artist)
+    else:
+        db.execute.assert_not_called()
+        assert db.scalar.await_count == 1
 
 
 def test_suggestion_management_follows_current_grant() -> None:

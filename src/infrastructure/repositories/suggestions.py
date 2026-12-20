@@ -91,7 +91,7 @@ def candidate_query(prefix: str, viewer: UUID | None, category: str | None,
               select 1 from public.user_profiles profile
               join public.user_accounts artist using(user_id)
               join inkfig_internal.visible_works art on art.owner_user_id=artist.user_id
-              where artist.account_status='active' and art.status='published'
+              where artist.is_active and artist.account_status='active' and art.status='published'
                 and inkfig_internal.search_key(profile.full_name)=c.phrase_key
           ))
       ), ranked as (
@@ -249,26 +249,19 @@ class SqlSuggestions:
 
 
 async def _qualify(db: AsyncSession, params: dict[str, object], required: int, cap: int) -> bool:
-    params.update(cap=cap, artist_only=False)
-    if params["vocabulary"]:
-        # Unknown tokens may only form an exact name of an artist with published work.
-        unknown = await db.scalar(text("""
-            select exists (
-              select unnest(cast(:vocabulary as text[]))
-              except
-              select regexp_split_to_table(normalized_phrase,' ')
-              from inkfig_internal.search_suggestions where tag_key is not null and is_active
-            )
-        """), params)
-        if unknown:
-            if not await db.scalar(text("""
-                select 1 from public.user_profiles p join public.user_accounts a using(user_id)
-                join inkfig_internal.visible_works w on w.owner_user_id=a.user_id
-                where a.account_status='active' and w.status='published'
-                  and inkfig_internal.search_key(p.full_name)=:key limit 1
-            """), params):
-                return False
-            params["artist_only"] = True
+    # A known profile name is shareable only while it belongs to a public artist.
+    # NULL means there is no matching profile. Ordinary phrases need no dictionary.
+    artist = await db.scalar(text("""
+        select bool_or(a.is_active and a.account_status='active' and exists (
+            select 1 from inkfig_internal.visible_works w
+            where w.owner_user_id=p.user_id and w.status='published'
+        ))
+        from public.user_profiles p join public.user_accounts a using(user_id)
+        where inkfig_internal.search_key(p.full_name)=:key
+    """), params)
+    if artist is False:
+        return False
+    params.update(cap=cap, artist_only=artist is True)
     if await db.scalar(text("""
         select 1 from inkfig_internal.search_votes
         where phrase_key=:key and voter=:voter and expires_at>now()
