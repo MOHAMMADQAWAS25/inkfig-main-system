@@ -104,3 +104,7 @@ Keep ImageWorker, its image SQS mapping and the one-minute ImageWorkerReconcileM
 ## Feed personalization (migration 065)
 
 Apply 065 before API rollout. Keep ASGI lifespan enabled on EC2. The existing 15-minute housekeeping task now expires passive engagement summaries after 30 days. Cleanup uses bounded batches and skip-locked rows for score expiry and deletes. Explicit feed dismissals persist until undone. On a prolonged switch back to Lambda, the request-time age predicates still apply but the lifespan loop needs a running host for physical cleanup. Check GET /api/v1/feed and authenticated POST /api/v1/feed/engagement and /feed/feedback/{work_id}. No new IAM grants, environment variables, queues or model requests.
+
+## Artwork headers (2026-12-20)
+
+Keep EC2 and Lambda media packages synchronized. Test that oversized headers return a permanent 422 before external checks, and an ordinary upload completes. No new settings or migration.

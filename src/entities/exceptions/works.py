@@ -26,6 +26,10 @@ class UnsupportedWorkFileError(Exception):
     pass
 
 
+class WorkImageTooLargeError(UnsupportedWorkFileError):
+    detail = "Artwork images must not exceed 25 megapixels. Resize the image and try again."
+
+
 class WorkImageTooSmallError(Exception):
     pass
 

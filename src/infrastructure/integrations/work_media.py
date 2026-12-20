@@ -9,12 +9,26 @@ import httpx
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from src.entities.dto.media import ImageMedia, ImageSize, RenderedImage
-from src.entities.exceptions.works import StorageUploadError, UnsupportedWorkFileError
+from src.entities.exceptions.works import StorageUploadError, UnsupportedWorkFileError, WorkImageTooLargeError
 from src.entities.repositories.works import WorkStorage
 
 VARIANT_WIDTHS = (236, 474, 736, 1080)
 MAX_IMAGE_PIXELS = 80_000_000
 MAX_DECODED_PIXELS = 25_000_000
+
+
+def validate_artwork_header(data: bytes) -> None:
+    """Check before EXIF access, which can cause Pillow to decode a full PNG."""
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            with Image.open(BytesIO(data), formats=["JPEG", "PNG", "WEBP", "GIF"]) as image:
+                if image.width * image.height > MAX_DECODED_PIXELS:
+                    raise WorkImageTooLargeError
+    except (Image.DecompressionBombWarning, Image.DecompressionBombError) as error:
+        raise WorkImageTooLargeError from error
+    except (OSError, ValueError, SyntaxError, EOFError) as error:
+        raise UnsupportedWorkFileError from error
 
 P = ParamSpec("P")
 T = TypeVar("T")

@@ -103,3 +103,5 @@ contracts are shared with user-system; REST remains canonical after invalidation
 2026-12-18 · [INKFIG-ERASURE-1218](../collaboration/tasks/INKFIG-ERASURE-1218.md) No new HTTP routes. ImageWorker accepts identifier-only erase and assets jobs via SQS. EventBridge reconciles once per minute.
 
 2026-12-19 · [INKFIG-ACCOUNT-TYPE-1219](../collaboration/tasks/INKFIG-ACCOUNT-TYPE-1219.md) Signup, session, settings and managed user responses expose read-only account_type. Non-students get no eligible exhibitions and admission fails with 403.
+
+2026-12-20 - [INKFIG-ARTWORK-SIZE-1220](../collaboration/tasks/INKFIG-ARTWORK-SIZE-1220.md) No schema change. Artwork above 25 MP produces a permanent 422 on publication or in job status.

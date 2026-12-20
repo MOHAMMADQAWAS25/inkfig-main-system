@@ -192,3 +192,5 @@ Do not run manual migrations/deployments or production fixtures without explicit
 2026-12-18 · [INKFIG-ERASURE-1218](../collaboration/tasks/INKFIG-ERASURE-1218.md) Delete exclusive R2 files for owner/admin post deletions, ended unapproved submissions and deleted exhibitions. Retain shared originals and audit history.
 
 2026-12-19 · [INKFIG-ACCOUNT-TYPE-1219](../collaboration/tasks/INKFIG-ACCOUNT-TYPE-1219.md) Exhibition submissions and resubmissions require a verified student address and existing participation grants.
+
+2026-12-20 - [INKFIG-ARTWORK-SIZE-1220](../collaboration/tasks/INKFIG-ARTWORK-SIZE-1220.md) Validate image headers before parallel rendering, moderation and embedding. Classify over-25 MP images as permanent 422 errors.

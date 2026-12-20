@@ -44,6 +44,7 @@ from src.entities.exceptions.works import (
     StorageDeleteError,
     StorageUploadError,
     UnsupportedWorkFileError,
+    WorkImageTooLargeError,
     WorkImageTooSmallError,
     PhotoPublicationInProgressError,
     VideoPublicationInProgressError,
@@ -489,6 +490,8 @@ async def publish(
         raise HTTPException(
             422, "Artwork images must be at least 200 pixels wide and 300 pixels tall."
         ) from e
+    except WorkImageTooLargeError as e:
+        raise HTTPException(422, e.detail) from e
     except UnsupportedWorkFileError as e:
         raise HTTPException(
             422, "Invalid image or image exceeds the pixel limit."

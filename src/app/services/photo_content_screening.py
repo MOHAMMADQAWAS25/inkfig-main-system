@@ -1,4 +1,5 @@
 import asyncio
+from collections.abc import Callable
 from typing import Protocol
 
 from src.app.services.media_processing import timed
@@ -14,9 +15,11 @@ class PhotoContentProvider(Protocol):
 
 
 class PhotoContentScreening:
-    def __init__(self, provider: PhotoContentProvider | None, moderator: ImageModerator) -> None:
+    def __init__(self, provider: PhotoContentProvider | None, moderator: ImageModerator,
+                 validate_header: Callable[[bytes], None] | None = None) -> None:
         self._moderator = moderator
         self._provider = provider
+        self._validate_header = validate_header
 
     @property
     def model_name(self) -> str:
@@ -26,6 +29,8 @@ class PhotoContentScreening:
     async def scan(
         self, data: bytes, processor: WorkMediaProcessor | None = None,
     ) -> tuple[list[float], dict[str, float], RenderedImage | None]:
+        if self._validate_header is not None:
+            await asyncio.to_thread(self._validate_header, data)
         provider = self._provider
         if provider is None:
             raise RuntimeError("Photo indexing requires a Voyage provider")

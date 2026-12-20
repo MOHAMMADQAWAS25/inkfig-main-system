@@ -3,7 +3,7 @@ from uuid import UUID
 
 from src.entities.dto.exhibitions import ExhibitionError
 from src.entities.exceptions.works import (
-    InvalidWorkVideoError, UnsupportedWorkFileError, WorkImageTooSmallError,
+    InvalidWorkVideoError, UnsupportedWorkFileError, WorkImageTooSmallError, WorkImageTooLargeError,
     WorkNotFoundError,
 )
 from src.entities.media_jobs import JobStore, MediaJob
@@ -39,6 +39,8 @@ class PublicationJobs:
             await self.store.finish(job_id, "failed", 422, "Invalid video. Use a supported MP4 or WebM clip of 1 to 20 seconds and up to 6 MiB.")
         except WorkImageTooSmallError:
             await self.store.finish(job_id, "failed", 422, "Artwork images must be at least 200 pixels wide and 300 pixels tall.")
+        except WorkImageTooLargeError as error:
+            await self.store.finish(job_id, "failed", 422, error.detail)
         except UnsupportedWorkFileError:
             await self.store.finish(job_id, "failed", 422, "Invalid image or image exceeds the pixel limit.")
         except Exception:
